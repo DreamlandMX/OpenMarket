@@ -1,0 +1,121 @@
+import type { DrawingTool } from '@om/shared';
+import type { Tool } from '../chart/drawings.ts';
+import { fontSize } from '../chart/fontSize.ts';
+
+export interface ToolInfo { name: string; /** 这是干什么用的，写给新手看 */ use: string; /** 接下来该怎么做 */ hint: string; }
+export const TOOLS: Record<Tool, ToolInfo> = {
+  eraser: { name: '橡皮擦', use: '删掉画错或不要的画线', hint: '点一下线条或边框就删除，锁定的不会删' },
+  trend: { name: '趋势线', use: '连接低点或高点，看价格沿什么方向走', hint: '点两下，画趋势线' },
+  ray: { name: '射线', use: '从一点出发一直延伸，看趋势以后会到哪里', hint: '先点起点，再点方向' },
+  hline: { name: '水平线', use: '标出支撑位、压力位等重要价格', hint: '点一下，放置水平线' },
+  channel: { name: '平行通道', use: '看价格是否在两条平行线之间来回走', hint: '先点两下画出一条边，再点一下定宽度' },
+  fib: { name: '斐波那契回撤', use: '看上涨或下跌以后，可能回调到哪些价位', hint: '点两下，画斐波那契回撤' },
+  fibext: { name: '斐波那契扩展', use: '估计回调结束后，下一段可能走多远', hint: '依次点起点、终点和回调的位置' },
+  fibchan: { name: '斐波那契通道', use: '按斐波那契比例，画出多条平行的支撑和压力线', hint: '先点两下画出一条边，再点一下定宽度' },
+  fibtime: { name: '斐波那契时间周期', use: '按斐波那契数列，标出以后可能变盘的时间', hint: '点两下，定一个周期的长度' },
+  fibfan: { name: '斐波那契速阻扇', use: '用多条斜线，看趋势放慢时可能在哪里得到支撑', hint: '点两下，定起点和范围' },
+  fibttime: { name: '趋势斐波那契时间', use: '用前一段趋势的时长，估计下一段可能何时变盘', hint: '点两下定一段趋势，再点一下定从哪里开始量' },
+  fibcirc: { name: '斐波那契圆', use: '用一圈圈的圆，同时看价格和时间上的支撑压力', hint: '先点圆心，再点半径' },
+  fibspiral: { name: '斐波那契螺旋', use: '用螺旋线估计价格和时间上的转折位置', hint: '先点中心，再点半径' },
+  fibarcs: { name: '斐波那契速阻弧', use: '用弧线标出回调的支撑，位置会随时间变化', hint: '点两下，定起点和终点' },
+  fibwedge: { name: '斐波那契楔形', use: '在两条边之间画弧线，看价格收放时的支撑压力', hint: '先点顶点，再点两条边的方向' },
+  pitchfan: { name: '音叉扇', use: '从一点画出多条斜线，看趋势的不同支撑和压力', hint: '先点顶点，再点两侧的两个点' },
+  long: { name: '做多仓位', use: '买入前，先算好能赚多少、会亏多少', hint: '点一下定开仓价，再拖动目标和止损' },
+  short: { name: '做空仓位', use: '做空前，先算好能赚多少、会亏多少', hint: '点一下定开仓价，再拖动目标和止损' },
+  brush: { name: '画笔', use: '随手圈画、写记号', hint: '按住拖动来画，可以连续画' },
+  marker: { name: '荧光笔', use: '用半透明的粗线，把重点涂出来', hint: '按住拖动来画，可以连续画' },
+  arrow: { name: '箭头', use: '指出走势方向，或指向要注意的地方', hint: '点两下，从起点指向终点' },
+  arrowm: { name: '箭头标记', use: '用粗大的箭头，醒目地标出方向', hint: '点两下，从起点指向终点' },
+  aup: { name: '向上箭头', use: '标记看涨或买入的位置', hint: '点一下，放在那个位置下面' },
+  adown: { name: '向下箭头', use: '标记看跌或卖出的位置', hint: '点一下，放在那个位置上面' },
+  rect: { name: '矩形', use: '框出盘整区、支撑区或压力区', hint: '点两个对角，画矩形' },
+  text: { name: '文字', use: '在图上写自己的分析', hint: '点一下，在那里输入文字' },
+  info: { name: '信息线', use: '画线的同时，看这段涨跌多少、用了多久', hint: '点两下，显示涨跌、根数和时间' },
+  extended: { name: '延长线', use: '向两头延长趋势，看过去和以后在哪里碰到', hint: '点两下，两头都会延长' },
+  angle: { name: '趋势角度', use: '看趋势有多陡', hint: '先点顶点，再点方向' },
+  hray: { name: '水平射线', use: '从某一天开始，标出之后要留意的价格', hint: '点一下，从那里向右画' },
+  vline: { name: '垂直线', use: '标出财报、新闻等重要时间', hint: '点一下，放置垂直线' },
+  cross: { name: '十字线', use: '同时标出一个重要的价格和时间', hint: '点一下，放置十字线' },
+  regress: { name: '回归趋势', use: '自动算出一段走势的中心线，看价格偏离多少', hint: '点两下，定开始和结束，中间至少 3 根 K 线' },
+  flat: { name: '平顶或平底', use: '标出一边水平、一边倾斜的走势，如上升三角形', hint: '先点两下画出斜边，再点一下定水平边的价格' },
+  disjoint: { name: '不相交通道', use: '标出越走越窄或越走越宽的走势', hint: '先点两下画出一条边，再点一下定另一条边' },
+  pitchfork: { name: '安德鲁音叉', use: '用三条平行线，看趋势的中线和上下边界', hint: '先点起点，再点一高一低两个转折点' },
+  schiff: { name: '希夫音叉', use: '和安德鲁音叉相似，适合不太陡的趋势', hint: '先点起点，再点一高一低两个转折点' },
+  mschiff: { name: '改良希夫音叉', use: '音叉的另一种画法，起点再往后移一些', hint: '先点起点，再点一高一低两个转折点' },
+  rrect: { name: '旋转矩形', use: '框出倾斜的走势区域', hint: '先点两下画出一条边，再点一下定宽度' },
+  path: { name: '路径', use: '用折线画出走势，或画出你设想的路线', hint: '依次单击，双击结束' },
+  circle: { name: '圆形', use: '圈出要注意的 K 线或区域', hint: '先点圆心，再点半径' },
+  ellipse: { name: '椭圆', use: '圈出一段较长或较高的走势', hint: '点两个对角' },
+  poly: { name: '多边形', use: '框出形状不规则的区域', hint: '依次单击至少 3 个角，双击结束' },
+  triangle: { name: '三角形', use: '标出三角形的整理区域', hint: '依次点三个角' },
+  arc: { name: '弧形', use: '标出圆弧底、圆弧顶这类走势', hint: '先点两端，再点弧顶' },
+  curve: { name: '曲线', use: '用弯线描出慢慢转向的走势', hint: '先点两端，再点要经过的位置' },
+  dcurve: { name: '双曲线', use: '用 S 形的弯线描出来回起伏的走势', hint: '先点两端，再点要经过的两个位置' },
+  xabcd: { name: 'XABCD 形态（自动识别）', use: '看五个转折点是否符合常见的反转形态', hint: '依次点 X、A、B、C、D' },
+  butterfly: { name: '蝴蝶形态（自动算 D 点）', use: '用前四个点，算出可能反转的 D 点', hint: '依次点 X、A、B、C' },
+  cypher: { name: '赛福形态', use: '看走势是否符合赛福形态，寻找可能的反转点', hint: '依次点 X、A、B、C、D' },
+  hs: { name: '头肩形态', use: '标出头肩顶或头肩底，看趋势是否可能反转', hint: '依次点 7 个转折点，第 2、4、6 个是左肩、头和右肩' },
+  abcd: { name: 'ABCD 形态', use: '比较前后两段走势，估计第二段在哪里结束', hint: '依次点 A、B、C、D' },
+  tri: { name: '三角形态', use: '标出高低点逐渐靠拢的走势，留意往哪边突破', hint: '依次点 4 个转折点' },
+  drives: { name: '三驱形态', use: '标出连续三次冲高或探底，留意力量是否用尽', hint: '依次点 7 个转折点' },
+  ew5: { name: '推动浪（1-2-3-4-5）', use: '标出顺着趋势走的五段波浪', hint: '从起点开始，依次点 6 个转折点' },
+  ew3: { name: '调整浪（A-B-C）', use: '标出一轮趋势后的三段回调', hint: '从起点开始，依次点 4 个转折点' },
+  ewt: { name: '三角浪（A-B-C-D-E）', use: '标出来回收窄的五段盘整', hint: '从起点开始，依次点 6 个转折点' },
+  ewx: { name: '双重组合浪（W-X-Y）', use: '标出由两组调整连成的复杂盘整', hint: '从起点开始，依次点 4 个转折点' },
+  ewz: { name: '三重组合浪（W-X-Y-X-Z）', use: '标出由三组调整连成的更长盘整', hint: '从起点开始，依次点 6 个转折点' },
+  cyclic: { name: '循环线', use: '按相同间隔画竖线，看高低点是否定期出现', hint: '点两下，定一个周期的长度' },
+  tcycle: { name: '时间周期弧', use: '用一个个半圆，看走势是否按固定时间重复', hint: '点两下，定一个周期的长度' },
+  sine: { name: '正弦线', use: '用波浪线，看涨跌是否有固定节奏', hint: '先点波峰，再点相邻的波谷' },
+  gannbox: { name: '江恩箱', use: '把一段价格和时间按比例分格，找可能的转折位置', hint: '点两个对角' },
+  gannsqf: { name: '江恩正方（等边）', use: '用等边的方格，看价格和时间是否走得同步', hint: '先点起点，再点一下定边长' },
+  gannsq: { name: '江恩正方', use: '用可调长宽的方格，找价格和时间的转折位置', hint: '点两个对角' },
+  gannfan: { name: '江恩扇', use: '用不同角度的斜线，看趋势是强还是弱', hint: '先点起点，再点一下定 1×1 线' },
+  forecast: { name: '走势预测', use: '写下你预计的价格和时间，以后看准不准', hint: '先点起点，再点预计到达的位置' },
+  barspat: { name: '复制 K 线走势', use: '把以前的一段走势搬到别处，对比是否相似', hint: '先点两下框住一段 K 线，再点一下放置' },
+  ghost: { name: '虚拟 K 线', use: '画出你设想的 K 线，不是真实行情', hint: '依次单击走势的转折点，双击结束' },
+  sector: { name: '扇形区域', use: '圈出以后价格可能到达的扇形范围', hint: '先点圆心，再点两条边的位置' },
+  avwap: { name: '锚定 VWAP', use: '看从某天起的平均成交价，比较现价高低', hint: '点一下，从那根 K 线开始算成交量加权均价' },
+  frvp: { name: '固定范围成交量分布', use: '看选中的这段时间里，哪些价位成交最多', hint: '点两下，定开始和结束' },
+  avp: { name: '锚定成交量分布', use: '看从某天到现在，哪些价位成交最多', hint: '点一下，从那根 K 线统计到最新' },
+  prange: { name: '价格区间', use: '量两个价格之间涨跌了多少', hint: '点起点和终点' },
+  drange: { name: '时间区间', use: '量两个时间之间隔了多久、有多少根 K 线', hint: '点起点和终点' },
+  dprange: { name: '价格和时间区间', use: '同时量一段走势的涨跌和时间', hint: '点起点和终点' },
+  lcall: { name: '买入看涨期权', use: '觉得会涨时，看到期后的盈亏；最多亏权利金', hint: '先点行权价，再点一下，两点的价差是权利金' },
+  sput: { name: '卖出看跌期权', use: '觉得不会大跌时，看到期后的盈亏；大跌会亏很多', hint: '先点行权价，再点一下，两点的价差是权利金' },
+  lput: { name: '买入看跌期权', use: '觉得会跌时，看到期后的盈亏；最多亏权利金', hint: '先点行权价，再点一下，两点的价差是权利金' },
+  scall: { name: '卖出看涨期权', use: '觉得不会大涨时，看到期后的盈亏；大涨会亏很多', hint: '先点行权价，再点一下，两点的价差是权利金' },
+  note: { name: '便签', use: '贴一张便签，记下想法或提醒', hint: '点一下，在那里写便签' },
+  pnote: { name: '价格便签', use: '给某个价格写上说明', hint: '先点要标的价格，再点标签的位置' },
+  pin: { name: '图钉', use: '在一个位置钉上记号，并写下说明', hint: '点一下，钉在那里' },
+  table: { name: '表格', use: '在图上列出几行数据，方便对照', hint: '点一下，定左上角' },
+  callout: { name: '引线标注', use: '用一条线指着某处，写说明', hint: '先点要指的位置，再点文字的位置' },
+  comment: { name: '气泡评论', use: '用对话气泡写下看法', hint: '点一下，在那里写评论' },
+  plabel: { name: '价格标签', use: '标出某个位置的准确价格', hint: '点一下，标出那里的价格' },
+  sign: { name: '路标', use: '立一块牌子，标出重要事件', hint: '点一下，在那里立一个路标' },
+  flag: { name: '旗标', use: '插一面小旗，方便以后找到这里', hint: '点一下，插一面旗' },
+  image: { name: '图片', use: '把截图或照片放到图上，跟着 K 线一起动', hint: '挑一张图片，放到图上' },
+  ruler: { name: '尺子', use: '临时量一段涨跌和时间，不会保存', hint: '点起点和终点，量涨跌和时间' },
+};
+
+/** 画图栏的分组，每组显示上次用过的那个 */
+export const GROUPS: { name: string; sections: [string, DrawingTool[]][] }[] = [
+  { name: '线条、通道和音叉', sections: [['线条', ['trend', 'ray', 'info', 'extended', 'angle', 'hline', 'hray', 'vline', 'cross']], ['通道', ['channel', 'regress', 'flat', 'disjoint']], ['音叉', ['pitchfork', 'schiff', 'mschiff']]] },
+  { name: '斐波那契和江恩', sections: [['斐波那契', ['fib', 'fibext', 'fibchan', 'fibtime', 'fibfan', 'fibttime', 'fibcirc', 'fibspiral', 'fibarcs', 'fibwedge', 'pitchfan']], ['江恩', ['gannbox', 'gannsqf', 'gannsq', 'gannfan']]] },
+  { name: '形态、波浪和周期', sections: [['图表形态', ['xabcd', 'butterfly', 'cypher', 'hs', 'abcd', 'tri', 'drives']], ['艾略特波浪', ['ew5', 'ew3', 'ewt', 'ewx', 'ewz']], ['周期', ['cyclic', 'tcycle', 'sine']]] },
+  { name: '仓位、预测和测量', sections: [['仓位和预测', ['long', 'short', 'forecast', 'barspat', 'ghost', 'sector']], ['成交量', ['avwap', 'frvp', 'avp']], ['测量', ['prange', 'drange', 'dprange']]] },
+  { name: '期权策略', sections: [['看涨或看不跌', ['lcall', 'sput']], ['看跌或看不涨', ['lput', 'scall']]] },
+  { name: '画笔、箭头和形状', sections: [['画笔', ['brush', 'marker']], ['箭头', ['arrow', 'arrowm', 'aup', 'adown']], ['形状', ['rect', 'rrect', 'path', 'circle', 'ellipse', 'poly', 'triangle', 'arc', 'curve', 'dcurve']]] },
+  { name: '文字和标注', sections: [['文字和标注', ['text', 'note', 'pnote', 'pin', 'table', 'callout', 'comment', 'plabel', 'sign', 'flag', 'image']]] },
+];
+
+/** 只能改颜色的工具 */
+const COLOR_ONLY = new Set<DrawingTool>(['arrowm', 'aup', 'adown', 'barspat', 'ghost', 'frvp', 'avp', 'prange', 'drange', 'dprange', 'lcall', 'sput', 'lput', 'scall', 'note', 'pnote', 'pin', 'table', 'callout', 'comment', 'plabel', 'sign', 'flag']);
+/** 选中后能改哪些样式。仓位的颜色固定用涨跌色 */
+export function controls(tool: DrawingTool) {
+  if (tool === 'image') return { color: false, width: true, dash: false };
+  const position = tool === 'long' || tool === 'short', solid = COLOR_ONLY.has(tool), pen = tool === 'brush' || tool === 'marker';
+  return { color: !position, width: !position && !solid, dash: !position && !solid && !pen && tool !== 'text' };
+}
+/** width 这一项在不同工具上管的是什么 */
+export const widthName = (tool: DrawingTool) => tool === 'text' ? '字号' : tool === 'image' ? '不透明度' : '线宽';
+export const widthText = (tool: DrawingTool, w: number) => tool === 'text' ? `${fontSize(w)}px` : tool === 'image' ? `${125 - w * 25}%` : `${w}px`;

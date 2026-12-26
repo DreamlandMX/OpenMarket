@@ -1,0 +1,76 @@
+import type { Backtest, Deal, Input } from './result.ts';
+
+/* 把 PineTS 的成交和统计整理成固定的格式。这里不能引入 pinets，页面也要用 */
+type Any = Record<string, any>;
+/** 回测固定用最近这么多根，拖动图表不会改变结果 */
+export const BARS = 10_000;
+export const isStrategy = (source: string) => /^[ \t]*strategy[ \t]*\(/m.test(source);
+const text = (v: unknown) => typeof v === 'string' ? v : '';
+const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+/** 回测设置和脚本参数存在一起，名字前面加 @，不会和变量名重复 */
+const SETTINGS = [
+  { name: 'initial_capital', type: 'float', title: '本金', min: 1 },
+  { name: 'default_qty_type', type: 'string', title: '每次下单', options: ['fixed', 'cash', 'percent_of_equity'], names: ['固定数量', '固定金额', '资金的百分比'], tooltip: '脚本下单时自己写了数量的，以脚本为准' },
+  { name: 'default_qty_value', type: 'float', title: '下单量', min: 0 },
+  { name: 'commission_type', type: 'string', title: '手续费算法', options: ['percent', 'cash_per_contract', 'cash_per_order'], names: ['按成交金额的百分比', '每一份收固定金额', '每次成交收固定金额'] },
+  { name: 'commission_value', type: 'float', title: '手续费', min: 0, tooltip: '开仓和平仓各收一次。按百分比时，填 0.1 就是 0.1%' },
+  { name: 'slippage', type: 'int', title: '滑点', min: 0, max: 100_000, tooltip: '成交价比理想价格差几个最小价位' },
+] as const;
+const good = (s: typeof SETTINGS[number], v: unknown) => 'options' in s ? (s.options as readonly unknown[]).includes(v) : typeof v === 'number' && Number.isFinite(v) && v >= s.min && v <= ('max' in s ? s.max : 1e15) && (s.type !== 'int' || Number.isInteger(v));
+/** 改过的设置，运行时盖过脚本里写的 */
+export const overridesOf = (saved: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(SETTINGS.flatMap(s => good(s, saved[`@${s.name}`]) ? [[s.name, saved[`@${s.name}`]]] : []));
+/** config 是实际用的设置，declared 是脚本里写的 */
+export function settingsOf(config: Any, declared: Any, saved: Record<string, unknown>): Input[] {
+  const mine = overridesOf(saved);
+  return SETTINGS.map(s => {
+    const own = s.name in mine, defval = own ? declared[s.name] : typeof config[s.name] === 'function' ? config[s.name]() : config[s.name];
+    return { key: `@${s.name}`, type: s.type, title: s.title, group: '回测设置', tooltip: 'tooltip' in s ? s.tooltip : '', value: own ? mine[s.name] : defval, defval, ...('options' in s && { options: [...s.options], names: [...s.names] }), ...('min' in s && { min: s.min }), ...('max' in s && { max: s.max }) };
+  });
+}
+
+/** equity 是每根 K 线收盘时的资金，bars 是每根 K 线的开盘时间 */
+export function backtestOf(s: Any, equity: number[], times: number[], close: number): Backtest {
+  const deal = (t: Any, open: boolean): Deal => {
+    const buy = t.size > 0, size = Math.abs(t.size), fee = finite(t.commission) ?? 0, profit = open ? (close - t.entry_price) * t.size - fee : t.profit;
+    return { buy, name: text(t.entry_comment) || text(t.entry_id), size, entry: t.entry_price, entryAt: t.entry_bar_index, entryTime: times[t.entry_bar_index] ?? t.entry_time,
+      ...(!open && { exitName: text(t.exit_comment) || text(t.exit_id), exit: t.exit_price, exitAt: t.exit_bar_index, exitTime: times[t.exit_bar_index] ?? t.exit_time }), profit, percent: profit / Math.abs(t.entry_price * size) * 100, fee };
+  };
+  const closed = (s.closedtrades as Any[]).map(t => deal(t, false)), open = (s.opentrades as Any[]).map(t => deal(t, true)), capital = s.initial_capital as number;
+  const line = Float64Array.from(equity); if (line.length) line[line.length - 1] = capital + s.netprofit + s.openprofit;
+  const has = closed.length + open.length > 0;
+  return {
+    capital, currency: text(s.account_currency), net: s.netprofit, open: s.openprofit, gross: s.grossprofit, loss: Math.abs(s.grossloss), drawdown: s.max_drawdown, drawdownPercent: s.max_drawdown_percent_value,
+    wins: s.wintrades, losses: s.losstrades, evens: s.eventrades, fees: [...closed, ...open].reduce((a, d) => a + d.fee, 0), free: !(Number(s.config.commission_value) > 0) && !(Number(s.config.slippage) > 0),
+    ...(has && { hold: finite(s.buy_and_hold_pnl), holdPercent: finite(s.buy_and_hold_per_gain) }), from: times[0] ?? 0, to: times.at(-1) ?? 0, bars: times.length, times: Float64Array.from(times), equity: line, deals: [...closed, ...open],
+  };
+}
+
+/**
+ * 策略在 at 这根 K 线上的买卖信号。后面接了一根假的 K 线，让等着开盘成交的单子成交，才知道哪些真的会成交。
+ * 这根开盘成交的，上一根收盘时已经报过了；碰到止盈止损价才成交的，在这根报。
+ */
+export function ordersOf(deals: readonly Deal[], waiting: readonly boolean[], at: number, open: number, slip: number): { buy: boolean; text: string }[] {
+  const out: { buy: boolean; text: string }[] = [], put = (i: number, price: number, buy: boolean, what: string, name: string) => {
+    const next = i === at + 1; if (next ? !waiting[at] : i !== at || !!waiting[at - 1] && Math.abs(price - open) <= slip) return;
+    const text = `${what}${name ? ` ${name}` : ''}，${next ? '下一根开盘成交' : `成交价 ${+price.toPrecision(10)}`}`; if (!out.some(o => o.text === text)) out.push({ buy, text });
+  };
+  for (const d of deals) { if (d.exit !== undefined) put(d.exitAt!, d.exit, !d.buy, d.buy ? '平多' : '平空', d.exitName ?? ''); put(d.entryAt, d.entry, d.buy, d.buy ? '开多' : '开空', d.name); }
+  return out;
+}
+
+/** 图上的一个箭头。分批平仓会把同一次开仓拆成几行，这里合回一个 */
+export interface Fill { at: number; buy: boolean; price: number; size: number; name: string; /** 平仓时才有 */ profit?: number }
+const made = new WeakMap<Backtest, Fill[]>();
+export function fillsOf(b: Backtest): Fill[] {
+  let out = made.get(b); if (out) return out;
+  const all = new Map<string, Fill>();
+  const add = (at: number, buy: boolean, price: number, size: number, name: string, profit?: number) => {
+    const key = `${at} ${buy} ${price} ${profit === undefined} ${name}`, f = all.get(key);
+    if (!f) all.set(key, { at, buy, price, size, name, ...(profit !== undefined && { profit }) }); else { f.size += size; if (profit !== undefined) f.profit! += profit; }
+  };
+  for (const d of b.deals) { add(d.entryAt, d.buy, d.entry, d.size, d.name); if (d.exit !== undefined) add(d.exitAt!, !d.buy, d.exit, d.size, d.exitName!, d.profit); }
+  // 同一根里先画平仓，再画开仓
+  out = [...all.values()].sort((a, c) => a.at - c.at || Number(a.profit === undefined) - Number(c.profit === undefined));
+  made.set(b, out); return out;
+}

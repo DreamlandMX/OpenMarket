@@ -1,0 +1,36 @@
+import { useEffect, useState } from 'react';
+import type { Interval } from '@om/shared';
+import { RANGES } from '../chart/range.ts';
+import { offsetName, seconds, setZone, useZone, zoneName, ZONES, type Zone } from '../lib/dates.ts';
+import { useFeedState } from '../lib/feed.ts';
+import { useKeys, withKey } from '../lib/keys.ts';
+import { PROVIDER_LABEL, STATUS_LABEL } from '../lib/labels.ts';
+import { Icon } from '../ui/Icon.tsx';
+import { Menu } from '../ui/Menu.tsx';
+
+export function BottomBar({ error, info, onRange, onGoTo, testing, onTest, tabling, onTable, docking, onDock }: { error: string; info: string; /** 图上没有策略时是 undefined */ testing: boolean | undefined; onTest: () => void; /** 表格开着 */ tabling: boolean; onTable: () => void; /** 没有移下来的脚本表格时是 undefined */ docking: boolean | undefined; onDock: () => void; onGoTo: () => void; onRange: (interval: Interval, from: number) => void }) {
+  const { connected, providers } = useFeedState(); useKeys();
+  return <footer className="foot">
+    {RANGES.map(r => <button key={r.label} className="b" title={r.title} onClick={() => onRange(r.interval, r.from(Date.now()))}>{r.label}</button>)}
+    <button className="b ic" aria-label="跳到日期" title={withKey('跳到某一天', 'goto')} onClick={onGoTo}><Icon name="calendar" /></button>
+    <button className={`b text test ${tabling ? 'on' : ''}`} aria-pressed={tabling} title="用表格看图上的数据" onClick={onTable}><Icon name="table" />表格</button>
+    {testing !== undefined && <button className={`b text test ${testing ? 'on' : ''}`} aria-pressed={testing} onClick={onTest}><Icon name="chart" />策略回测</button>}
+    {docking !== undefined && <button className={`b text test ${docking ? 'on' : ''}`} aria-pressed={docking} title="从图上移下来的脚本表格" onClick={onDock}><Icon name="table" />脚本表格</button>}
+    <span className="grow" />
+    {error && <span className="bad" role="alert">{error}</span>}
+    {!error && info && <span role="status">{info}</span>}
+    {!connected && <span><i className="dot offline" />本机服务已断开</span>}
+    {connected && Object.entries(providers).map(([p, s]) => <span key={p} title={`${PROVIDER_LABEL[p] ?? p}：${STATUS_LABEL[s]}`}><i className={`dot ${s}`} />{PROVIDER_LABEL[p] ?? p}{s !== 'live' && `：${STATUS_LABEL[s]}`}</span>)}
+    <Clock />
+  </footer>;
+}
+/** 时间和时区，点开能换 */
+function Clock() {
+  const zone = useZone(), [now, setNow] = useState(Date.now);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  return <Menu label="时区" width={232} className="zone" trigger={<time>{seconds(now)} {offsetName(now)}</time>}>{close => <>
+    <h4>时区</h4>
+    {(Object.keys(ZONES) as Zone[]).map(z => <div key={z} className={`item ${z === zone ? 'on' : ''}`}><button aria-pressed={z === zone} onClick={() => { setZone(z); close(); }}>{zoneName(z, now)}</button></div>)}
+    <p className="note mute">日线、周线和月线的日期不变</p>
+  </>}</Menu>;
+}

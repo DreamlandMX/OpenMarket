@@ -1,0 +1,53 @@
+import type { Instrument } from './types.ts';
+
+/** 美股时段。night 是周日到周五的夜盘，closed 是周末、假日和提前收盘后的空档 */
+export type UsPhase = 'pre' | 'regular' | 'post' | 'night' | 'closed';
+export const PHASE_LABEL: Record<UsPhase, string> = { pre: '盘前', regular: '盘中', post: '盘后', night: '夜盘', closed: '休市' };
+
+const DAY = 864e5, clock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+/** 纽约墙上的时间，当成 UTC 来表示 */
+const wall = (t: number) => { const p = Object.fromEntries(clock.formatToParts(t).map(x => [x.type, +x.value])); return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!); };
+/** 反过来：纽约墙上的时间是哪一刻 */
+export const nyTime = (w: number) => { const t = w + (w - wall(w)); return t + (w - wall(t)); };
+
+const easter = (y: number) => { const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - (b >> 2) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, l = (32 + 2 * (b % 4) + 2 * (c >> 2) - h - c % 4) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114; return Date.UTC(y, Math.floor(n / 31) - 1, n % 31 + 1); };
+/** 某月第几个星期几，n 是 -1 时取最后一个 */
+const nth = (y: number, m: number, week: number, n: number) => { if (n < 0) { const e = new Date(Date.UTC(y, m + 1, 0)); return +e - (e.getUTCDay() - week + 7) % 7 * DAY; } const s = new Date(Date.UTC(y, m, 1)); return +s + ((week - s.getUTCDay() + 7) % 7 + (n - 1) * 7) * DAY; };
+/** 遇到周六提前到周五，遇到周日推到周一 */
+const observed = (t: number) => { const d = new Date(t).getUTCDay(); return d === 6 ? t - DAY : d === 0 ? t + DAY : t; };
+const holidays = (y: number) => { const first = Date.UTC(y, 0, 1); return [
+  // 元旦遇到周六时不补休
+  new Date(first).getUTCDay() === 6 ? 0 : observed(first), nth(y, 0, 1, 3), nth(y, 1, 1, 3), easter(y) - 2 * DAY, nth(y, 4, 1, -1), observed(Date.UTC(y, 5, 19)), observed(Date.UTC(y, 6, 4)), nth(y, 8, 1, 1), nth(y, 10, 4, 4), observed(Date.UTC(y, 11, 25))]; };
+/** 这一天几点收盘，不开市是 0。d 是当天 0 点 */
+function closeHour(d: number): number {
+  const at = new Date(d), y = at.getUTCFullYear(), w = at.getUTCDay();
+  if (w === 0 || w === 6 || holidays(y).includes(d)) return 0;
+  return d === nth(y, 10, 4, 4) + DAY || d === Date.UTC(y, 11, 24) || d === Date.UTC(y, 6, 3) ? 13 : 16;
+}
+/** 现在是什么时段，以及最近一次正常收盘的时间 */
+export function usSession(now: number): { phase: UsPhase; close: number } {
+  const w = wall(now), day = Math.floor(w / DAY) * DAY, h = (w - day) / 36e5, end = closeHour(day);
+  let d = day; while (!closeHour(d) || (d === day && h < end)) d -= DAY;
+  const phase: UsPhase = h >= 20 ? closeHour(day + DAY) ? 'night' : 'closed' : !end ? 'closed' : h < 4 ? 'night' : h < 9.5 ? 'pre' : h < end ? 'regular' : h < end + 4 ? 'post' : 'closed';
+  return { phase, close: nyTime(d + closeHour(d) * 36e5) };
+}
+
+/** 今天几点开盘，只在盘中用 */
+export const usOpen = (now: number) => nyTime(Math.floor(wall(now) / DAY) * DAY + 9.5 * 36e5);
+/** 现在这个时段到什么时候结束 */
+export function usPhaseEnd(now: number): number {
+  const { phase } = usSession(now), today = Math.floor(wall(now) / DAY) * DAY;
+  for (let d = today; ; d += DAY) for (const h of [0, 4, 9.5, 13, 16, 17, 20]) { const t = nyTime(d + h * 36e5); if (t > now && usSession(t).phase !== phase) return t; }
+}
+
+/** 接下来两次正常收盘的时间 */
+export function usCloses(now: number): [number, number] {
+  const w = wall(now), out: number[] = []; let d = Math.floor(w / DAY) * DAY;
+  for (; out.length < 2; d += DAY) { const h = closeHour(d); if (h && d + h * 36e5 > w) out.push(nyTime(d + h * 36e5)); }
+  return out as [number, number];
+}
+
+/** 在别的国家上市或者没有上市，不按美股时间 */
+const ELSEWHERE = new Set(('ADVANTEST AMEC ANDURIL ANT BHARTIARTL BYD CAMBRICON CXMT DOOSBOT DOOSENER ELICE FASTRETAILING GIGADEV GIGADEVICE HANMI HDFCBANK HINDUNILVR HONHAI HYUNDAI IBIDEN ICICIBANK ITC JIO JPMUFG JPSONY KAKAO KIA KIOXIA KUAISHOU LASERTEC LGELECTRONICS LGENERGY LT '
+  + 'MEDIATEK MEITUAN MINIMAX MOONSHOT MURATA NANYA NAVER NETEASE OPENAI POLYMARKET POPMART RELIANCE SAMSUNG SAMSUNGEM SBIN SHEIN SKHX SKHYNIX SMIC SMSN SOFTBANK SSBIOLOGICS SUMIELEC TAIYOYUDEN TCS TENCENT TOKYOEL TOYOTA TWASX TWDELTA TWTSM TWUMC UNITREE WALSIN WINBOND XIAOMI YAGEO ZHIPU ZHONGJI').split(' '));
+export const isUsStock = (i: Pick<Instrument, 'kind' | 'underlying'>) => i.kind === 'stock-perp' && !/HKD$/.test(i.underlying) && !ELSEWHERE.has(i.underlying);

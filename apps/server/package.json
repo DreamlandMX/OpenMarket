@@ -1,0 +1,1 @@
+{"name":"@om/server","version":"0.1.0","private":true,"type":"module","scripts":{"start":"node src/index.ts","dev":"node --watch src/index.ts"},"dependencies":{"@fastify/static":"^11.0.0","@fastify/websocket":"^11.3.8","@om/shared":"^0.1.0","fastify":"^5.12.10","nodemailer":"^11.2.1","ws":"^8.23.4"},"devDependencies":{"@types/nodemailer":"^8.0.2","@types/ws":"^8.18.2"}}

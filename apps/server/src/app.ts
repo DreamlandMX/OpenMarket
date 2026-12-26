@@ -1,0 +1,293 @@
+import { existsSync } from 'node:fs';
+import Fastify from 'fastify';
+import fastifyStatic from '@fastify/static';
+import websocket from '@fastify/websocket';
+import { isDrawingPatch, patchDrawings, SHARED, type Shared, isPair, OI_PERIODS, type OiPeriod, DEPTH_RANGES, isTone, TONE_SECONDS, isAlertInput, isDrawing, isFlags, isInterval, isListId, isListName, isNotes, isBackupId, isPagePatch, isPageSettings, isChannelName, OUTSIDE_FIELDS, isEconRemind, isYieldArea, isOptionCoin, isScanInterval, MAX_SCRIPT_SCAN, isScript, isTemplate, MAX_DRAWINGS, MAX_IMAGE, MAX_SCAN, MAX_LIST_ITEMS, MAX_LIST_NAME, MAX_LISTS, MAX_NOTE, MAX_SCRIPTS, MAX_TEMPLATES, type ClientMessage, type ServerMessage, type WatchList } from '@om/shared';
+import type { Market } from './market/market.ts';
+import type { Alerts } from './alerts/watch.ts';
+import type { Store } from './db/store.ts';
+import type { Icons } from './icons.ts';
+import type { Companies } from './company.ts';
+import type { Backups } from './backup.ts';
+import type { Images } from './images.ts';
+import { Points } from './market/points.ts';
+import type { Ipos } from './ipo.ts';
+import { Scanner } from './market/scan.ts';
+import type { ScriptScanner } from './market/scriptscan.ts';
+import type { PayoutFeed } from './payouts.ts';
+import type { Econ } from './econ.ts';
+import type { Rates } from './market/rates.ts';
+import type { Outside } from './alerts/outside.ts';
+
+const LOCAL = new Set(['127.0.0.1', 'localhost']);
+const hostOf = (v: string) => { try { return new URL(v).hostname; } catch { return ''; } };
+
+const isVolume = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 100 && v % 10 === 0;
+/** 后来加的几样，没有就没有对应的接口 */
+export interface Extras { scripts?: ScriptScanner; payouts?: PayoutFeed; ipos?: Ipos; econ?: Econ; rates?: Rates; outside?: Outside; /** 换成界面的语言 */ words?: (s: string) => string }
+export async function buildApp(market: Market, store: Store, webDir?: string, alerts?: Alerts, icons?: Icons, companies?: Companies, backups?: Backups, images?: Images, more: Extras = {}) {
+  const app = Fastify({ bodyLimit: 256 * 1024 });
+  await app.register(websocket, { options: { maxPayload: 16 * 1024 } });
+
+  /** 送来的和原来一样，不用通知别的窗口 */
+  const quiet = new WeakSet<object>();
+  /** 每个窗口，和它自己报的编号 */
+  const clients = new Map<(m: ServerMessage) => void, string | undefined>();
+  // 一个窗口存了东西，就告诉其他窗口重新取
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.method === 'GET' || reply.statusCode !== 200) return; const path = req.url.split('?')[0]!.split('/')[2], what: Shared | undefined = path === 'backups' && req.url.endsWith('/restore') ? 'all' : SHARED.find(x => x === path); if (!what || quiet.has(req)) return;
+    const { symbol } = req.query as { symbol?: string }, from = req.headers['x-om-window']; clients.forEach((id, f) => { if (!id || id !== from) f({ type: 'changed', what, ...(symbol && { symbol }) }); });
+  });
+  // 只接受本机页面的访问，防止其他网站借浏览器读写本机数据
+  app.addHook('onRequest', async (req, reply) => {
+    const { host, origin } = req.headers;
+    if (!LOCAL.has(hostOf(`http://${host}`)) || (origin && !LOCAL.has(hostOf(origin)))) return reply.code(403).send({ error: '只允许本机访问' });
+  });
+  app.setErrorHandler((e: Error & { statusCode?: number }, _req, reply) => {
+    const code = e.statusCode ?? 502;
+    if (code >= 500) console.warn('请求失败', e.message);
+    void reply.code(code).send({ error: e.message });
+  });
+
+  app.get('/api/instruments', () => market.instruments());
+  app.get('/api/quotes', () => market.quotes());
+  app.get<{ Querystring: { symbol?: string } }>('/api/ratio', async (req, reply) => { const { symbol = '' } = req.query; return await market.ratio(symbol) ?? reply.code(404).send({ error: `没有这个比值或价差：${symbol}` }); });
+
+  if (icons) app.get<{ Querystring: { symbol?: string } }>('/api/icon', async (req, reply) => {
+    const { symbol = '' } = req.query, i = (await market.instruments()).find(x => x.id === symbol), icon = i && await icons.get(i);
+    if (!icon) return reply.code(404).header('cache-control', 'max-age=86400').send({ error: '没有图标' });
+    // 图标来自别的网站，就算里面藏了代码也不让运行
+    return reply.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox").header('x-content-type-options', 'nosniff').header('cache-control', 'max-age=604800').type(icon.type).send(icon.body);
+  });
+
+  app.get<{ Querystring: { symbol?: string; interval?: string; to?: string; from?: string; limit?: string; quiet?: string } }>('/api/candles', async (req, reply) => {
+    const { symbol = '', interval, from, to, limit = '1000', quiet } = req.query, bad = (error: string) => reply.code(400).send({ error });
+    if (!market.has(symbol)) return reply.code(404).send({ error: `没有这个品种：${symbol}` });
+    if (!isInterval(interval)) return bad('不支持这个周期');
+    for (const v of [from, to, limit]) if (v !== undefined && !/^\d{1,15}$/.test(v)) return bad('时间或数量格式不对');
+    if (from !== undefined) return { candles: await market.since(symbol, interval, +from), hasMore: true };
+    // 页面换了周期或品种，就不再替它去取
+    const gone = new AbortController(), close = () => gone.abort(); reply.raw.once('close', close);
+    try { return await market.page(symbol, interval, to === undefined ? undefined : +to, Math.min(2000, Math.max(1, +limit)), { signal: gone.signal, quiet: quiet === '1' }); }
+    catch (e) { if (gone.signal.aborted) return reply.code(499).send({ error: '已取消' }); throw e; }
+    finally { reply.raw.off('close', close); }
+  });
+
+  app.get<{ Querystring: { symbol?: string; from?: string; have?: string; after?: string } }>('/api/flow', async (req, reply) => {
+    const { symbol = '', from = '0', have, after } = req.query; if (!market.instrument(symbol) || isPair(symbol)) return reply.code(404).send({ error: `没有这个品种的成交：${symbol}` });
+    for (const v of [from, have, after]) if (v !== undefined && !/^\d{1,15}$/.test(v)) return reply.code(400).send({ error: '时间格式不对' });
+    return market.flow(symbol, +from, have === undefined ? undefined : +have, after === undefined ? undefined : +after);
+  });
+
+  if (companies) app.get<{ Querystring: { symbol?: string } }>('/api/company', async (req, reply) => {
+    const i = market.instrument(req.query.symbol ?? ''); if (!i) return reply.code(404).send({ error: '没有这个品种' });
+    try { return { company: await companies.get(i) }; } catch { return reply.code(502).send({ error: '财报暂时取不到' }); }
+  });
+
+  const scanner = new Scanner(market);
+  if (companies) app.post<{ Body: { symbols?: unknown } | null }>('/api/industries', async (req, reply) => {
+    const { symbols } = req.body ?? {}; if (!Array.isArray(symbols) || symbols.length > MAX_LIST_ITEMS || !symbols.every(s => typeof s === 'string')) return reply.code(400).send({ error: '品种无效' });
+    return companies.industries((symbols as string[]).flatMap(s => market.instrument(s) ?? []));
+  });
+  if (companies) app.post<{ Body: { symbols?: unknown } | null }>('/api/earnings', async (req, reply) => {
+    const { symbols } = req.body ?? {}; if (!Array.isArray(symbols) || symbols.length > MAX_LIST_ITEMS || !symbols.every(s => typeof s === 'string')) return reply.code(400).send({ error: '品种无效' });
+    return companies.earnings((symbols as string[]).flatMap(s => market.instrument(s) ?? []));
+  });
+  const points = new Points(id => market.instrument(id), id => market.provider(id), process.env.OM_OKX_REST);
+  app.get<{ Querystring: { symbol?: string; kind?: string; period?: string; to?: string } }>('/api/points', async (req, reply) => {
+    const { symbol = '', kind, period = '', to: text } = req.query, i = market.instrument(symbol), to = text === undefined ? undefined : Number(text); if (!i) return reply.code(404).send({ error: '没有这个品种' });
+    if (to !== undefined && !(Number.isSafeInteger(to) && to > 0) || kind !== 'funding' && !(kind === 'oi' && Object.hasOwn(OI_PERIODS, period))) return reply.code(400).send({ error: '参数无效' });
+    try { return await (kind === 'funding' ? points.funding(i, to, { quiet: true }) : points.openInterest(i, period as OiPeriod, to, { quiet: true })); } catch (e) { console.warn('历史数据没有取到', symbol, kind, (e as Error).message); return reply.code(502).send({ error: '暂时取不到' }); }
+  });
+  app.post<{ Body: { symbols?: unknown; interval?: unknown } | null }>('/api/scan', async (req, reply) => {
+    const { symbols, interval } = req.body ?? {}, bad = (error: string) => reply.code(400).send({ error });
+    if (!isScanInterval(interval)) return bad('不支持这个周期');
+    if (!Array.isArray(symbols) || symbols.length > MAX_SCAN || !symbols.every(s => typeof s === 'string')) return bad(`一次最多算 ${MAX_SCAN} 个品种`);
+    return scanner.ask([...new Set(symbols as string[])].filter(s => market.has(s)), interval);
+  });
+
+  const { payouts, ipos, econ, rates, outside, words = (s: string) => s } = more;
+  if (payouts) app.get<{ Querystring: { symbol?: string } }>('/api/payouts', async (req, reply) => {
+    const i = market.instrument(req.query.symbol ?? ''); if (!i) return reply.code(404).send({ error: '没有这个品种' });
+    try { return { payouts: await payouts.get(i) }; } catch { return reply.code(502).send({ error: '分红和拆股暂时取不到' }); }
+  });
+  if (payouts) app.post<{ Body: { symbols?: unknown } | null }>('/api/dividends', async (req, reply) => {
+    const { symbols } = req.body ?? {}; if (!Array.isArray(symbols) || symbols.length > 200 || !symbols.every(s => typeof s === 'string')) return reply.code(400).send({ error: '一次最多查 200 个品种' });
+    return payouts.dividends((symbols as string[]).flatMap(s => market.instrument(s) ?? []));
+  });
+  if (ipos) app.get('/api/ipos', async (_req, reply) => { try { return await ipos.get(); } catch { return reply.code(502).send({ error: '纽交所的网站暂时连不上' }); } });
+  if (econ) {
+    app.get('/api/econ', () => econ.full()); app.get('/api/econ-remind', () => store.remind());
+    app.put<{ Body: unknown }>('/api/econ-remind', async (req, reply) => { if (!isEconRemind(req.body)) return reply.code(400).send({ error: '提醒设置不对' }); store.setRemind(req.body); return store.remind(); });
+  }
+  if (rates) {
+    app.get<{ Querystring: { area?: string; day?: string } }>('/api/yields', async (req, reply) => {
+      const { area = 'us', day } = req.query; if (!isYieldArea(area) || day !== undefined && (!/^(19|20)\d\d-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)))) return reply.code(400).send({ error: '国家或日期不对' });
+      try { return await (day ? rates.until(area, day) : rates.yields(area)); } catch { return reply.code(502).send({ error: `${{ us: '美国财政部', eu: '欧洲央行', jp: '日本财务省' }[area]}的网站暂时连不上` }); }
+    });
+    app.get<{ Querystring: { coin?: string } }>('/api/options', async (req, reply) => { const { coin } = req.query; if (!isOptionCoin(coin)) return reply.code(404).send({ error: '没有这个币的期权' }); try { return await rates.options(coin); } catch { return reply.code(502).send({ error: '期权数据暂时取不到' }); } });
+  }
+  if (outside) {
+    const known = (c: string, reply: { code: (n: number) => { send: (v: unknown) => unknown } }) => isChannelName(c) ? c : void reply.code(404).send({ error: '没有这种通知方式' });
+    app.get('/api/outside', () => outside.state()); app.get('/api/outside-log', () => outside.logs()); app.delete('/api/outside-log', () => { outside.clearLogs(); return outside.logs(); });
+    app.put<{ Body: { all?: unknown } | null }>('/api/outside', async (req, reply) => { if (typeof req.body?.all !== 'boolean') return reply.code(400).send({ error: '设置不对' }); outside.setAll(req.body.all); return outside.state(); });
+    app.put<{ Params: { id: string }; Body: { on?: unknown; values?: unknown } | null }>('/api/outside/:id', async (req, reply) => {
+      const c = known(req.params.id, reply); if (!c) return reply; const { on, values } = req.body ?? {};
+      if (typeof on !== 'boolean' || !values || typeof values !== 'object' || !Object.entries(values).every(([k, v]) => Object.hasOwn(OUTSIDE_FIELDS[c], k) && typeof v === 'string' && v.length <= 1000)) return reply.code(400).send({ error: '设置不对' });
+      const bad = outside.set(c, on, values as Record<string, string>); return bad ? reply.code(400).send({ error: bad }) : outside.state();
+    });
+    app.get('/api/outside-chats', () => outside.chats());
+    app.delete<{ Params: { id: string } }>('/api/outside/:id', async (req, reply) => { const c = known(req.params.id, reply); if (!c) return reply; outside.forget(c); return outside.state(); });
+    app.post<{ Params: { id: string } }>('/api/outside/:id/test', async (req, reply) => { const c = known(req.params.id, reply); if (!c) return reply; const error = await outside.test(c, { title: words('OpenMarket 通知测试'), text: words('能看到这条，提醒触发时就会这样通知你。'), time: Date.now() }); return { error }; });
+  }
+  if (more.scripts) app.post<{ Body: { script?: unknown; symbols?: unknown; interval?: unknown } | null }>('/api/scan-script', async (req, reply) => {
+    const { script, symbols, interval } = req.body ?? {}, bad = (error: string) => reply.code(400).send({ error }), found = store.scripts().find(s => s.id === script);
+    if (!isScanInterval(interval)) return bad('不支持这个周期'); if (!found) return reply.code(404).send({ error: '没有这份脚本，可能已经删掉了' });
+    if (!Array.isArray(symbols) || symbols.length > MAX_SCRIPT_SCAN || !symbols.every(s => typeof s === 'string')) return bad(`一次最多算 ${MAX_SCRIPT_SCAN} 个品种`);
+    return more.scripts!.ask(found, [...new Set(symbols as string[])].filter(s => market.has(s)), interval);
+  });
+
+  if (backups) {
+    app.get('/api/backups', () => ({ list: backups.list(), error: backups.error }));
+    app.post('/api/backups', async (_req, reply) => { const error = backups.save(); return error ? reply.code(500).send({ error: `备份没有存成：${error}` }) : { saved: true }; });
+    app.get('/api/page', () => store.page());
+    app.patch<{ Body: unknown }>('/api/page', { bodyLimit: 8 * 1024 * 1024 }, async (req, reply) => { if (!isPagePatch(req.body)) return reply.code(400).send({ error: '页面设置无效' }); const was = store.page().rev, { rev } = store.patchPage(req.body); if (rev === was) quiet.add(req); return { was, rev }; });
+    app.post<{ Params: { id: string } }>('/api/backups/:id/restore', async (req, reply) => { if (!isBackupId(req.params.id)) return reply.code(400).send({ error: '没有这份备份' }); const got = backups.restore(req.params.id); alerts?.reset(); return got; });
+  }
+
+  app.get('/api/watchlists', () => store.watchlists());
+  app.put<{ Params: { id: string }; Body: unknown }>('/api/watchlists/:id', async (req, reply) => {
+    const { id } = req.params, { name, items } = (req.body ?? {}) as Partial<WatchList>, others = store.watchlists().filter(l => l.id !== id), old = new Set(store.watched());
+    const bad = (error: string) => reply.code(400).send({ error });
+    if (!isListId(id) || !isListName(name)) return bad(`自选表的名字要 1 到 ${MAX_LIST_NAME} 个字`);
+    if (others.some(l => l.name === name)) return bad(`已经有一张叫“${name}”的自选表`);
+    if (others.length >= MAX_LISTS) return bad(`最多 ${MAX_LISTS} 张自选表`);
+    // 已下架的旧品种可以留着，新加的必须存在。以 # 开头的是分组标题。
+    const ok = (s: string) => s.startsWith('#') ? /^#[^#].{0,19}$/u.test(s) : old.has(s) || market.has(s);
+    if (!Array.isArray(items) || new Set(items).size !== items.length || !items.every(s => typeof s === 'string' && ok(s))) return bad('自选列表无效');
+    if (items.length > MAX_LIST_ITEMS) return bad(`一张自选表最多 ${MAX_LIST_ITEMS} 行`);
+    store.setWatchlist({ id, name, items }); alerts?.listed();
+    return { ok: true };
+  });
+  app.delete<{ Params: { id: string } }>('/api/watchlists/:id', async (req, reply) => {
+    if (!store.watchlists().some(l => l.id !== req.params.id)) return reply.code(400).send({ error: '至少要留一张自选表' });
+    store.deleteWatchlist(req.params.id); alerts?.listed();
+    return { ok: true };
+  });
+  app.get('/api/flags', () => store.flags());
+  app.put<{ Body: unknown }>('/api/flags', async (req, reply) => isFlags(req.body) ? store.setFlags(req.body) : reply.code(400).send({ error: '颜色标记无效' }));
+  app.get('/api/notes', () => store.notes());
+  app.put<{ Body: unknown }>('/api/notes', { bodyLimit: 8 * 1024 * 1024 }, async (req, reply) => isNotes(req.body) ? store.setNotes(req.body) : reply.code(400).send({ error: `备注无效，每条最多 ${MAX_NOTE} 个字` }));
+
+  app.get<{ Querystring: { symbol?: string } }>('/api/drawings', async (req, reply) => {
+    const { symbol = '' } = req.query;
+    if (!market.has(symbol)) return reply.code(404).send({ error: `没有这个品种：${symbol}` });
+    return store.drawings(symbol);
+  });
+  app.put<{ Querystring: { symbol?: string }; Body: unknown }>('/api/drawings', { bodyLimit: 8 * 1024 * 1024 }, async (req, reply) => {
+    const { symbol = '' } = req.query, items = req.body;
+    if (!market.has(symbol)) return reply.code(404).send({ error: `没有这个品种：${symbol}` });
+    if (!Array.isArray(items) || items.length > MAX_DRAWINGS || !items.every(isDrawing) || new Set(items.map(d => d.id)).size !== items.length)
+      return reply.code(400).send({ error: '画线数据无效' });
+    store.setDrawings(symbol, items); alerts?.drawn(symbol, items);
+    return { saved: items.length };
+  });
+
+  app.patch<{ Querystring: { symbol?: string }; Body: unknown }>('/api/drawings', { bodyLimit: 8 * 1024 * 1024 }, async (req, reply) => {
+    const { symbol = '' } = req.query, p = req.body;
+    if (!market.has(symbol)) return reply.code(404).send({ error: `没有这个品种：${symbol}` });
+    if (!isDrawingPatch(p)) return reply.code(400).send({ error: '画线数据无效' });
+    const items = patchDrawings(store.drawings(symbol), p); if (items.length > MAX_DRAWINGS) return reply.code(400).send({ error: `每个品种最多 ${MAX_DRAWINGS} 条画线，请先删除一些` });
+    store.setDrawings(symbol, items); alerts?.drawn(symbol, items); return items;
+  });
+
+  if (images) {
+    app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+    app.post<{ Body: unknown }>('/api/images', { bodyLimit: MAX_IMAGE }, async (req, reply) => Buffer.isBuffer(req.body) ? { id: await images.put(req.body) } : reply.code(400).send({ error: '没有收到图片' }));
+    app.get<{ Params: { id: string } }>('/api/images/:id', async (req, reply) => {
+      const got = await images.get(req.params.id); if (!got) return reply.code(404).send({ error: '没有这张图片' });
+      return reply.header('content-security-policy', "default-src 'none'; sandbox").header('x-content-type-options', 'nosniff').header('cache-control', 'max-age=31536000, immutable').type(got.type).send(got.body);
+    });
+  }
+
+  app.get('/api/templates', () => store.templates());
+  app.put<{ Params: { id: string }; Body: unknown }>('/api/templates/:id', async (req, reply) => {
+    const t = req.body, bad = (error: string) => reply.code(400).send({ error });
+    if (!isTemplate(t) || t.id !== req.params.id) return bad('模板无效，或者内容太多');
+    const all = store.templates(), old = all.find(x => x.id === t.id), others = all.filter(x => x.kind === t.kind && x.id !== t.id);
+    if (old && old.kind !== t.kind) return bad('模板的种类不能改');
+    if (others.some(x => x.name === t.name)) return bad(`已经有一个叫“${t.name}”的模板`);
+    if (others.length >= MAX_TEMPLATES) return bad(`最多存 ${MAX_TEMPLATES} 个模板，请先删除一些`);
+    store.setTemplate(t); return { ok: true };
+  });
+  app.delete<{ Params: { id: string } }>('/api/templates/:id', async req => { store.removeTemplate(req.params.id); return { ok: true }; });
+
+  app.get('/api/scripts', () => store.scripts());
+  app.put<{ Params: { id: string }; Body: unknown }>('/api/scripts/:id', { bodyLimit: 4 * 1024 * 1024 }, async (req, reply) => {
+    const s = req.body, bad = (error: string) => reply.code(400).send({ error });
+    if (!isScript(s) || s.id !== req.params.id) return bad('脚本数据无效，或者代码太长');
+    const all = store.scripts();
+    if (all.length >= MAX_SCRIPTS && !all.some(x => x.id === s.id)) return bad(`最多保存 ${MAX_SCRIPTS} 个脚本，请先删除一些`);
+    store.setScript({ id: s.id, source: s.source, on: s.on, hidden: s.hidden, inputs: s.inputs, ...(s.looks && { looks: s.looks }) });
+    return { saved: true };
+  });
+  app.delete<{ Params: { id: string } }>('/api/scripts/:id', async req => { store.removeScript(req.params.id); return { removed: true }; });
+
+  if (alerts) {
+    app.get('/api/alerts', () => alerts.state());
+    app.put<{ Params: { id: string }; Body: unknown }>('/api/alerts/:id', { bodyLimit: 4 * 1024 * 1024 }, async (req, reply) => {
+      const a = req.body, bad = (error: string) => reply.code(400).send({ error });
+      if (!isAlertInput(a) || a.id !== req.params.id) return bad('提醒的内容不对，请检查后再保存');
+      if (!market.has(a.symbol)) return reply.code(404).send({ error: `没有这个品种：${a.symbol}` });
+      const error = alerts.put(a);
+      return error ? bad(error) : { saved: true };
+    });
+    app.delete<{ Params: { id: string } }>('/api/alerts/:id', async req => { alerts.remove(req.params.id); return { removed: true }; });
+    app.delete('/api/alert-events', async () => { alerts.clearEvents(); more.outside?.clearLogs(); return { removed: true }; });
+    app.post<{ Body: { tone?: unknown; seconds?: unknown; volume?: unknown } | null }>('/api/alert-sound', async (req, reply) => {
+      const { tone, seconds, volume } = req.body ?? {}; if (volume !== undefined && !isVolume(volume)) return reply.code(400).send({ error: '音量是 0 到 100 的整十数' });
+      return isTone(tone) && TONE_SECONDS.includes(seconds as number) ? { error: await alerts.tryTone(tone, seconds as number, volume) } : reply.code(400).send({ error: '没有这种声音' });
+    });
+    app.put<{ Body: { volume?: unknown } | null }>('/api/alert-volume', async (req, reply) => { const v = req.body?.volume; if (!isVolume(v)) return reply.code(400).send({ error: '音量是 0 到 100 的整十数' }); alerts.setVolume(v); return { volume: v }; });
+    app.delete('/api/alert-sound', async () => { alerts.hush(); return { stopped: true }; });
+    app.post('/api/alert-test', async () => ({ error: await alerts.test() }));
+  }
+
+  app.get<{ Querystring: { window?: string } }>('/ws', { websocket: true }, (socket, req) => {
+    const subs = new Map<string, () => void>();
+    const send = (m: ServerMessage) => {
+      // 页面卡住时丢掉实时更新，不让内存一直涨
+      if (socket.readyState !== socket.OPEN || (socket.bufferedAmount > 4_000_000 && m.type !== 'status' && m.type !== 'changed')) return;
+      socket.send(JSON.stringify(m));
+    };
+    clients.set(send, req.query.window);
+    for (const [provider, status] of market.statuses()) send({ type: 'status', provider, status });
+    socket.on('message', (raw: Buffer) => {
+      try {
+        const m = JSON.parse(raw.toString()) as ClientMessage, symbol = m.symbol;
+        const key = `${m.channel} ${symbol} ${m.channel === 'candle' ? m.interval : m.channel === 'book' ? m.step : m.channel === 'depth' ? m.range : ''}`;
+        if (m.op === 'unsub') { subs.get(key)?.(); subs.delete(key); return; }
+        if (m.op !== 'sub' || subs.has(key) || subs.size >= 400) return;
+        if (m.channel === 'quote') subs.set(key, market.subscribeQuote(symbol, quote => send({ type: 'quote', symbol, quote })));
+        else if (m.channel === 'book' && Number.isFinite(m.step) && m.step > 0) { const { step } = m; subs.set(key, market.subscribeBook(symbol, step, book => send({ type: 'book', symbol, step, book }))); }
+        else if (m.channel === 'depth' && (DEPTH_RANGES as readonly number[]).includes(m.range)) { const { range } = m; subs.set(key, market.subscribeDepth(symbol, range, depth => send({ type: 'depth', symbol, range, depth }))); }
+        else if (m.channel === 'trades') subs.set(key, market.subscribeTrades(symbol, e => send({ type: 'trades', symbol, ...e })));
+        else if (m.channel === 'candle' && isInterval(m.interval)) {
+          const { interval } = m;
+          subs.set(key, market.subscribeCandle(symbol, interval, candle => send({ type: 'candle', symbol, interval, candle })));
+        }
+      } catch (e) { send({ type: 'error', message: (e as Error).message }); }
+    });
+    socket.on('close', () => { clients.delete(send); subs.forEach(f => f()); subs.clear(); });
+  });
+  alerts?.onChange(event => clients.forEach((_, f) => f(event ? { type: 'alert', event } : { type: 'alerts' })));
+  market.onStatus((provider, status) => clients.forEach((_, f) => f({ type: 'status', provider, status })));
+  market.onResync(provider => clients.forEach((_, f) => f({ type: 'resync', provider })));
+
+  if (webDir && existsSync(webDir)) await app.register(fastifyStatic, {
+    root: webDir,
+    // 运行 Pine 脚本的线程不能联网，也不能加载别处的代码
+    setHeaders: (res, path) => { if (/[\\/]pine-worker[^\\/]*\.js$/.test(path)) res.header('content-security-policy', "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'none'"); },
+  });
+  return app;
+}

@@ -1,0 +1,100 @@
+import { PineTS } from 'pinets';
+import { forget, lazyVars, quick, trim } from './direct.ts';
+import { attach, type Context as Asking } from './request.ts';
+
+/* PineTS 的私有方法，版本已锁定，升级时要重新核对（run.test.ts 里有逐值比较） */
+interface Context { data: Record<string, { data?: unknown[] }>; strategy?: { equity: number; config?: unknown; pending_orders?: Waiting[] }; result: unknown; marketData: unknown; source: unknown; _varSnapshot?: unknown }
+interface Inside { _initializeContext(...a: unknown[]): Context; setAlertMode(mode: 'realtime' | 'all'): void; run(i: unknown): Promise<Context>; updateTail(c: Context): Promise<boolean>; _executeIterations(c: Context, fn: unknown, from: number, to: number): Promise<void>; _snapshotVarState(c: Context): unknown; _restoreVarState(c: Context, s: unknown): void }
+interface Waiting { status: string; limit?: number; stop?: number; profit?: number; loss?: number; trail_price?: number; trail_points?: number; trail_offset?: number }
+/** 下一根一开盘就成交的单子，不等价格 */
+const atOnce = (c: Context) => (c.strategy?.pending_orders ?? []).some(o => o.status === 'pending' && [o.limit, o.stop, o.profit, o.loss, o.trail_price, o.trail_points, o.trail_offset].every(v => v === undefined || Number.isNaN(v)));
+const Base = PineTS as unknown as new (source: object, ticker: string, timeframe: string, count: number) => Inside;
+
+/**
+ * 记下从 root 能走到的每个对象、数组、Map 和 Set 的内容，返回一个还原函数。
+ * PineTS 自己的存档只记变量指向谁，不记里面的内容，数组和矩阵会在每次报价时重复追加，所以不能用它的。
+ */
+export function capture(root: object, skip: Iterable<unknown>): () => void {
+  const seen = new Set<unknown>(skip), todo: object[] = [root], undo: (() => void)[] = [];
+  const visit = (v: unknown) => { if (typeof v === 'object' && v !== null && !seen.has(v)) { seen.add(v); todo.push(v); } };
+  seen.add(root);
+  for (let o = todo.pop(); o; o = todo.pop()) {
+    if (ArrayBuffer.isView(o) || o instanceof Date) continue;
+    if (Array.isArray(o)) {
+      const list = o, was = o.slice(); was.forEach(visit);
+      undo.push(() => { list.length = was.length; for (let i = 0; i < was.length; i++) if (!Object.is(list[i], was[i])) list[i] = was[i]; });
+    } else if (o instanceof Map) {
+      const map = o, was = [...o]; for (const [k, v] of was) { visit(k); visit(v); }
+      undo.push(() => { map.clear(); for (const [k, v] of was) map.set(k, v); });
+    } else if (o instanceof Set) {
+      const set = o, was = [...o]; was.forEach(visit);
+      undo.push(() => { set.clear(); for (const v of was) set.add(v); });
+    } else {
+      const it = o as Record<string, unknown>, all = Object.keys(it), known = new Set(all);
+      // 现算的属性和只读属性没有状态，不用管
+      const keys = all.filter(k => Object.getOwnPropertyDescriptor(it, k)!.writable), was = keys.map(k => it[k]); was.forEach(visit);
+      undo.push(() => {
+        for (const k of Object.keys(it)) if (!known.has(k)) delete it[k];
+        keys.forEach((k, i) => { if (!Object.is(it[k], was[i])) it[k] = was[i]; });
+      });
+    }
+  }
+  return () => { for (const f of undo) f(); };
+}
+
+/** 照现在的速度算不完，keep 是大约能算完的根数 */
+export class TooMuch extends Error { readonly keep: number; constructor(keep: number) { super('TOO_MUCH'); this.keep = keep; } }
+export interface Limits { /** 全部 K 线最多算多久 */ budget: number; /** 超过这么久才存档，以后只更新最后一根 */ slow: number; step: (done: number) => void; /** 换成直达写法来提速。测试里关掉，用来核对结果 */ quick: boolean; /** 不算用不到的跨周期表达式 */ lazy?: boolean; /** 不存没人读的历史。main 是图上这一遍，side 是别的周期 */ trim?: { main: boolean; side: boolean }; /** 记下每根 K 线触发的提醒 */ alerts?: boolean; /** 找出策略在最后一根 K 线上的买卖信号 */ orders?: boolean }
+const MIN = 50, SETTLE = 2000;
+
+/** 一根一根地算：报告进度，估计算不完就提前停下 */
+export class Stepper extends Base {
+  readonly #limits: Limits; readonly #count: number; readonly #start = performance.now(); #said = 0; #keep: boolean | undefined;
+  /** 策略在每根 K 线收盘时的资金 */ readonly equity: number[] = []; /** 每根收盘时有没有等着下一根开盘成交的单子 */ readonly waiting: boolean[] = [];
+  constructor(source: object, ticker: string, timeframe: string, count: number, limits: Limits) { super(source, ticker, timeframe, count); this.#limits = limits; this.#count = count; if (limits.alerts) this.setAlertMode('all'); }
+  /** 小周期的数据从什么时候开始有 */ since = -Infinity; /** 缺了什么数据 */ readonly lacks = new Set<string>();
+  override _initializeContext(...a: unknown[]) {
+    const c = super._initializeContext(...a), { budget, quick: fast, lazy = true, trim: short } = this.#limits;
+    // 别的周期算的时候也要报告进度，不然会被当成卡住
+    const beat = () => {
+      const now = performance.now(); if (now - this.#said >= 250) { this.#said = now; this.#limits.step(0); }
+      if (now - this.#start > budget && this.#count > MIN) throw new TooMuch(Math.max(MIN, Math.floor(this.#count / 2)));
+    };
+    attach(c as unknown as Asking, { deep: false, own: '', hooks: { quick: fast, lazy: fast && lazy, trim: !!short?.side, beat, since: t => { this.since = Math.max(this.since, t); }, lack: s => { this.lacks.add(s); } } }); if (short?.main) trim(c);
+    // 画图时 PineTS 只看 indicator() 的声明，策略写的标签、线和方框上限不起作用，一律按 50 个
+    let declared: unknown; Object.defineProperty(c, 'indicator', { get: () => declared ?? c.strategy?.config, set: v => { declared = v; }, enumerable: true, configurable: true });
+    return c;
+  }
+  /** 能不能只更新最后一根 */
+  get kept() { return this.#keep === true; }
+  override async _executeIterations(c: Context, fn: unknown, from: number, to: number) {
+    fn = lazyVars(fn); if (this.#limits.quick) fn = quick(fn);
+    // 最后一根是单独跑的
+    if (to - from < 2) { await super._executeIterations(c, fn, from, to); this.#note(c); return; }
+    let mark = 0, at = 0;
+    for (let i = from; i < to; i++) {
+      await super._executeIterations(c, fn, i, i + 1);
+      this.#note(c);
+      const now = performance.now(), spent = now - this.#start;
+      // 第一根可能在等别的行情，不拿来估速度
+      if (i === from) { mark = now; at = i; continue; }
+      if (now - this.#said >= 250) { this.#said = now; this.#limits.step((i + 1) / this.#count); }
+      if (now - mark < 500) continue;
+      const each = (now - mark) / (i - at); mark = now; at = i;
+      if (spent > Math.min(SETTLE, this.#limits.budget / 2) && spent + (to - i - 1) * each > this.#limits.budget && this.#count > MIN) throw new TooMuch(Math.max(MIN, Math.min(Math.floor(this.#limits.budget * 0.8 / each), Math.floor(this.#count * 0.8))));
+    }
+  }
+  #note(c: Context) { if (c.strategy) { this.equity.push(c.strategy.equity); this.waiting.push(atOnce(c)); } }
+  override _snapshotVarState(c: Context) {
+    this.#keep ??= performance.now() - this.#start >= this.#limits.slow;
+    // 策略每次都从头算
+    if (!this.#keep || c.strategy) return null;
+    // 行情由 PineTS 自己增减，不能一起还原
+    return capture(c, [this, ...Object.values(this), c.data, ...Object.values(c.data), ...Object.values(c.data).map(s => s?.data), c.result, c.marketData, c.source, c._varSnapshot]);
+  }
+  override _restoreVarState(c: Context, undo: unknown) {
+    (undo as () => void)(); forget(c);
+    // 存档是在它自己记完之后才挂上去的，会被一起清掉，下次还要用
+    c._varSnapshot = undo;
+  }
+}

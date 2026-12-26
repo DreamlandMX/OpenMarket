@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+vi.mock('klinecharts', () => ({ registerIndicator() {}, registerYAxis() {} }));
+import type { Chart } from 'klinecharts';
+import type { Candle, Instrument, Script } from '@om/shared';
+import { ScriptEngine, TIMEOUT, type Port } from './engine.ts';
+import { ScriptShelf, type ScriptApi } from './shelf.ts';
+import { rangeOf } from './layer.ts';
+import { bindInputs } from './convert.ts';
+import { adapt, indexAt, paint, runsOf, type Frame, type Hit } from './paint.ts';
+import type { FromWorker, Plot, Result, ToWorker } from './result.ts';
+
+class Fake implements Port {
+  sent: ToWorker[] = []; dead = false; onmessage: ((e: MessageEvent<FromWorker>) => void) | null = null; onerror = null;
+  postMessage(m: ToWorker) { this.sent.push(m); } terminate() { this.dead = true; }
+  get last() { return this.sent.at(-1) as Extract<ToWorker, { type: 'run' }>; }
+  say(m: FromWorker) { this.onmessage?.({ data: m } as MessageEvent<FromWorker>); }
+  done(result = RESULT, ms = 100) { this.say({ type: 'done', id: this.last.id, ms, result }); }
+}
+const empty = () => ({ lines: [], bands: [], boxes: [], labels: [], polys: [], tables: [] });
+const line = (values: number[], main = false): Plot => ({ kind: 'plot', key: 'p', title: '', main, offset: 0, style: 'line', broken: false, width: 1, base: 0, dash: '', hidden: false, values, colors: values.map(() => '') });
+const RESULT: Result = { strategy: false, title: 't', short: 't', main: false, layers: [line([1, 2, 3])], drawings: { main: empty(), sub: empty() }, inputs: [], warnings: [] };
+const A: Instrument = { id: 'hl:BTC', code: 'BTC', name: 'BTC', kind: 'crypto-perp', underlying: 'BTC', priceTick: 1, pricePrecision: 0, volumePrecision: 2, session: '24x7' };
+const script = (id: string, v: Partial<Script> = {}): Script => ({ id, source: 's', on: true, hidden: false, inputs: {}, ...v });
+
+let passed: object[] = [], ports: Fake[], shown: Map<string, string>, times: number[], api: { [K in keyof ScriptApi]: ReturnType<typeof vi.fn> }, engine: ScriptEngine, shelf: ScriptShelf;
+const chart = { getDataList: () => times.map(timestamp => ({ timestamp, open: 1, high: 1, low: 1, close: 1 })), getSize: () => ({ height: 500 }), setPaneOptions() {}, getPaneOptions: () => null, overrideIndicator(i: object) { passed.push(i); },
+  getIndicators: (f?: { id: string }) => [...shown].filter(([id]) => !f || id === f.id).map(([id, paneId]) => ({ id, paneId })), createIndicator: (i: { id: string; paneId: string }) => shown.set(i.id, i.paneId), removeIndicator: (i: { id: string }) => shown.delete(i.id) } as unknown as Chart;
+beforeEach(async () => {
+  vi.useFakeTimers(); ports = []; shown = new Map(); times = [0, 60_000, 120_000];
+  api = { load: vi.fn(async () => [script('a')]), save: vi.fn(async () => ({})), remove: vi.fn(async () => ({})), page: vi.fn(async () => ({ candles: [], hasMore: false })) };
+  shelf = new ScriptShelf(api as unknown as ScriptApi); engine = new ScriptEngine(shelf, () => '#000', () => { const p = new Fake(); ports.push(p); return p; });
+  engine.attach(chart); engine.market([A]); await engine.load();
+});
+afterEach(() => { vi.useRealTimers(); });
+const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+const run = () => engine.state().runs.a!, feed = () => engine.feed(A, '1m');
+
+it('有 K 线后才运行，结果画到自己的格子里', () => {
+  expect(ports).toHaveLength(0); feed(); expect(ports[0]!.last).toMatchObject({ type: 'run', source: 's', timeframe: '1' });
+  ports[0]!.done(); expect(run()).toMatchObject({ busy: false, ms: 100, bars: 3, pane: true }); expect([...shown]).toEqual([['pine_a', 'pine_a']]); expect(engine.panes()).toBe(1);
+});
+it('卡住 8 秒就结束线程，改代码后能重新运行', () => {
+  feed(); vi.advanceTimersByTime(TIMEOUT - 1); expect(ports[0]!.dead).toBe(false);
+  vi.advanceTimersByTime(1); expect(ports[0]!.dead).toBe(true); expect(run().error!.text).toContain('8 秒');
+  feed(); vi.advanceTimersByTime(60_000); expect(ports).toHaveLength(1);
+  engine.put(script('a', { source: 'fixed' })); expect(ports[1]!.last.source).toBe('fixed'); ports[1]!.done(); expect(run().error).toBeUndefined();
+});
+it('等行情的时间不算超时，但最多 1 分钟', async () => {
+  api.page.mockReturnValue(new Promise(() => {})); feed(); ports[0]!.say({ type: 'need', id: ports[0]!.last.id, key: 1, ticker: 'BTC', timeframe: 'D' });
+  vi.advanceTimersByTime(30_000); expect(ports[0]!.dead).toBe(false); vi.advanceTimersByTime(30_000); expect(run().error!.text).toContain('等了很久');
+});
+it('一直有进展就不算卡住，但总共最多 1 分钟', () => {
+  feed(); const p = ports[0]!; for (let i = 1; i <= 8; i++) { vi.advanceTimersByTime(7000); p.say({ type: 'step', id: p.last.id, done: i / 10 }); }
+  expect(p.dead).toBe(false); expect(run()).toMatchObject({ busy: true, done: 0.8 }); vi.advanceTimersByTime(4000); expect(run().error!.text).toContain('算了很久');
+});
+it('改参数重算时显示进度，旧图先留着；跟着行情重算时不显示', async () => {
+  feed(); await flush(); const p = ports[0]!; p.done(); engine.put(script('a', { inputs: { n: 1 } })); p.say({ type: 'step', id: p.last.id, done: 0.5 }); expect(run()).toMatchObject({ done: 0.5, result: RESULT });
+  p.done(); expect(run().done).toBeUndefined(); feed(); vi.advanceTimersByTime(1000); p.say({ type: 'step', id: p.last.id, done: 0.5 }); expect(run().done).toBeUndefined();
+});
+it('只算了最近一段：从那根开始画，往前加载历史不用重算', async () => {
+  feed(); await flush(); ports[0]!.done({ ...RESULT, first: 60_000, count: 2 }); expect(run()).toMatchObject({ first: 60_000, bars: 2 });
+  times = [-60_000, ...times]; feed(); expect(ports[0]!.sent).toHaveLength(1); await flush(); feed(); vi.advanceTimersByTime(1000); expect(ports[0]!.sent).toHaveLength(2);
+});
+it('要的品种没有时告诉脚本', async () => {
+  feed(); ports[0]!.say({ type: 'need', id: ports[0]!.last.id, key: 7, ticker: 'FOO', timeframe: 'D' }); await vi.advanceTimersByTimeAsync(0);
+  expect(ports[0]!.sent.at(-1)).toMatchObject({ type: 'bars', key: 7, error: expect.stringContaining('FOO') });
+});
+it('实时更新要歇一会儿再算，算得慢就歇得久', async () => {
+  feed(); await flush(); ports[0]!.done(RESULT, 1000); for (let i = 0; i < 20; i++) feed();
+  vi.advanceTimersByTime(3999); expect(ports[0]!.sent).toHaveLength(1); vi.advanceTimersByTime(1); expect(ports[0]!.sent).toHaveLength(2);
+});
+it('换品种或周期：清掉旧结果，旧线程迟来的结果不算', () => {
+  feed(); const old = ports[0]!, id = old.last.id; engine.clear(); expect(old.dead).toBe(true); engine.feed(A, '1h');
+  old.say({ type: 'done', id, ms: 1, result: RESULT }); expect(run().result).toBeUndefined(); expect(ports[1]!.last.timeframe).toBe('60');
+});
+it('结果对象不交给图表库，免得被合并、残留旧内容', () => {
+  feed(); ports[0]!.done(); passed = []; for (const v of [1, 2]) { engine.put(script('a', { inputs: { v } })); ports[0]!.done(); } engine.clear();
+  const all = passed.map(p => (p as { extendData: unknown }).extendData); expect(all).toHaveLength(3); expect(all.every(v => typeof v === 'number')).toBe(true); expect(new Set(all).size).toBe(3);
+});
+it('往前加载历史后，等更早的预热历史到了就重算，旧图先留着', async () => {
+  feed(); await flush(); ports[0]!.done(); times = [-60_000, ...times]; feed(); expect(ports[0]!.sent).toHaveLength(1); expect(run().result).toBe(RESULT);
+  await flush(); expect(ports[0]!.sent).toHaveLength(2);
+});
+it('图最左边之前多算 1000 根，只算不画', async () => {
+  const early = [-120_000, -60_000].map(time => ({ time, open: 1, high: 1, low: 1, close: 1, volume: 1 }));
+  api.page.mockResolvedValue({ candles: early, hasMore: true }); feed(); const p = ports[0]!;
+  expect(api.page).toHaveBeenCalledWith('hl:BTC', '1m', 0, expect.any(AbortSignal), 1000); expect(p.last.warm).toBeUndefined(); expect(p.last.bars).toHaveLength(21);
+  await flush(); expect(p.sent).toHaveLength(1); p.done(); expect(p.sent).toHaveLength(2); expect(p.last.warm).toBe(2); expect(p.last.bars).toHaveLength(35); expect(p.last.bars[0]).toBe(-120_000);
+  p.done({ ...RESULT, first: 0, count: 3, skip: 2 }); expect(run()).toMatchObject({ first: 0, bars: 3 });
+  feed(); vi.advanceTimersByTime(1000); expect(p.last.warm).toBe(2);
+});
+it('预热历史没到之前，不用缺历史的结果换掉图', async () => {
+  feed(); await flush(); ports[0]!.done(); api.page.mockReturnValue(new Promise(() => {})); times = [-60_000, ...times]; feed(); feed(); vi.advanceTimersByTime(5000); expect(ports[0]!.sent).toHaveLength(1);
+});
+it('改参数不重开线程；正在算时等算完再算一次', () => {
+  feed(); engine.put(script('a', { inputs: { n: 1 } })); expect(ports[0]!.sent).toHaveLength(1); ports[0]!.done();
+  expect(ports).toHaveLength(1); expect(ports[0]!.last.inputs).toEqual({ n: 1 });
+});
+it('移除后清干净；下方格子满了会提示', () => {
+  feed(); ports[0]!.done(); engine.put(script('a', { on: false })); expect(shown.size).toBe(0); expect(ports[0]!.dead).toBe(true);
+  for (let i = 0; i < 6; i++) shown.set(`x${i}`, `x${i}`);
+  engine.put(script('a')); ports[1]!.done(); expect(run().error!.text).toContain('满了'); expect(shown.size).toBe(6);
+});
+it('保存：连续修改合成一次，失败会重试', async () => {
+  api.save.mockRejectedValueOnce(new Error('断开')); for (const n of [1, 2, 3]) engine.put(script('a', { inputs: { n } }));
+  await vi.advanceTimersByTimeAsync(400); expect(api.save).toHaveBeenCalledTimes(1); expect(engine.state().error).toContain('断开');
+  await vi.advanceTimersByTimeAsync(3000); expect(api.save).toHaveBeenLastCalledWith(script('a', { inputs: { n: 3 } })); expect(engine.state().error).toBe('');
+});
+it('图上最多 10 个', () => { for (let i = 0; i < 9; i++) expect(engine.put(script(`b${i}`))).toBe(''); expect(engine.put(script('c'))).toContain('10'); });
+
+it('折线分段：颜色变了就分开，空值按类型断开或连上', () => {
+  const p = { values: [1, 2, NaN, 4, 5], colors: ['r', 'r', 'r', 'r', 'g'], broken: false };
+  expect(runsOf(p, 0, 5)).toEqual([{ color: 'r', at: [0, 1, 3] }, { color: 'g', at: [3, 4] }]);
+  expect(runsOf({ ...p, broken: true }, 0, 5)).toEqual([{ color: 'r', at: [0, 1] }, { color: 'g', at: [3, 4] }]);
+  expect(runsOf(p, 3, 5)[0]).toEqual({ color: 'r', at: [1, 3] });
+});
+it('时间换成第几根，超出两头时推算', () => {
+  const bars = [0, 10, 20].map(timestamp => ({ timestamp, open: 0, high: 0, low: 0, close: 0 }));
+  expect([-20, 0, 10, 15, 20, 40].map(t => indexAt(bars, t))).toEqual([-2, 0, 1, 1, 2, 4]);
+});
+it('纵轴范围：柱子包含 0，K 线图上的水平线不算', () => {
+  const r = { ...RESULT, layers: [{ ...line([5, NaN, 7]), style: 'columns' as const }, { ...line([9999, 9999, 9999], true), style: 'hline' as const }] };
+  expect([...rangeOf(r, false, 3).low]).toEqual([0, NaN, 0]); expect([...rangeOf(r, false, 3).high]).toEqual([5, NaN, 7]); expect([...rangeOf(r, true, 3).high]).toEqual([NaN, NaN, NaN]);
+});
+it('往后移的线和填充会画到最后一根右边', () => {
+  const xs: number[] = [], g = new Proxy({}, { get: (_, k) => k === 'moveTo' || k === 'lineTo' ? (x: number) => xs.push(x) : () => {}, set: () => true }) as CanvasRenderingContext2D;
+  const line = (key: string) => ({ kind: 'plot', key, title: key, main: true, offset: 5, style: 'line', broken: false, width: 1, base: 0, dash: '', hidden: false, values: [1, 2, 3, 4], colors: ['#fff', '#fff', '#fff', '#fff'] });
+  const none = { lines: [], bands: [], boxes: [], labels: [], polys: [], tables: [] }, r = { layers: [line('a'), line('b'), { kind: 'fill', key: 'f', title: '', main: true, offset: 0, a: 'a', b: 'b', colors: ['#fff', '#fff', '#fff', '#fff'] }], drawings: { main: none, sub: none } } as unknown as Result;
+  const bars = [1, 2, 3, 4].map(t => ({ timestamp: t, open: 1, high: 1, low: 1, close: 1 })), frame = { g, width: 100, height: 100, bars, from: 0, to: 20, space: 1, shift: 0, x: (i: number) => i, y: (v: number) => v, theme: {} } as unknown as Frame;
+  paint(frame, r, true); expect(Math.max(...xs)).toBe(8); xs.length = 0; r.layers.pop(); paint(frame, r, true); expect(Math.max(...xs)).toBe(8);
+});
+it('图表文字颜色跟着主题走', () => {
+  expect(adapt('#d1d4dc', { ink: '#1b1f20' })).toBe('#1b1f20'); expect(adapt('#d1d4dc80', { ink: '#1b1f20' })).toBe('#1b1f2080'); expect(adapt('#ff0000', { ink: '#1b1f20' })).toBe('#ff0000'); expect(adapt(null, { ink: '#1b1f20' })).toBeNull();
+});
+it('同一行里没写名字的颜色，用前一个参数的名字', () => {
+  const c = (varId: string, title: string, type = 'color', inline: string | undefined = 'w') => ({ id: varId, varId, title, type, inline, defval: '' });
+  expect(bindInputs([c('a', 'Waves: ', 'bool'), c('b', 'I', 'bool'), c('bc', '\u2005'), c('d', '', 'color', 'other'), c('e', '颜色')], {}).inputs.map(i => i.title)).toEqual(['Waves:', 'I', 'I 颜色', 'd', '颜色']);
+});
+
+const strategy = () => script('a', { source: 'strategy("t")' }), test = () => ({ ...RESULT, main: true, backtest: {} as never });
+it('策略：取满历史才算，不含没收盘的，拖动和报价都不重算', async () => {
+  const MIN = 60_000, N = 12_000, all = Array.from({ length: N }, (_, i) => ({ time: i * MIN, open: 1, high: 1, low: 1, close: 1, volume: 1 }));
+  vi.setSystemTime(N * MIN - 30_000); times = all.slice(-1000).map(c => c.time);
+  api.page.mockImplementation(async (_s: string, _i: string, to = Infinity, _a: unknown, limit = 1000) => { const c = all.filter(x => x.time < to).slice(-limit); return { candles: c, hasMore: c[0]!.time > 0 }; });
+  engine.put(strategy()); feed(); expect(ports).toHaveLength(0); expect(run().busy).toBe(true);
+  for (let i = 0; i < 10; i++) await flush();
+  const p = ports[0]!, times7 = (b: Float64Array) => [b.length / 7, b[0]! / MIN, b[b.length - 7]! / MIN]; expect(p.sent).toHaveLength(1);
+  expect(times7(p.last.bars)).toEqual([10_000, N - 1 - 10_000, N - 2]); expect(p.last.warm).toBe(9001); p.done(test()); expect(run()).toMatchObject({ busy: false, first: times[0], bars: 999 });
+  // 往前加载历史、同一根里的报价
+  times = all.slice(-2000).map(c => c.time); feed(); await flush(); feed(); vi.advanceTimersByTime(5000); expect(p.sent).toHaveLength(1);
+  // 这根收盘后多等一会儿再算
+  vi.setSystemTime(N * MIN + 5000); feed(); vi.advanceTimersByTime(2000); expect(p.sent).toHaveLength(1);
+  vi.setSystemTime(N * MIN + 11_000); feed(); vi.advanceTimersByTime(2000); expect(p.sent).toHaveLength(2); expect(times7(p.last.bars)).toEqual([10_000, N - 10_000, N - 1]);
+});
+it('策略：历史没取到就说明，重新运行会再取', async () => {
+  api.page.mockRejectedValue(new Error('断网')); engine.put(strategy()); feed(); await flush(); expect(run().error!.text).toContain('没有取到'); expect(ports).toHaveLength(0);
+  api.page.mockResolvedValue({ candles: [], hasMore: false }); engine.rerun('a'); await flush(); expect(ports[0]!.last.bars.length).toBeGreaterThan(0); ports[0]!.done(test()); expect(run().error).toBeUndefined();
+});
+it('平均 K 线图上，指标用平均后的 K 线，策略用真实价格', async () => {
+  vi.setSystemTime(600_000); const real = times.map(time => ({ time, open: 5, high: 9, low: 4, close: 7, volume: 1 })), show = () => engine.feed(A, '1m', () => real), closes = (p: Fake) => [...p.last.bars].filter((_, i) => i % 7 === 5);
+  show(); await flush(); expect(closes(ports[0]!)).toEqual([1, 1, 1]);
+  engine.put(strategy()); show(); await flush(); expect(closes(ports.at(-1)!)).toEqual([7, 7, 7]);
+});
+it('换了周期，上一张图没取完的历史就不要了', () => {
+  api.page.mockReturnValue(new Promise(() => {})); feed(); const old = api.page.mock.calls[0]![3] as AbortSignal; expect(old.aborted).toBe(false);
+  engine.feed(A, '5m'); expect(old.aborted).toBe(true); expect((api.page.mock.calls.at(-1)![3] as AbortSignal).aborted).toBe(false);
+});
+const second = async (uses: Record<string, boolean>) => { const two = new ScriptEngine(shelf, () => '#000', () => { const p = new Fake(); ports.push(p); return p; }); two.restore(uses); two.attach(chart); two.market([A]); await two.load(); return two; };
+it('两格共用代码，各开各的', async () => {
+  const two = await second({}); expect(engine.state().scripts[0]!.on).toBe(true); expect(two.state().scripts[0]!.on).toBe(false);
+  feed(); two.feed(A, '5m'); expect(ports).toHaveLength(1); expect(two.put({ ...two.state().scripts[0]!, on: true })).toBe(''); expect(ports).toHaveLength(2); expect(two.uses()).toEqual({ a: false });
+  // 在一格改代码或参数，另一格也重算；关掉、隐藏只管自己
+  engine.put({ ...engine.state().scripts[0]!, source: 'new' }); expect(ports.slice(-2).map(p => [p.last.source, p.last.timeframe])).toEqual([['new', '5'], ['new', '1']]);
+  two.put({ ...two.state().scripts[0]!, hidden: true }); expect(engine.state().scripts[0]).toMatchObject({ on: true, hidden: false }); two.put({ ...two.state().scripts[0]!, on: false }); expect(engine.state().scripts[0]!.on).toBe(true);
+  two.remove('a'); expect(engine.state().scripts).toEqual([]); expect(engine.uses()).toEqual({});
+});
+it('几格加起来最多 10 个脚本，存着的太多时后开的先关掉', async () => {
+  for (let i = 0; i < 6; i++) expect(engine.put(script(`s${i}`))).toBe('');
+  const two = await second(Object.fromEntries(['a', 's0', 's1', 's2', 's3'].map(id => [id, false]))); expect(Object.keys(two.uses()!)).toEqual(['a', 's0', 's1']); expect(two.state().error).toContain('先关掉');
+  expect(two.put({ ...two.state().scripts.find(s => s.id === 's5')!, on: true })).toContain('最多'); engine.put({ ...engine.state().scripts[0]!, on: false }); expect(two.put({ ...two.state().scripts.find(s => s.id === 's5')!, on: true })).toBe('');
+});
+it('回放时脚本、回测历史和大周期都看不到未来', async () => {
+  const M = 60_000, H = 60 * M, bar = (time: number): Candle => ({ time, open: 1, high: 1, low: 1, close: 1, volume: 1 }), all = Array.from({ length: 400 }, (_, i) => bar(i * M)); vi.setSystemTime(1000 * H);
+  api.page!.mockImplementation(async (_s: string, i: string, to?: number) => ({ candles: (i === '1h' ? Array.from({ length: 900 }, (_, n) => ({ ...bar(n * H), open: 99, high: 99, low: 99, close: 99 })) : all).filter(c => to === undefined || c.time < to), hasMore: false }));
+  times = all.slice(100, 150).map(c => c.time); engine.put(script('b', { source: 'strategy("x")' })); engine.feed(A, '1m', undefined, true); await flush(); ports[0]!.done();
+  const end = 149 * M, jobs = () => ports.map(p => p.last).filter(j => j.type === 'run'); expect(jobs()).toHaveLength(2);
+  for (const j of jobs()) { const opens = Array.from(j.bars).filter((_, i) => i % 7 === 0); expect(Math.max(...opens)).toBe(end); expect(opens).toHaveLength(150); }
+  // 2 点 30 分：0 点和 1 点两根走完了，2 点那根只能用图上已有的拼
+  const p = ports[0]!, { id } = p.last; p.sent.length = 0; p.say({ type: 'need', id, key: 9, ticker: 'BTC', timeframe: '60', from: 0 } as never);
+  await flush();
+  const got = p.sent.find(m => m.type === 'bars') as { bars: Float64Array } | undefined; expect(got && Array.from(got.bars)).toEqual([0, H - 1, 99, 99, 99, 99, 1, H, 2 * H - 1, 99, 99, 99, 99, 1, 2 * H, 3 * H - 1, 1, 1, 1, 1, 0]);
+});
+it('改样子不重算；脚本的线能给别的指标用，重新算过才换版本，移除后取不到', async () => {
+  const { outside } = await import('@om/shared'), was = engine.state().scripts[0]!; feed(); expect(engine.line({ pine: 'a', line: 'p' })).toBeUndefined(); ports[0]!.done(); const sent = ports[0]!.sent.length, o = engine.line({ pine: 'a', line: 'p' })!, bars = times.map(timestamp => ({ timestamp, open: 1, high: 1, low: 1, close: 1, volume: 1 }));
+  expect(outside.get(o.outer)!(bars)).toEqual([1, 2, 3]);
+  engine.put(({ ...was, looks: { p: { color: '#abcdef' } } })); expect(ports[0]!.sent).toHaveLength(sent); expect(run().result!.layers[0]).toMatchObject({ colors: ['#abcdef', '#abcdef', '#abcdef'] }); expect(run().raw).toEqual(RESULT); expect(engine.line({ pine: 'a', line: 'p' })).toEqual(o);
+  engine.put(was); expect(run().result).toEqual(RESULT); engine.rerun('a'); ports.at(-1)!.done(); expect(engine.line({ pine: 'a', line: 'p' })!.rev).toBeGreaterThan(o.rev);
+  engine.put({ ...was, on: false }); expect(outside.has(o.outer)).toBe(false); expect(engine.line({ pine: 'a', line: 'p' })).toBeUndefined();
+});
+it('记下每个图形画在哪里，右键能认出是哪一个', () => {
+  const g = new Proxy({}, { get: (_, k) => k === 'measureText' ? (t: string) => ({ width: t.length * 10 }) : () => {}, set: () => true }) as CanvasRenderingContext2D, hits: Hit[] = [], none = { lines: [], bands: [], boxes: [], labels: [], polys: [], tables: [] };
+  const line = (x1: number, y1: number, x2: number, y2: number) => ({ time: false, x1, y1, x2, y2, extend: 'n', color: '#111111', style: 'solid', width: 1 }), box = { time: false, left: 10, right: 90, top: 80, bottom: 20, extend: 'n', border: '#111111', dash: '', width: 1, fill: null, text: '', ink: null, size: 'small', h: '', v: '', mark: 'box' }, label = { time: false, x: 50, y: 50, place: '', text: '甲乙', color: '#111111', ink: '', style: 'label_center', size: 'normal', mark: 'label' };
+  const drawings = { ...none, boxes: [box, { ...box, left: 200, right: 300, mark: 'far' }], lines: [{ ...line(0, 0, 100, 100), mark: 'line' }], labels: [label], bands: [{ a: line(0, 95, 100, 95), b: line(0, 100, 100, 100), color: '#111111', mark: 'band' }] };
+  paint({ g, width: 100, height: 100, bars: Array.from({ length: 100 }, (_, i) => ({ timestamp: i, open: 1, high: 1, low: 1, close: 1 })), from: 0, to: 99, space: 1, shift: 0, x: (i: number) => i, y: (v: number) => v, theme: {}, hits } as unknown as Frame, { layers: [], drawings: { main: drawings, sub: none } } as unknown as Result, true);
+  const at = (x: number, y: number) => hits.filter(h => h.on(x, y)).sort((a, b) => a.size - b.size).map(h => h.mark); expect(at(50, 52)).toEqual(['line', 'label', 'box']); expect(at(80, 30)).toEqual(['box']); expect(at(40, 97)).toEqual(['band']); expect(at(5, 60)).toEqual([]); expect(at(250, 50)).toEqual([]);
+});

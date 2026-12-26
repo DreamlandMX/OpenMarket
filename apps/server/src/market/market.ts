@@ -1,0 +1,148 @@
+import { aggregate, baseOf, CAP_IDS, CAP_START, capInstrument, floorTime, isCap, isPair, legsOf, nativeOf, pairOf, providerOf, type Candle, type DepthView, type FeedStatus, type FlowPage, type HistoryPage, type Instrument, type Interval, type Legs, type Op, type Quote, type QuoteBoard, type SymbolId } from '@om/shared';
+import type { MarketProvider, Unsubscribe } from '../providers/provider.ts';
+import type { FetchOpts } from '../providers/http.ts';
+import type { Store } from '../db/store.ts';
+import { Depth, type BookEvent, type TradeEvent } from './depth.ts';
+import { Flows } from './flow.ts';
+import { History } from './history.ts';
+import { Ratio } from './ratio.ts';
+
+/** 短周期在 Hyperliquid 上很快就取不到了，所以自选里的品种要定期存下来 */
+const ARCHIVE: Interval[] = ['1m', '5m', '15m', '1h'];
+
+export class Market {
+  readonly #providers: Map<string, MarketProvider>; readonly #store: Store; readonly #history: History; readonly #depth = new Depth(); readonly #flows: Flows; readonly #ratio: Ratio; readonly #resync = new Set<(provider: string) => void>();
+  readonly #instruments = new Map<SymbolId, Instrument>(); readonly #timers: NodeJS.Timeout[] = [];
+  #archiving = false; #stopped = false; #ready: Promise<unknown> = Promise.resolve();
+
+  constructor(store: Store, providers: MarketProvider[], now?: () => number) {
+    this.#store = store; this.#flows = new Flows(store, now); this.#history = new History(store, now);
+    this.#providers = new Map(providers.map(p => [p.id, p]));
+    for (const p of providers) p.onResync(() => { this.#depth.refill(p); this.#resync.forEach(f => f(p.id)); });
+    this.#ratio = new Ratio({
+      page: (...a) => this.page(...a), range: (id, interval, from, to, opts) => this.#history.range(this.#provider(id), id, interval, [from, to], opts),
+      subscribeCandle: (...a) => this.subscribeCandle(...a), subscribeQuote: (...a) => this.subscribeQuote(...a),
+      fresh: p => this.#providers.get(p)?.status() === 'live', onResync: f => { this.#resync.add(f); return () => { this.#resync.delete(f); }; }, now: now ?? Date.now,
+    });
+    for (const p of providers) for (const i of store.instruments(p.id)) this.#instruments.set(i.id, i);
+  }
+
+  start() {
+    for (const p of this.#providers.values()) p.start();
+    // 没有缓存过品种列表的数据源要等它取完；有缓存的先用缓存，后台刷新
+    const cached = new Set([...this.#instruments.keys()].map(providerOf)), jobs = [...this.#providers.values()].map(p => ({ p, done: this.#refresh(p) }));
+    const ready = Promise.all(jobs.map(j => j.done));
+    this.#ready = Promise.all(jobs.filter(j => !cached.has(j.p.id)).map(j => j.done));
+    void ready.then(() => this.archive());
+    this.#timers.push(setInterval(() => { for (const p of this.#providers.values()) void this.#refresh(p); }, 3600_000));
+    this.#timers.push(setInterval(() => void this.archive(), 6 * 3600_000));
+    void ready.then(() => this.record()); this.#timers.push(setInterval(() => void this.record(), 5 * 60_000));
+  }
+  stop() { this.#stopped = true; this.#depth.stop(); this.#timers.forEach(clearInterval); for (const p of this.#providers.values()) p.stop(); }
+
+  async #refresh(p: MarketProvider) {
+    try {
+      const list = await p.listInstruments();
+      if (!list.length || this.#stopped) return;
+      for (const id of this.#instruments.keys()) if (providerOf(id) === p.id) this.#instruments.delete(id);
+      for (const i of list) this.#instruments.set(i.id, i);
+      this.#store.setInstruments(p.id, list);
+    } catch (e) {
+      console.warn('品种列表更新失败，1 分钟后重试', p.id, (e as Error).message);
+      if (!this.#stopped) setTimeout(() => void this.#refresh(p), 60_000).unref();
+    }
+  }
+
+  /** 看过足迹图的品种，关掉图以后接着存成交 */
+  record() { return this.#flows.record(id => { const p = this.#providers.get(providerOf(id)), i = this.#instruments.get(id); return p && i && { p, i, symbol: nativeOf(id) }; }, () => this.#stopped).catch(e => console.warn('逐笔成交没有存上', (e as Error).message)); }
+  async archive() {
+    if (this.#archiving) return;
+    this.#archiving = true;
+    try {
+      for (const interval of ARCHIVE) for (const id of new Set(this.#store.watched().flatMap(id => legsOf(id) ?? [id]))) {
+        const p = this.#providers.get(providerOf(id));
+        if (this.#stopped) return;
+        if (p?.id !== 'hl' || !this.#instruments.has(id)) continue;
+        const now = Date.now();
+        await this.#history.range(p, id, interval, [p.earliest(interval, now), now], { background: true }).catch(e => console.warn('存档失败', id, interval, e.message));
+      }
+    } finally { this.#archiving = false; }
+  }
+
+  async instruments() { await this.#ready; return [...this.#instruments.values(), ...CAP_IDS.flatMap(id => this.instrument(id) ?? [])]; }
+  /** 比值和价差的两边都在才算有 */
+  has(id: SymbolId): boolean { const legs = legsOf(id); return legs ? legs.every(x => this.#instruments.has(x)) : this.#instruments.has(id); }
+  /** 比值和价差不在品种列表里，要单独问。不等行情时小数位可能不准 */
+  instrument(id: SymbolId): Instrument | undefined { const p = this.#parts(id); return p ? isCap(id) ? capInstrument(id, p.slice(1) as Legs<Instrument>) : this.#ratio.guess(...p) : this.#instruments.get(id); }
+  async ratio(id: SymbolId): Promise<Instrument | undefined> { await this.#ready; if (isCap(id)) return this.instrument(id); const p = this.#parts(id); return p && this.#ratio.instrument(...p); }
+  #parts(id: SymbolId): [Op, ...Legs<Instrument>] | undefined { const p = pairOf(id), legs = p?.legs.map(x => this.#instruments.get(x)); return p && legs!.every(i => i !== undefined) ? [p.op, ...legs as Legs<Instrument>] : undefined; }
+  readonly #boards = new Map<string, { at: number; quotes: [SymbolId, Quote][]; busy?: Promise<boolean> | undefined }>();
+  /** 全部品种的行情。10 秒内再问给同一份；有一家取不到时用它上次的，别家照给 */
+  async quotes(now = Date.now()): Promise<QuoteBoard> {
+    await this.#ready; const list = [...this.#providers.values()].filter(p => p.allQuotes), ok = await Promise.all(list.map(p => {
+      const b = this.#boards.get(p.id) ?? { at: 0, quotes: [] }; this.#boards.set(p.id, b); if (now - b.at < 10_000) return true;
+      return b.busy ??= p.allQuotes!().then(all => { b.quotes = all.map(([s, q]): [SymbolId, Quote] => [`${p.id}:${s}`, q]).filter(([id]) => this.#instruments.has(id)); b.at = Date.now(); return true; }, e => { console.warn('全部行情没有取到', p.id, (e as Error).message); return false; }).finally(() => { b.busy = undefined; });
+    }));
+    return { quotes: Object.fromEntries(list.flatMap(p => this.#boards.get(p.id)!.quotes)), failed: list.filter((_, i) => !ok[i]).map(p => p.id), at: Date.now() };
+  }
+  provider(id: string) { return this.#providers.get(id); }
+  statuses(): [string, FeedStatus][] { return [...this.#providers.values()].map(p => [p.id, p.status()]); }
+  onStatus(f: (provider: string, s: FeedStatus) => void) { for (const p of this.#providers.values()) p.onStatus(s => f(p.id, s)); }
+  onResync(f: (provider: string) => void) { this.#resync.add(f); }
+
+  #provider(id: SymbolId) {
+    if (isPair(id)) throw new Error('比值和价差没有这项数据');
+    const p = this.#providers.get(providerOf(id));
+    if (!p || !this.has(id)) throw new Error(`没有这个品种：${id}`);
+    return p;
+  }
+
+  #pair(id: SymbolId) { const p = pairOf(id); if (p && !this.has(id)) throw new Error(`没有这个品种：${id}`); return p; }
+
+  async #share(id: SymbolId, interval: Interval, to: number | undefined, limit: number, opts?: FetchOpts): Promise<HistoryPage> {
+    if (to !== undefined && to <= CAP_START) return { candles: [], hasMore: false };
+    const { candles, hasMore } = await this.#ratio.page(this.#pair(id)!, interval, to, limit, opts), kept = candles.filter(c => c.time >= CAP_START); return { candles: kept, hasMore: hasMore && kept.length === candles.length };
+  }
+  page(id: SymbolId, interval: Interval, to: number | undefined, limit: number, opts?: FetchOpts): Promise<HistoryPage> { if (isCap(id)) return this.#share(id, interval, to, limit, opts); const l = this.#pair(id); return l ? this.#ratio.page(l, interval, to, limit, opts) : this.#history.page(this.#provider(id), id, interval, to, limit, opts); }
+  since(id: SymbolId, interval: Interval, from: number): Promise<Candle[]> { if (isCap(id)) from = Math.max(from, CAP_START); const l = this.#pair(id); return l ? this.#ratio.range(l, interval, floorTime(interval, from), Date.now() + 1).then(all => all.filter(c => c.time >= from)) : this.#history.range(this.#provider(id), id, interval, [from, Date.now() + 1]); }
+
+  subscribeQuote(id: SymbolId, on: (q: Quote) => void): Unsubscribe { const l = this.#pair(id); if (l) return this.#ratio.subscribeQuote(l, on); return this.#provider(id).subscribeQuote(nativeOf(id), on); }
+
+  subscribeBook(id: SymbolId, step: number, on: (e: BookEvent) => void): Unsubscribe { return this.#depth.book(this.#provider(id), nativeOf(id), step, on); }
+  subscribeDepth(id: SymbolId, range: number, on: (e: DepthView | null) => void): Unsubscribe { return this.#depth.depth(this.#provider(id), nativeOf(id), range, on); }
+  subscribeTrades(id: SymbolId, on: (e: TradeEvent) => void): Unsubscribe { return this.#depth.trades(this.#provider(id), nativeOf(id), on); }
+
+  /** 每个价位的真实买卖量，足迹图用 */
+  flow(id: SymbolId, from: number, have?: number, after?: number): Promise<FlowPage> { return this.#flows.page(this.#provider(id), this.#instruments.get(id)!, nativeOf(id), from, have, after); }
+
+  subscribeCandle(id: SymbolId, interval: Interval, on: (c: Candle) => void): Unsubscribe {
+    const l = this.#pair(id); if (l) return this.#ratio.subscribeCandle(l, interval, on);
+    const p = this.#provider(id);
+    const base = baseOf(interval, p.missing);
+    if (!base) return p.subscribeCandle(nativeOf(id), interval, on);
+
+    // 例如周线：保留本周内的日线，每次有新日线就重新合成
+    let parts = new Map<number, Candle>(), bucket = NaN, loading = false, closed = false;
+    const load = async (time: number) => {
+      loading = true;
+      try {
+        const past = await this.#history.range(p, id, base, [time, Date.now() + 1]);
+        parts = new Map([...past.map(c => [c.time, c] as const), ...parts]);
+        bucket = time;
+      } catch (e) { console.warn('K 线合成失败', id, interval, (e as Error).message); }
+      loading = false;
+    };
+    const stop = p.subscribeCandle(nativeOf(id), base, async part => {
+      const time = floorTime(interval, part.time);
+      for (const t of parts.keys()) if (t < time) parts.delete(t);
+      parts.set(part.time, part);
+      if (bucket !== time) { if (loading) return; await load(time); }
+      if (closed || bucket !== time) return;
+      const [c] = aggregate([...parts.values()].sort((a, b) => a.time - b.time), interval);
+      if (c) on(c);
+    });
+    // 断线期间可能漏掉几根小周期 K 线，重连后重新取
+    p.onResync(() => { bucket = NaN; });
+    return () => { closed = true; stop(); };
+  }
+}

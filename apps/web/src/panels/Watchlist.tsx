@@ -1,0 +1,171 @@
+import { shownRows } from '../lib/watchStep.ts';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { FLAG_COLORS, isUsStock, MAX_LIST_ITEMS, MAX_NOTE, PHASE_LABEL, type FlagColor, type Instrument, type Notes, type SymbolId, type WatchList } from '@om/shared';
+import { feed, useQuote } from '../lib/feed.ts';
+import { extName, extOf, useExt, usePhaseEnd, useSession } from '../lib/closes.ts';
+import { codeOf, compact, dayMove, KIND_LABEL, percentOf, signed, sourceOf, tone } from '../lib/labels.ts';
+import { headOf, LAST_HEADS, useIndustries } from '../lib/industries.ts';
+import { arrangeList, COLUMN_IDS, COLUMNS, gridOf, groupList, GROUPS, nextSort, type GroupBy, toggleColumn, type SortKey, type WatchLook } from '../lib/watch.ts';
+import { ContextMenu } from '../ui/ContextMenu.tsx';
+import { Badge, Icon } from '../ui/Icon.tsx';
+import { Check } from '../ui/Check.tsx';
+import { Menu } from '../ui/Menu.tsx';
+import { ListMenu } from './ListMenu.tsx';
+import { FLAG_NAMES, usePicks, WatchMenu, type RowActs } from './WatchMenu.tsx';
+import { TickPrice } from '../ui/TickPrice.tsx';
+
+/** 列表里以 # 开头的是分组标题，它下面的品种都属于这一组 */
+interface Props { acts: RowActs; lists: WatchList[]; /** 打开着的那张，还没取到时没有 */ current: WatchList | undefined; onOpen: (id: string) => void; onSave: (l: WatchList) => void; onDrop: (id: string) => void; onExport: () => void; onImport: (file: File) => void; /** 给整张表建提醒 */ onAlertAll: (id: string) => void; active: SymbolId; onPick: (id: SymbolId) => void; onChange: (list: SymbolId[]) => void; /** 打开窗口加品种。给了分组或品种，就放进那一组或放在它下面 */ onAdd: (spot?: string) => void; /** 放大成整页看 */ onWide: () => void; /** 下面显示着品种详情 */ details: boolean; onDetails: () => void;
+  notes: Notes; onNotes: (notes: Notes) => void; look: WatchLook; onLook: (look: WatchLook) => void }
+
+export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExport, onImport, onAlertAll, active, onPick, onChange, onAdd, onWide, details, onDetails, notes, onNotes, look, onLook }: Props) {
+  const { instruments, flags, onMove } = acts;
+  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null), [editing, setEditing] = useState<string | null>(null);
+  const list = current?.items ?? [], at = current?.id ?? '';
+  // 收起的分组按表分开记，以前只有一张表时没有表名
+  const [closed, setClosed] = useState<string[]>(() => { try { return (JSON.parse(localStorage.getItem('om.closed') ?? '[]') as string[]).map(x => x.startsWith('#') ? `main/${x}` : x); } catch { return []; } }), keyOf = (id: string) => `${at}/${id}`, shut = (id: string) => closed.includes(keyOf(id));
+  useEffect(() => localStorage.setItem('om.closed', JSON.stringify(closed)), [closed]);
+  const move = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= list.length) return;
+    const next = [...list]; next.splice(to, 0, ...next.splice(from, 1)); onChange(next);
+  };
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; /** 选中的几个一起 */ ids?: readonly SymbolId[] } | null>(null), [filter, setFilter] = useState<FlagColor | null>(null), [noting, setNoting] = useState<string | null>(null);
+  const others = lists.filter(l => l.id !== at), { sort, group } = look; useIndustries(list.filter(id => !id.startsWith('#')), group === 'industry');
+  // 价格一直在变，每几秒才重排一次，不然行会跳来跳去
+  const [, tick] = useState(0); useEffect(() => { if (!sort || sort.by === 'name') return; const t = setInterval(() => tick(n => n + 1), 4000), soon = setTimeout(() => tick(n => n + 1), 600); return () => { clearInterval(t); clearTimeout(soon); }; }, [sort, at]);
+  const valueOf = (id: string) => {
+    const i = instruments.get(id); if (sort?.by === 'name') return i ? look.label === 'name' ? i.name : i.code : codeOf(id);
+    const q = feed.quotes.get(id); if (!i || !q) return undefined; if (sort?.by === 'last') return q.last; if (sort?.by === 'ext') return extOf(i, q.last); if (sort?.by === 'turnover') return i.legs ? undefined : q.turnover;
+    const d = dayMove(i, q); return d === undefined || sort?.by === 'diff' ? d : i.kind === 'spread' ? undefined : d / q.prev;
+  };
+  const found = filter ? list.filter(id => flags[id] === filter).length : 0, free = !filter && !sort && !group, lines = arrangeList(group ? groupList(list, id => headOf(group, id, instruments.get(id)), LAST_HEADS) : list, filter ? id => flags[id] === filter : null, sort, valueOf), used = FLAG_COLORS.filter(c => list.some(id => flags[id] === c));
+  // 图上按空格换品种时，照这里看到的顺序
+  let folded = false; const rows = lines.flatMap(({ id }) => { if (id.startsWith('#')) { folded = shut(id); return []; } return folded ? [] : [id]; }), picks = usePicks(rows, at); useEffect(() => { shownRows.ids = rows; }); useEffect(() => () => { shownRows.ids = null; }, []);
+  useEffect(() => { document.querySelector('.side .wrow.on')?.scrollIntoView({ block: 'nearest' }); }, [active]);
+  const head = (by: SortKey, name: string) => <button key={by} className={sort?.by === by ? 'on' : ''} aria-label={`按${name}排序${sort?.by === by ? sort.down ? '，现在从大到小' : '，现在从小到大' : ''}`} title={`点一下按${name}排，再点反过来，第三下回到自己排的顺序`} onClick={() => onLook({ ...look, sort: nextSort(sort, by) })}>{name}{sort?.by === by && <Icon name={sort.down ? 'down' : 'up'} />}</button>;
+  /** 不说放哪里，就放在正在看的品种上面。只看一种颜色时看不到新分组，先换回来 */
+  const addSection = (place = list.includes(active) ? list.indexOf(active) : list.length) => {
+    setFilter(null);
+    let n = 1, name = '#新分组';
+    while (list.includes(name)) name = `#新分组 ${++n}`;
+    onChange(list.toSpliced(place, 0, name)); setEditing(name);
+  };
+  const rename = (old: string, text: string) => {
+    setEditing(null);
+    const name = `#${text.trim().replace(/^#+/, '')}`;
+    if (name === '#' || name === old || list.includes(name)) return;
+    setClosed(c => c.map(x => x === keyOf(old) ? keyOf(name) : x)); onChange(list.map(x => x === old ? name : x));
+  };
+  const fold = (id: string) => setClosed(c => c.includes(keyOf(id)) ? c.filter(x => x !== keyOf(id)) : [...c, keyOf(id)]), drop = (id: string) => onChange(list.filter(x => x !== id));
+  const open = (id: string) => (e: MouseEvent) => { if ((e.target as Element).closest('input')) return; e.preventDefault(); setMenu({ id, x: e.clientX, y: e.clientY, ...(id && !id.startsWith('#') && { ids: picks.of(id) }) }); };
+  const rowMenu = ({ id, x, y, ids }: NonNullable<typeof menu>) => {
+    const end = () => setMenu(null), key = `${id} ${x} ${y}`;
+    // 点在空白的地方，新分组放在最下面
+    if (!id) return <ContextMenu key={key} x={x} y={y} label="自选列表" onClose={end} items={[
+      { icon: 'section', label: '添加分组', off: !!group, run: () => addSection(list.length) }, { icon: 'plus', label: '添加品种', run: () => onAdd() }]}>{group && <p className="note">现在是自动分组，换回自己分的组才能加</p>}</ContextMenu>;
+    if (id.startsWith('#')) return <ContextMenu key={key} x={x} y={y} label={`分组 ${id.slice(1)}`} onClose={end} items={[
+      { icon: 'plus', label: '添加品种', run: () => { if (shut(id)) fold(id); onAdd(group ? undefined : id); } },
+      { icon: 'section', label: '在上方添加分组', off: !!group, run: () => addSection(list.indexOf(id)) },
+      { icon: 'edit', label: '重命名', off: !!group, run: () => setEditing(id) }, shut(id) ? { icon: 'down', label: '展开', run: () => fold(id) } : { icon: 'right', label: '收起', run: () => fold(id) },
+      { icon: 'trash', label: '删除标题，保留品种', off: !!group, run: () => drop(id) }]}><h3>{id.slice(1)}</h3>{group && <p className="note">这是自动分的组，标题不能改</p>}</ContextMenu>;
+    return <WatchMenu key={key} ids={ids ?? [id]} x={x} y={y} acts={acts} noted={!!notes[id]} onNote={setNoting} onAdd={() => onAdd(id)} onSection={group ? null : () => addSection(list.indexOf(id))} onClose={end} />;
+  };
+  const { phase } = useSession(); let hidden = false;
+  return <section className={`panel watch ${picks.chosen.length ? 'picking' : ''}`} aria-label="自选列表" style={{ '--cols': gridOf(look.columns) } as CSSProperties} onKeyDown={e => { if (e.key === 'Escape' && picks.chosen.length && !(e.target as Element).closest('input,.menu')) { e.stopPropagation(); picks.clear(); } }}>
+    <div className="ph"><ListMenu lists={lists} current={current} onOpen={onOpen} onSave={onSave} onDrop={id => { setClosed(c => c.filter(x => !x.startsWith(`${id}/`))); onDrop(id); }} onExport={onExport} onImport={onImport} onAlert={onAlertAll} onSection={group ? null : () => addSection()} />
+      <button className="b ic" onClick={() => onAdd()} aria-label="添加品种" title="添加品种"><Icon name="plus" /></button>
+      <button className="b ic" onClick={onWide} aria-label="放大成整页" title="放大成整页，看更多列"><Icon name="grow" /></button>
+      <Menu label="自选列表设置" width={208} className="ic" trigger={<Icon name="dots" />}>{close => <>
+        <h4>显示哪几列</h4>
+        {COLUMN_IDS.map(c => <Check key={c} on={look.columns.includes(c)} name={c === 'turnover' ? '24 小时成交额' : c === 'ext' ? '盘外涨跌（盘前、盘后、夜盘）' : COLUMNS[c]} onClick={() => onLook({ ...look, columns: toggleColumn(look.columns, c) })} />)}
+        <hr /><h4>只看一种颜色</h4>
+        <div className="flags" role="group" aria-label="只看一种颜色">{FLAG_COLORS.map(c => <button key={c} className={c === filter ? 'on' : ''} aria-pressed={c === filter} disabled={!used.includes(c)} aria-label={`只看${FLAG_NAMES[c]}色`} title={used.includes(c) ? `只看${FLAG_NAMES[c]}色` : `没有标成${FLAG_NAMES[c]}色的`} onClick={() => { setFilter(c === filter ? null : c); close(); }}><i style={{ background: `var(--flag-${c})` }} /></button>)}</div>
+        <hr /><h4>品种显示</h4>
+        <div className="choice">{([['code', '代码'], ['name', '名称']] as const).map(([v, t]) => <button key={v} className={v === look.label ? 'on' : ''} aria-pressed={v === look.label} onClick={() => onLook({ ...look, label: v })}>{t}</button>)}</div>
+        <Check on={look.logo} name="图标" onClick={() => onLook({ ...look, logo: !look.logo })} />
+        <Check on={details} name="下方显示品种详情" onClick={onDetails} />
+        <hr /><h4>分组</h4>
+        {([undefined, ...Object.keys(GROUPS)] as (GroupBy | undefined)[]).map(g => <div key={g ?? ''} className={`item ${g === group ? 'on' : ''}`}><button aria-pressed={g === group} onClick={() => { const { group: _, ...rest } = look; onLook(g ? { ...rest, group: g } : rest); close(); }}><Icon name={g ? 'group' : 'section'} /><span>{g ? `按${GROUPS[g]}` : '自己分的组'}</span></button></div>)}
+        <hr /><div className="item"><button disabled={!!group} title={group ? '现在是自动分组，换回自己分的组才能加' : undefined} onClick={() => { close(); addSection(); }}><Icon name="section" /><span>添加分组</span></button></div>
+      </>}</Menu>
+    </div>
+    {filter && <p className="note filtering" role="status"><i className="dotc" style={{ background: `var(--flag-${filter})` }} />只看{FLAG_NAMES[filter]}色，{found} 个<button className="b text" onClick={() => setFilter(null)}>看全部</button></p>}
+    {list.some(id => { const i = instruments.get(id); return i && isUsStock(i); }) && <Phase />}
+    <div className="whead" role="group" aria-label="排序">{head('name', '品种')}{look.columns.map(c => head(c, c === 'ext' ? extName(phase) : COLUMNS[c]))}</div>
+    <div className="scroll" key={at} onContextMenu={e => { if (!(e.target as Element).closest('li,input')) open('')(e); }}>
+      {current && !list.length && <p className="note">还没有自选品种。点上面的加号搜索并加入。</p>}
+      <ul>{lines.map(({ id, at: n }) => {
+        const section = id.startsWith('#');
+        if (section) hidden = shut(id); else if (hidden) return null;
+        const key = (e: KeyboardEvent) => { const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!d) return;
+          // 图表库也在听方向键
+          e.preventDefault(); e.nativeEvent.stopImmediatePropagation();
+          if (e.altKey) { if (free) move(n, n + d); return; }
+          const rows = [...e.currentTarget.closest('ul')!.querySelectorAll<HTMLButtonElement>('button.row')], next = rows[rows.indexOf(e.currentTarget as HTMLButtonElement) + d];
+          if (next && e.currentTarget.classList.contains('row')) { next.focus(); next.click(); } };
+        const remove = () => drop(id);
+        return <li key={id} onContextMenu={open(id)} draggable={editing !== id && !(section && group)} className={drag?.over === n && drag.from !== n ? (drag.from < n ? 'after' : 'before') : ''}
+          onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); setDrag({ from: n, over: n }); }}
+          onDragOver={e => { if (drag) { e.preventDefault(); if (free && drag.over !== n) setDrag({ ...drag, over: n }); } }}
+          onDrop={e => { e.preventDefault(); if (drag && free) move(drag.from, n); setDrag(null); }}
+          onDragEnd={() => setDrag(null)}>
+          {section ? <div className="wrow sec">
+            {editing === id ? <input autoFocus maxLength={19} defaultValue={id.slice(1)} aria-label="分组名称" onFocus={e => e.target.select()} onBlur={e => rename(id, e.target.value)}
+              onKeyDown={e => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = id.slice(1); e.currentTarget.blur(); } }} />
+              : <button className="secname" aria-expanded={!shut(id)} onKeyDown={key} onClick={() => fold(id)}><Icon name={shut(id) ? 'right' : 'down'} />{id.slice(1)}</button>}
+            {!group && <span className="acts"><button aria-label={`重命名分组 ${id.slice(1)}`} title="重命名" onClick={() => setEditing(id)}><Icon name="edit" /></button><button aria-label={`删除分组标题 ${id.slice(1)}，保留品种`} title="删除分组标题，保留品种" onClick={remove}><Icon name="close" /></button></span>}
+          </div> : <Row id={id} instrument={instruments.get(id)} look={look} flag={flags[id]} note={notes[id]} on={id === active} picked={picks.has(id)} onPick={e => { if (!picks.click(id, e)) onPick(id); }} onRemove={remove} onKey={key} />}
+        </li>;
+      })}</ul>
+    </div>
+    {drag && others.length > 0 && list[drag.from] && !list[drag.from]!.startsWith('#') && <div className="dropto" role="group" aria-label="移到另一张表"><small>拖到这里，移到另一张表</small><div>{others.map(l => <span key={l.id} className={l.items.length >= MAX_LIST_ITEMS ? 'full' : ''} onDragOver={e => { if (l.items.length < MAX_LIST_ITEMS) e.preventDefault(); }} onDragEnter={e => e.currentTarget.classList.add('on')} onDragLeave={e => e.currentTarget.classList.remove('on')} onDrop={e => { e.preventDefault(); const id = list[drag.from]!; setDrag(null); onMove(picks.of(id), l.id); }}>{l.name}</span>)}</div></div>}
+    {menu && current && (!menu.id || list.includes(menu.id) || !!group && menu.id.startsWith('#')) && rowMenu(menu)}
+    {picks.chosen.length > 0 && <PickBar count={picks.chosen.length} onMenu={(x, y) => setMenu({ id: picks.chosen[0]!, x, y, ids: picks.chosen })} onClear={picks.clear} />}
+    {noting && <NoteDialog key={noting} code={instruments.get(noting)?.code ?? codeOf(noting)} value={notes[noting] ?? ''} onSave={v => { const { [noting]: _, ...rest } = notes; onNotes(v ? { ...rest, [noting]: v } : rest); }} onClose={() => setNoting(null)} />}
+  </section>;
+}
+
+/** 选中几个时，下面说选了多少，也能从这里打开菜单 */
+export const PickBar = ({ count, onMenu, onClear }: { count: number; onMenu: (x: number, y: number) => void; onClear: () => void }) => <div className="pickbar" role="status"><span>选中 {count} 个</span><button className="b" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); onMenu(r.left, r.top); }}>一起处理</button><button className="b ic" aria-label="取消选中" title="取消选中" onClick={onClear}><Icon name="close" /></button></div>;
+
+export function NoteDialog({ code, value, onSave, onClose }: { code: string; value: string; onSave: (v: string) => void; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null), [text, setText] = useState(value), end = () => dialog.current!.close(), save = () => { if (text.trim() !== value) onSave(text.trim()); end(); };
+  useEffect(() => { dialog.current!.showModal(); /* 不然焦点会落在关闭按钮上 */ dialog.current!.querySelector<HTMLElement>('textarea')!.focus(); }, []);
+  return <dialog ref={dialog} className="small droplist" aria-label={`${code} 的备注`} onClose={onClose} onClick={e => { if (e.target === dialog.current) end(); }}>
+    <div className="dh"><h2>{code} 的备注</h2><button className="b ic" aria-label="关闭，不保存" title="关闭，不保存" onClick={end}><Icon name="close" /></button></div>
+    <div className="memo"><textarea autoFocus rows={5} maxLength={MAX_NOTE} aria-label="备注" placeholder="例如为什么关注它、看哪个价位" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save(); }} /><small className="mute">{text.length} / {MAX_NOTE}</small></div>
+    <div className="go">{value && <button className="b" onClick={() => { onSave(''); end(); }}>删除备注</button>}<button className="b" onClick={end}>取消</button><button className="primary" onClick={save}>保存</button></div>
+  </dialog>;
+}
+
+/** 美股现在是什么时段，还有多久换到下一段 */
+function Phase() {
+  const { phase } = useSession(), rest = usePhaseEnd();
+  return <p className="wphase" title="按美股时间算。合约 24 小时都能交易，盘外涨跌是和美股收盘那一刻的合约价比"><span>美股</span><b className={`d-phase ${phase}`}>{PHASE_LABEL[phase]}</b><span>{rest}</span></p>;
+}
+
+/** 行首的颜色条 */
+const Flag = ({ color }: { color: FlagColor | undefined }) => color ? <i className="flag" role="img" aria-label={`${FLAG_NAMES[color]}色标记`} style={{ background: `var(--flag-${color})` }} /> : null;
+
+interface RowProps { look: WatchLook; flag: FlagColor | undefined; note: string | undefined; on: boolean; /** 多选时选中了 */ picked: boolean; onPick: (e: MouseEvent) => void; onRemove: () => void; onKey: (e: KeyboardEvent) => void }
+function Row({ id, instrument, ...p }: RowProps & { id: SymbolId; instrument: Instrument | undefined }) {
+  if (instrument) return <LiveRow instrument={instrument} {...p} />;
+  const code = codeOf(id);
+  return <div className={`wrow ${p.picked ? 'picked' : ''}`}><Flag color={p.flag} /><div className="row w gone" title={p.note ? `备注：${p.note}` : undefined}><span><Badge code={code} />{code}</span><small>已下架或暂时不可用</small></div><span className="acts"><button aria-label={`从自选移除 ${code}`} onClick={p.onRemove}><Icon name="close" /></button></span></div>;
+}
+function LiveRow({ instrument: i, look, flag, note, on, picked, onPick, onRemove, onKey }: RowProps & { instrument: Instrument }) {
+  const q = useQuote(i.id), diff = dayMove(i, q), t = tone(diff ?? 0), ext = useExt(i, q?.last, look.columns.includes('ext')), { phase } = useSession(), over = phase === 'regular';
+  // 和 TradingView 一样，涨的不写加号，看颜色
+  const plain = (s: string) => s.replace(/^\+/, '');
+  return <div className={`wrow ${on ? 'on' : ''} ${picked ? 'picked' : ''}`} title={`${i.name}，${KIND_LABEL[i.kind]}，${sourceOf(i.id)}${q && !i.legs ? `\n24 小时成交额 ${compact(q.turnover)}` : ''}${note ? `\n备注：${note}` : ''}\n上下键换品种，拖动或按 Alt + 上下键排序，右键有更多操作，按住 Ctrl 点几个可以一起处理`}>
+    <Flag color={flag} />
+    <button className="row w" aria-current={on || undefined} aria-pressed={picked || undefined} onClick={onPick} onKeyDown={onKey}>
+      <span>{look.logo && <Badge code={i.code} id={i.id} />}<b className="wname">{look.label === 'name' ? i.name : i.code}</b>{note && <i className="hasnote" role="img" aria-label={`备注：${note}`}><Icon name="memo" /></i>}</span>
+      {look.columns.map(c => c === 'last' ? <span key={c}>{q ? <TickPrice value={q.last} digits={i.pricePrecision} /> : '—'}</span>
+        : c === 'ext' ? <span key={c} className={`${tone(ext ?? 0)}${over ? ' over' : ''}`} title={ext === undefined ? undefined : over ? '今天盘前的涨跌，开盘后不再变' : `${PHASE_LABEL[phase]}，和美股收盘那一刻的合约价比`}>{ext === undefined ? '' : `${plain(signed(ext))}%`}</span>
+        : c === 'turnover' ? <span key={c}>{q && !i.legs ? compact(q.turnover) : '—'}</span>
+        : <span key={c} className={t}>{diff === undefined ? '—' : plain(c === 'diff' ? signed(diff, i.pricePrecision) : percentOf(i, diff, q!.prev)) || '—'}</span>)}
+    </button>
+    <span className="acts"><button aria-label={`从自选移除 ${i.code}`} title="移除" onClick={onRemove}><Icon name="close" /></button></span>
+  </div>;
+}
