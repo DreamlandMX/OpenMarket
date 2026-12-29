@@ -8,7 +8,7 @@ import { follow, runScript, type Fetch } from './run.ts';
 import { SAMPLES } from './samples.ts';
 
 const inst = (id: string, code: string, underlying: string): Instrument => ({ id, code, name: code, kind: 'stock-perp', underlying, priceTick: 0.01, pricePrecision: 2, volumePrecision: 2, session: '24x7' });
-const NVDA = inst('bitget:NVDAUSDT', 'NVDA', 'NVDA'), BTC = inst('binance:BTCUSDT', 'BTC/USDT', 'BTC'), HL = inst('hl:BTC', 'BTC', 'BTC'), ALL = [HL, BTC, NVDA];
+const NVDA = inst('bitget:NVDAUSDT', 'NVDA', 'NVDA'), BTC: Instrument = { ...inst('binance:BTCUSDT', 'BTC/USDT', 'BTC'), kind: 'crypto-spot' }, HL = inst('hl:BTC', 'BTC', 'BTC'), ALL = [HL, BTC, NVDA];
 const candles = (n: number, step: number): Candle[] => { let p = 100; return Array.from({ length: n }, (_, i) => { const open = p; p += Math.sin(i / 7) * 2 + ((i * 7919) % 13 - 6) / 5; return { time: 1_700_006_400_000 + i * step, open, close: p, high: Math.max(open, p) + 0.5, low: Math.min(open, p) - 0.5, volume: 10 + i % 5 }; }); };
 const BARS = candles(300, 900_000), none: Fetch = async () => { throw new Error('没有行情'); };
 const run = (source: string, inputs: Record<string, unknown> = {}, fetch = none) => runScript({ source, inputs, bars: pack(BARS, '15m'), info: infoOf(NVDA), timeframe: '15' }, fetch);

@@ -4,7 +4,8 @@ import type { Book, DepthView, Trade } from './book.ts';
 /** 例："hl:BTC"、"hl:xyz:NVDA"、"binance:BTCUSDT" */
 export type SymbolId = string;
 
-export type InstrumentKind = 'stock' | 'stock-perp' | 'crypto-spot' | 'crypto-perp' | 'commodity-perp' | 'index-perp' | 'fx-perp' | 'ratio' | 'spread' | 'calc' | 'share';
+/** index 是指数本身，不能交易，只有日线 */
+export type InstrumentKind = 'stock' | 'index' | 'stock-perp' | 'crypto-spot' | 'crypto-perp' | 'commodity-perp' | 'index-perp' | 'fx-perp' | 'ratio' | 'spread' | 'calc' | 'share';
 
 export interface Instrument {
   id: SymbolId;
@@ -18,6 +19,10 @@ export interface Instrument {
   pricePrecision: number;
   volumePrecision: number;
   session: '24x7' | 'us-equity';
+  /** 不是在美国上市的股票，不按美股的时间 */
+  abroad?: true;
+  /** 图和现价用的是标记价，不是成交价 */
+  marked?: true;
   /** 只有合成的品种有：比值、价差和算式用到的几个 */
   legs?: [Instrument, ...Instrument[]];
 }
@@ -58,7 +63,7 @@ export type ClientMessage =
   | { op: 'sub' | 'unsub'; channel: 'depth'; symbol: SymbolId; range: number }
   | { op: 'sub' | 'unsub'; channel: 'trades'; symbol: SymbolId };
 
-export const SHARED = ['page', 'drawings', 'scripts', 'watchlists', 'flags', 'notes', 'templates', 'outside', 'econ-remind', 'all'] as const;
+export const SHARED = ['page', 'drawings', 'scripts', 'watchlists', 'flags', 'notes', 'templates', 'outside', 'econ-remind', 'instruments', 'update', 'sync', 'me', 'all'] as const;
 export type Shared = typeof SHARED[number];
 export type ServerMessage =
   /** book 是 null 表示正在重新同步 */

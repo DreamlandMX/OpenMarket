@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 vi.mock('klinecharts', () => ({ registerIndicator() {}, registerYAxis() {} }));
+import { kitKey, LIBRARY, starKey } from '../pine/library.ts';
 import { indicatorOf, INDICATORS } from '@om/shared';
 import { canHost, crowded, fullName, isOverlay, putBack, colorOf, create, familyOf, feedOf, nameOf, paneOf, quietOf, sourcesFor, unitOf, format, MAX_ADDED, MAX_PANES, parse, refuse, score, type Added } from './indicators.ts';
 
@@ -35,6 +36,13 @@ it('连着加几条均线，颜色各不相同', () => {
   expect(parse(JSON.stringify({ items: all })).items).toEqual(all);
   const two = ['MA', 'EMA', 'BOLL'].reduce<Added[]>((l, c) => [...l, create(c, l)], []);
   expect(new Set(two.flatMap(a => indicatorOf(a.code)!.lines.map((_, i) => colorOf(indicatorOf(a.code)!, a, i)))).size).toBe(5);
+});
+const { shade, stepOf, TURN, weaker } = await import('./shades.ts');
+it('MACD 的柱子变弱时用浅色，变强时用原色', () => {
+  const strong = (v: number, was: number) => shade(v > 0 ? '#35b58a80' : '#e5605c80', weaker(v, v - was)); expect([strong(2, 1), strong(1, 2), strong(-2, -1), strong(-1, -2), strong(1, -1), strong(-1, 1), strong(1, 1)]).toEqual(['#35b58a', '#b8e5d6', '#e5605c', '#f6c7c6', '#35b58a', '#e5605c', '#b8e5d6']);
+  expect(shade('rgba(1,2,3,.5)', true)).toBe('rgba(1,2,3,.5)'); expect(stepOf('v', { v: 1 }, { v: 3 })).toBe(2); expect(stepOf('v', undefined, { v: 3 })).toBe(3); expect(stepOf('v', { v: 3 }, { v: 3, [TURN + 'v']: -1 })).toBe(-1);
+  const dmi = create('DMI', []); expect(indicatorOf('DMI')!.lines.map((_, i) => colorOf(indicatorOf('DMI')!, dmi, i)).slice(0, 2)).toEqual(['--up', '--down']); expect(colorOf(indicatorOf('DMI')!, { ...dmi, colors: ['#111111', null, null] }, 0)).toBe('#111111');
+  expect(['MACD', 'PPO', 'SQZ', 'FUNDING'].map(c => indicatorOf(c)!.lines.some(l => l.fade))).toEqual([true, true, true, false]);
 });
 it('数值显示', () => {
   const macd = indicatorOf('MACD')!;
@@ -75,4 +83,9 @@ it('对比品种的指标名字前面带代码；格子数一起算', () => {
   const of = { id: 'x:MARA', code: 'MARA', digits: 2 }, rsi: Added = { ...create('RSI', []), of }, ma: Added = { ...create('MA', [rsi], rsi), of, params: [9] }, over: Added = { ...create('MA', []), of }, all = [rsi, ma, over];
   expect(nameOf(rsi, all)).toMatch(/^MARA RSI /); expect(fullName(ma, all)).toMatch(/^MARA 简单移动平均 9 · RSI /); expect(all.map(a => isOverlay(a, all))).toEqual([false, false, true]);
   expect(crowded('RSI', [], MAX_PANES)).toContain('对比品种'); expect(crowded('MA', [], MAX_PANES)).toBe(''); expect(crowded('RSI', [], MAX_PANES - 1)).toBe('');
+});
+it('每一个都能收藏，编号不重复、换语言不变，存了读得回来', () => {
+  const keys = LIBRARY.map(kitKey); expect(new Set(keys).size).toBe(LIBRARY.length); for (const k of keys) expect(k).toMatch(/^kit:[\w-]{3,}$/);
+  const all = ['RSI', ...keys, 'pine:3f2a-9'], back = parse(JSON.stringify({ items: [], favorites: [...all, 'pine:3f2a-9', 'kit:', 'pine:a b', '乱写', 5] })).favorites; expect(back).toEqual(all);
+  expect(starKey({ id: 'x', source: LIBRARY[0]!.source })).toBe(keys[0]); expect(starKey({ id: 'x', source: 'plot(close)' })).toBe('pine:x');
 });

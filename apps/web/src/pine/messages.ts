@@ -12,7 +12,7 @@ export function explain(raw: string): { text: string; line?: number } {
   if ((m = /Unsupported Pine Script version (\d+)/.exec(raw))) return { text: `这是 Pine v${m[1]} 脚本，只支持 v5 和 v6。可以先在 TradingView 的编辑器里转换版本。` };
   if (/^study is not defined/.test(raw)) return { text: '这是旧版 Pine 脚本，只支持 v5 和 v6。可以先在 TradingView 的编辑器里转换版本。' };
   if (/maximum iterations/.test(raw)) return { text: '循环次数超过上限，可能是死循环。' };
-  if ((m = /imports "([^"]+)"/.exec(raw))) return { text: `脚本用到了外部库 ${m[1]}，目前不支持。可以把库里的函数直接复制进脚本。` };
+  if ((m = /imports? "([^"]+)"/i.exec(raw))) return { text: `脚本用到了外部库 ${m[1]}，目前不支持。可以把库里的函数直接复制进脚本。` };
   if ((m = /Undeclared identifier "([^"]+)"/.exec(raw))) return { text: `没有定义“${m[1]}”，请检查拼写。` };
   if ((m = /^([\w.]+) is not a function/.exec(raw))) return { text: `不支持“${m[1]}”，或者名称写错了。` };
   if ((m = /Index (-?\d+) is out of bounds, array size is (\d+)/.exec(raw))) return { text: `数组只有 ${m[2]} 个元素，却读取了第 ${m[1]} 个。` };

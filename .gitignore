@@ -16,3 +16,11 @@ outside.json
 *.map
 *.pem
 *.key
+*.jks
+*.keystore
+*.p12
+keystore.properties
+local.properties
+.gradle/
+.wrangler/
+.dev.vars

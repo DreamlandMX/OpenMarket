@@ -1,0 +1,10 @@
+{
+  "appId": "app.openmarket.mobile",
+  "appName": "OpenMarket",
+  "webDir": "dist-apk",
+  "loggingBehavior": "none",
+  "backgroundColor": "#0a0b0c",
+  "android": { "minWebViewVersion": 110, "resolveServiceWorkerRequests": true },
+  "server": { "androidScheme": "https", "hostname": "localhost", "errorPath": "old.html" },
+  "plugins": { "SystemBars": { "insetsHandling": "css" } }
+}

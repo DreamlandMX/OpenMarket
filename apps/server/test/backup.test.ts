@@ -29,3 +29,6 @@ it('软件窗口和网页各改各的，不会互相盖掉，每次改动版本�
   const s = new Store(':memory:'); expect(s.page()).toEqual({ page: null, rev: 0 }); const a = s.patchPage({ set: { 'om.view': '1', 'om.old': '1' }, drop: [] }), b2 = s.patchPage({ set: { 'om.look': '2' }, drop: ['om.old'] });
   expect(b2.page).toEqual({ 'om.view': '1', 'om.look': '2' }); expect(b2.rev).toBeGreaterThan(a.rev);
 });
+it('名字和头像跟着备份走，以前没有这一项的备份不会把现在的清掉', () => {
+  const s = new Store(':memory:'), old = s.dump(); s.setMe({ name: '甲' }); const one = s.dump(); s.setMe({ name: '乙', face: { pic: 'cat', ink: 'red' } }); s.restore(one); expect(s.me()).toEqual({ name: '甲', face: null }); s.restore(old); expect(s.me().name).toBe('甲');
+});

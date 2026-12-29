@@ -7,6 +7,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const NODE = 'v26.15.1', here = dirname(fileURLToPath(import.meta.url)), root = join(here, '../..'), out = join(here, 'build/openmarket'), cache = join(here, 'build/cache');
+
+// 每一版都要写明改了什么，漏了就不打包。说明放在 packages/shared/src/releases.json，最新的在最前面
+const releases = JSON.parse(readFileSync(join(root, 'packages/shared/src/releases.json'), 'utf8')), { version } = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')), first = releases[0], said = [...first?.new ?? [], ...first?.fix ?? []];
+if (first?.version !== version) throw new Error(`releases.json 最前面是 ${first?.version}，要打包的是 ${version}，先写好这一版的更新说明`);
+if (!said.length || ![...said, ...first.note ?? []].every(l => l.length === 2 && l.every(t => t.trim()))) throw new Error(`${version} 的更新说明不全：至少写一条，中文和英文都要有`);
 rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true }); mkdirSync(cache, { recursive: true });
 
 execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build'], { cwd: join(root, 'apps/web'), stdio: 'inherit' });
@@ -16,6 +21,10 @@ const common = { bundle: true, platform: 'node', target: 'node26', format: 'esm'
 await build({ ...common, entryPoints: ['apps/server/src/index.ts'], outfile: join(out, 'server.js') });
 await build({ ...common, entryPoints: ['apps/server/src/alerts/child.ts'], outfile: join(out, 'child.js') });
 writeFileSync(join(out, 'package.json'), '{"type":"module"}\n');
+// 软件外壳里管更新的那部分，和用到的组件合成一个文件
+await build({ ...common, target: 'node24', entryPoints: ['apps/desktop/updater.js'], outfile: join(here, 'dist/updater.js'), external: ['electron'] });
+// 写进 latest.yml，旧版本更新以前就能看到
+writeFileSync(join(here, 'build/notes.json'), JSON.stringify(releases.slice(0, 30)));
 
 // 官方的 Node.js，对过校验值才用
 const exe = join(cache, `node-${NODE}.exe`), text = join(cache, `node-${NODE}-LICENSE`);

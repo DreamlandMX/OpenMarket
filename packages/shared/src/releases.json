@@ -1,0 +1,73 @@
+[
+  {
+    "version": "0.1.8", "date": "2026-12-28",
+    "new": [
+      ["可以给自己起名字、选头像，自带图案或照片都行。电脑和手机用同一个，改一边另一边跟着变", "Give yourself a name and a picture, from the built-in set or a photo. Your computer and phone share it"],
+      ["手机和电脑同步放到了最上面，一点就能扫码", "Phone and computer sync moved to the top, one tap away from scanning"],
+      ["看过的图马上出来：先画存在本机的，再补最新几根。自选里上一个和下一个会提前准备好", "Charts you have seen appear at once: stored bars first, then the latest ones. The previous and next symbols in your list are prepared ahead"],
+      ["自选里每一行有最近 24 小时的小走势图，不想看可以在自选列表设置里关掉", "Each watchlist row shows a small trend line for the last 24 hours. Turn it off in the watchlist settings"],
+      ["美股写明是盘前、盘中、盘后还是夜盘，各涨跌多少。品种详情里每一段都列出来", "US stocks now show how much they moved in pre-market, regular, after-hours and overnight trading. Symbol details list every session"],
+      ["今日概览：大盘、自选里涨跌最多的、今天的经济数据、快到的财报和响过的提醒，在主菜单里打开", "Today: the market, top movers in your list, economic data, upcoming earnings and triggered alerts. Open it from the main menu"],
+      ["和手机同步以后，手机关着也能收到提醒。电脑要开着，软件要在运行", "Once synced with a phone, alerts reach it even when the phone app is closed. The computer must be on, with the app running"],
+      ["打开软件更快，用不到的面板在后面再加载", "Faster start: panels you don’t need yet load later"],
+      ["手机上隐藏的指标合成一个小按钮，每个指标只占一行，不再挡住 K 线", "On phones, hidden indicators collapse into one small button and each indicator takes a single line, so the chart stays clear"],
+      ["隐藏的脚本不再占用电脑，点开眼睛时才开始算", "Hidden scripts no longer use your computer. They start calculating when you show them"],
+      ["自选很多时也不卡：价格合在一起更新，看不到的行不重画", "Long watchlists stay smooth: prices update together and rows off screen are not redrawn"],
+      ["窗口和菜单出现时更柔和", "Windows and menus appear more smoothly"]
+    ]
+  },
+  {
+    "version": "0.1.7", "date": "2026-12-28",
+    "new": [
+      ["手机和电脑同步：自选、画线、指标、提醒、脚本和标签页，一边改了另一边马上跟着变。扫一次码就一直连着，不用注册账号，内容先加密再传", "Sync your phone and computer: watchlists, drawings, indicators, alerts, scripts and tabs follow each other right away. Scan once to stay connected. No account, and content is encrypted before it leaves your device"],
+      ["同步可以随时断开，能只断开一台设备，也能全部断开并删掉中转上的内容", "Disconnect sync at any time, on one device or on all of them, which also deletes the relay’s content"]
+    ],
+    "note": [
+      ["同步默认是关的。中转可以用朋友的，向朋友要一个邀请码；也可以免费搭一个自己的，步骤写在同步页里", "Sync is off by default. Use a friend’s relay with an invite code, or set up your own for free with the steps on the Sync page"]
+    ]
+  },
+  {
+    "version": "0.1.6", "date": "2026-12-28",
+    "new": [
+      ["MACD 的柱子分深浅：变强用深色，变弱用浅色，一眼看出力道什么时候转弱。PPO 和挤压动量也一样", "MACD bars now show momentum: solid while it grows, pale while it fades. PPO and Squeeze Momentum work the same way"],
+      ["其他指标也更一目了然：RSI 这类会标出超买超卖，动量类按强弱涂色，DMI 这类用涨跌色，一目均衡表有了云层", "Other indicators are easier to read too: RSI and similar highlight overbought and oversold, momentum indicators are shaded by strength, DMI and similar use up and down colors, and Ichimoku has its cloud"]
+    ]
+  },
+  {
+    "version": "0.1.5", "date": "2026-12-28",
+    "new": [
+      ["最上面多了一排标签页，每个标签页是一整套图，带代码、价格和涨跌幅，点一下就换过去", "New tabs at the top. Each tab holds a full set of charts and shows its symbol, price and change. Click to switch"],
+      ["没看着的标签页在后面照常更新，切回去不用再加载", "Tabs in the background keep updating, so nothing reloads when you switch back"],
+      ["标签页能拖动换位置，加号里能新开图或打开存好的布局，Alt + 1 到 9 快速切换", "Drag tabs to reorder them. Use the plus button for a new chart or a saved layout, and Alt + 1 to 9 to switch"]
+    ]
+  },
+  {
+    "version": "0.1.4", "date": "2026-12-28",
+    "new": [
+      ["有新版本时，软件里会出现更新按钮，点一下就能下载和安装，不用再去网页下载", "When a new version is out, an update button appears in the app. Click it to download and install, no website needed"],
+      ["每次更新都说明加了什么、解决了什么，设置里能翻看以前的", "Every update explains what was added and fixed. Past updates are listed in Settings"]
+    ]
+  },
+  {
+    "version": "0.1.3", "date": "2026-12-28",
+    "new": [
+      ["加了道琼斯、罗素 2000、KOSPI、德国 DAX 等指数，还有 VIX 恐慌指数的官方日线", "Added the Dow Jones, Russell 2000, KOSPI, German DAX and other indices, plus official daily VIX data"],
+      ["股票增加到 769 只，新增 MEXC 和 Gate 两个来源", "Now 769 stocks, with two new sources: MEXC and Gate"],
+      ["接了 Bybit 和币安合约，在能连上的地区会自动出现", "Added Bybit and Binance Futures, shown automatically where they are available"]
+    ],
+    "note": [["VIX 每天收盘后更新一次，没有盘中的价格", "VIX updates once a day after the close and has no intraday prices"]]
+  },
+  {
+    "version": "0.1.2", "date": "2026-12-28",
+    "new": [["可以用 TradingView 的公开链接导入自选表", "Import a watchlist from a public TradingView link"]]
+  },
+  {
+    "version": "0.1.1", "date": "2026-12-26",
+    "new": [["可以导入 TradingView 导出的自选表文件", "Import watchlist files exported from TradingView"]],
+    "fix": [["修好了有的 Pine 策略提示“算得太慢”，算不出结果", "Fixed some Pine strategies stopping with a “too slow” message"]]
+  },
+  {
+    "version": "0.1.0", "date": "2026-12-25",
+    "new": [["第一个公开的测试版", "First public beta"]]
+  }
+]

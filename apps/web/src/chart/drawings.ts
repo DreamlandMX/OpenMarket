@@ -84,6 +84,8 @@ export class DrawingLayer {
 
   constructor(store: DrawingStore, css: (name: string) => string) { this.#store = store; this.#css = css; store.join(this.#reader); this.#state = { ...this.#state, ...store.prefs }; }
 
+  /** 标签页关了，以后不用再通知 */
+  quit() { this.#store.leave(this.#reader); }
   subscribe = (f: () => void) => { this.#listeners.add(f); return () => { this.#listeners.delete(f); }; };
   state = () => this.#state;
   #set(s: Partial<DrawingState>) {

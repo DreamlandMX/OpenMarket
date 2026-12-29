@@ -20,7 +20,7 @@ export function useIndustries(ids: readonly SymbolId[], on: boolean) {
     void go(); return () => { gone.abort(); clearTimeout(timer); };
   }, [want]);
 }
-const OTHER: Partial<Record<Instrument['kind'], string>> = { 'crypto-spot': '加密货币', 'crypto-perp': '加密货币', 'commodity-perp': '商品', 'index-perp': '指数', 'fx-perp': '外汇', ratio: '组合品种', spread: '组合品种', calc: '组合品种', share: '组合品种' };
+const OTHER: Partial<Record<Instrument['kind'], string>> = { 'crypto-spot': '加密货币', 'crypto-perp': '加密货币', 'commodity-perp': '商品', 'index-perp': '指数', index: '指数', 'fx-perp': '外汇', ratio: '组合品种', spread: '组合品种', calc: '组合品种', share: '组合品种' };
 /** 自动分组时，这个品种在哪一组 */
 export function headOf(by: GroupBy, id: SymbolId, i: Instrument | undefined): string {
   if (by === 'source') return isPair(id) ? '组合品种' : sourceOf(id); if (!i) return isPair(id) ? '组合品种' : '已下架';

@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import type { Chart } from 'klinecharts';
 import { indicatorOf, scriptName } from '@om/shared';
 import type { EngineState, ScriptEngine } from '../pine/engine.ts';
@@ -39,7 +39,7 @@ export function IndicatorLegend({ chart, items, at, price, ratio, sub, versus = 
   const menu = useMenuAt(); if (!chart) return null;
   // 别的格子占满整张图时，这一格高度是 0，名称也不写
   const home = (pane: string) => homes.get(pane) ?? pane, topOf = (pane: string) => { const s = chart.getSize(pane); return s && s.height > 0 ? s.top : undefined; };
-  /** 下方格子的名称各写在哪个高度 */ const rows: ReactNode[] = [], tops = new Set<number>(); let others = 0; const away = veil ? <span className="mute" title="在左边工具栏的眼睛菜单里显示回来">已隐藏</span> : <span className="mute" title="在名称上点右键，可以改成在这个周期也显示">这个周期不显示</span>;
+  /** 下方格子的名称各写在哪个高度 */ const rows: ReactNode[] = [], tops = new Set<number>(); let others = 0, asleep = 0; const away = veil ? <span className="mute" title="在左边工具栏的眼睛菜单里显示回来">已隐藏</span> : <span className="mute" title="在名称上点右键，可以改成在这个周期也显示">这个周期不显示</span>;
   /** 同一格里有几个时一行一个往下排，格子收起来或太矮时只写得下前几个 */
   const used = new Map<string, number>(), nextTop = (pane: string) => { const s = chart.getSize(pane), n = used.get(pane) ?? 0; used.set(pane, n + 1); return s && s.height > 0 && (!n || (n + 1) * 24 < s.height) ? s.top + n * 24 : undefined; };
   // 脚本自己那一行先占住，套在它上面的往下排
@@ -53,6 +53,7 @@ export function IndicatorLegend({ chart, items, at, price, ratio, sub, versus = 
     if (sub && top === undefined) continue;
     const f = pineOf(a, items), wait = f && pineWait(f, scripts), said = about?.(a);
     if (top !== undefined && !homes.has(paneOf(a, items)) && isSub(a)) tops.add(top);
+    if (a.hidden || quiet.has(a.id)) asleep++;
     rows.push(<Row key={a.id} show={show} title={title} name={name} hint={`${d.name}：点一下改参数`} hidden={a.hidden || quiet.has(a.id)} top={top} onMenu={menu.open(a.id)} onMore={menu.under(a.id)} open={menu.at?.id === a.id} onEdit={() => edit(a.id)} onHide={() => hide(a.id)} onRemove={() => remove(a.id)} {...(quiet.has(a.id) ? { values: [], note: away } : wait ? { values: [], note: <span className="mute">{wait}</span> } : ratio && !a.of && usesVolume(a, items) ? { values: [], note: <span className="mute">合成的图没有成交量</span> } : { values: readings(chart, a, at, price, items), ...(said && { note: <span className="mute">{said}</span> }) })} />);
   }
   for (const s of scripts.scripts) {
@@ -60,9 +61,10 @@ export function IndicatorLegend({ chart, items, at, price, ratio, sub, versus = 
     // 还没算完或者出错的没有自己的格子，先列在 K 线上
     if (!s.on || (sub && place === undefined)) continue; if (own && !sub) { others++; continue; } if (top !== undefined && !guest) tops.add(top);
     const name = scriptName(s.source), code = () => script.code(s.id);
+    if (s.hidden || quiet.has(s.id)) asleep++;
     rows.push(<Row key={s.id} show={show} title={run?.result?.short ?? name} name={name} hint={`${name}：点一下改参数`} hidden={s.hidden || quiet.has(s.id)} top={top} onMenu={menu.open(s.id)} onMore={menu.under(s.id)} open={menu.at?.id === s.id} onEdit={() => script.inputs(s.id)} onHide={() => engine.put({ ...s, hidden: !s.hidden })} onRemove={() => actions.dropScript(s.id)}
       extra={<button aria-label={`查看代码 ${name}`} title="查看代码" onClick={code}><Icon name="braces" /></button>}
-      note={run?.error ? <button className="ierr" title={run.error.text} onClick={code}>运行出错</button> : quiet.has(s.id) ? away : scripts.paused ? <span className="mute" title="脚本是按正常 K 线写的，用现在的图形算会误导人。换回别的图形就会接着算">这种图形上不算</span> : !run?.result || run.old || run.done ? <span className="mute" title={run?.old ? '先显示上次的图，算完自动换成最新的' : undefined}>{run?.old ? '更新中' : '计算中'}{run?.done ? ` ${Math.floor(run.done * 100)}%` : ''}</span> : undefined} values={quiet.has(s.id) ? [] : engine.readings(s.id, at, price)} />);
+      note={run?.error ? <button className="ierr" title={run.error.text} onClick={code}>运行出错</button> : quiet.has(s.id) ? away : scripts.paused ? <span className="mute" title="脚本是按正常 K 线写的，用现在的图形算会误导人。换回别的图形就会接着算">这种图形上不算</span> : /* 隐藏的先不算，点开眼睛才开始 */ s.hidden && !run?.busy ? undefined : !run?.result || run.old || run.done ? <span className="mute" title={run?.old ? '先显示上次的图，算完自动换成最新的' : undefined}>{run?.old ? '更新中' : '计算中'}{run?.done ? ` ${Math.floor(run.done * 100)}%` : ''}</span> : undefined} values={quiet.has(s.id) ? [] : engine.readings(s.id, at, price)} />);
   }
   const own = items.find(a => a.id === menu.at?.id), pine = scripts.scripts.find(s => s.on && s.id === menu.at?.id), id = own?.id ?? pine?.id, pane = own ? isSub(own) ? paneOf(own, items) : undefined : pine && scripts.runs[pine.id]?.pane ? paneId(pine.id) : undefined;
   const popup = menu.at && id && <IndicatorMenu x={menu.at.x} y={menu.at.y} id={id} name={own ? nameOf(own, items) : scriptName(pine!.source)} hidden={(own ?? pine)!.hidden} legend={actions} chart={chart} stack={spotOf('candle_pane').stack} frames={frames?.[id]} code={own?.code} twin={!!own} onEdit={() => own ? edit(id) : script.inputs(id)} onHide={() => own ? hide(id) : engine.put({ ...pine!, hidden: !pine!.hidden })} host={own ? canHost(own, items) : linesOf([pine!], scripts.runs).length > 0} bell={!(own && !canBell(own)) && !(own && ratio && !own.of && usesVolume(own, items)) && !(own && lostPine(own, items, scripts))} onCode={pine && (() => script.code(id))} onRemove={() => own ? remove(id) : actions.dropScript(id)} remove={own ? '删除' : '从图表移除'} spot={pane ? spotOf(pane) : undefined} tables={pine && tablesOf(pine.id, paneId(pine.id), scripts.runs[pine.id], spotOf('candle_pane').stack, actions)} onClose={menu.close} />;
@@ -72,8 +74,10 @@ export function IndicatorLegend({ chart, items, at, price, ratio, sub, versus = 
   if (!rows.length && !others && !versus) return popup || null;
   // 名称多到放不下时在里面滚动，不盖住下方的格子
   return <>
-    {!folded && rows.length > 0 && <div className="inds" style={{ maxHeight: Math.max(24, (chart.getSize('candle_pane')?.height ?? 0) - 84) }}>{rows}</div>}
-    {(named || versus > 0) && toggle('main', rows.length + versus)}
+    {!folded && rows.length > 0 && <div className="inds" style={{ '--room': `${Math.max(24, (chart.getSize('candle_pane')?.height ?? 0) - 84)}px` } as CSSProperties}>{rows}</div>}
+    {/* 手机上隐藏的不一行行列出来，合成这一个，点开到图上内容里显示回来 */}
+    <div className="feet">{!folded && named && asleep > 0 && <button className="asleep" title="打开图上内容" onClick={actions.tree}><Icon name="eyeoff" />已隐藏 {asleep} 个</button>}
+    {(named || versus > 0) && toggle('main', rows.length + versus)}</div>
     {popup}
   </>;
 }

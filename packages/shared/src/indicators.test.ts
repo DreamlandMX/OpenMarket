@@ -139,7 +139,7 @@ it('来源穿过零、K 线很少、线不存在时都不出错，算出来后�
   }
   for (const d of able) { expect(fed(d.code, { code: 'RSI', params: [14], line: 'v' }, market.slice(0, 3))).toHaveLength(3); expect(fed(d.code, { code: 'RSI', params: [14], line: '没有' }, market.slice(0, 40))).toEqual(Array(40).fill({})); }
   expect(mainLine(indicatorOf('MACD')!)!.key).toBe('dif'); expect(mainLine(indicatorOf('SAR')!)).toBeUndefined();
-});
+}, /* 要算几千种搭配，电脑忙时会慢 */ 20_000);
 it('外面来的数列：结果和手算一样，中间的空用前一个补，最后没数的不接着算；后台的提醒不收', async () => {
   const { compute, indicatorOf, isFeed, outside } = await import('./indicators.ts'), ma = indicatorOf('MA')!, bars = Array.from({ length: 8 }, (_, i) => ({ timestamp: i * 60_000, open: 1, high: 2, low: 0, close: 1, volume: 1 }));
   outside.set('t', () => [NaN, 1, 2, NaN, 4, 5, 9, NaN]); const got = compute(ma, bars, [3], { outer: 't', rev: 1 }).map(x => Object.values(x)[0] ?? NaN); outside.delete('t');

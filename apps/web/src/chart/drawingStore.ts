@@ -33,6 +33,7 @@ export class DrawingStore {
   constructor(api: DrawingApi, retry = 3000) { this.#api = api; this.#retry = retry; }
 
   join(r: Reader) { this.#readers.add(r); }
+  leave(r: Reader) { this.#readers.delete(r); }
   set(p: Partial<DrawingPrefs>) { this.prefs = { ...this.prefs, ...p }; for (const r of this.#readers) r.prefs(this.prefs); }
 
   open(symbol: SymbolId, r: Reader): Book {

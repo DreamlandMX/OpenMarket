@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isUsStock, usCloses, usOpen, usPhaseEnd, usSession } from './usmarket.ts';
+import { isUsStock, usCloses, usOpen, usParts, usPhaseEnd, usSession } from './usmarket.ts';
 import { gradeOf, rateBars } from './rating.ts';
 import { dividendOf, lastYear, type Company } from './company.ts';
 
@@ -34,4 +34,14 @@ it('这个时段什么时候结束，今天几点开盘', () => {
   expect(end('2026-12-22T10:00:00Z')).toBe('2026-12-22T14:30 regular'); expect(end('2026-12-22T15:00:00Z')).toBe('2026-12-22T21:00 post'); expect(end('2026-12-22T22:00:00Z')).toBe('2026-12-23T01:00 night'); expect(end('2026-12-23T02:00:00Z')).toBe('2026-12-23T09:00 pre');
   expect(end('2026-12-24T20:06:00Z')).toBe('2026-12-24T22:00 closed'); expect(end('2026-12-24T23:00:00Z')).toBe('2026-12-28T01:00 night'); expect(end('2026-07-07T13:30:00Z')).toBe('2026-07-07T20:00 post');
   expect(new Date(usOpen(Date.parse('2026-12-22T18:00:00Z'))).toISOString()).toBe('2026-12-22T14:30:00.000Z'); expect(new Date(usOpen(Date.parse('2026-07-07T18:00:00Z'))).toISOString()).toBe('2026-07-07T13:30:00.000Z');
+});
+it('每一段从什么时候算到什么时候：盘中和前一天收盘比，其余和最近一次收盘比', () => {
+  const see = (t: string) => usParts(Date.parse(t)).map(p => `${p.phase} ${new Date(p.from).toISOString().slice(5, 16)} ${p.to === undefined ? '现在' : new Date(p.to).toISOString().slice(5, 16)}`);
+  // 周二凌晨的夜盘，周一收盘是 21:00Z
+  expect(see('2026-12-15T07:00:00Z')).toEqual(['regular 12-11T21:00 12-14T21:00', 'post 12-14T21:00 12-15T01:00', 'night 12-14T21:00 现在']);
+  expect(see('2026-12-15T12:00:00Z').slice(-2)).toEqual(['night 12-14T21:00 12-15T09:00', 'pre 12-14T21:00 现在']);
+  expect(see('2026-12-15T16:00:00Z')).toEqual(['post 12-14T21:00 12-15T01:00', 'night 12-14T21:00 12-15T09:00', 'pre 12-14T21:00 12-15T14:30', 'regular 12-14T21:00 现在']);
+  expect(see('2026-12-15T22:00:00Z')).toEqual(['regular 12-14T21:00 12-15T21:00', 'post 12-15T21:00 现在']);
+  // 周六休市，两段都走完了
+  expect(see('2026-12-19T15:00:00Z')).toEqual(['regular 12-17T21:00 12-18T21:00', 'post 12-18T21:00 12-19T01:00']);
 });

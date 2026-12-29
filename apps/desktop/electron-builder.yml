@@ -2,11 +2,13 @@ appId: app.openmarket.desktop
 productName: OpenMarket
 copyright: Copyright © 2026 OpenMarket contributors, AGPL-3.0
 directories: { output: ../../release, buildResources: build }
-files: [main.js, preload.cjs, icon.ico, package.json]
+files: [main.js, dist/updater.js, preload.cjs, icon.ico, package.json, '!node_modules/**/*']
 extraResources: [{ from: build/openmarket, to: openmarket }]
 electronLanguages: [zh-CN, en-US]
 npmRebuild: false
-publish: null
+# 软件从这里查新版本。发布时 exe、exe.blockmap 和 latest.yml 三个文件要一起传
+publish: { provider: github, owner: DreamlandMX, repo: OpenMarket }
+releaseInfo: { releaseNotesFile: notes.json }
 electronFuses: { runAsNode: false, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false, onlyLoadAppFromAsar: true }
 win: { target: [{ target: nsis, arch: [x64] }], icon: icon.ico }
 nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, runAfterFinish: true, createDesktopShortcut: true, artifactName: 'OpenMarket-Setup-${version}.${ext}', shortcutName: OpenMarket, include: installer.nsh, installerSidebar: sidebar.bmp, uninstallerSidebar: sidebar.bmp, installerLanguages: [zh_CN, en_US] }

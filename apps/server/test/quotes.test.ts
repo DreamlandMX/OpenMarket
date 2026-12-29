@@ -16,7 +16,7 @@ it('三家的行情都读成一样的格式，没有价格和下架的不要', a
   answer(() => ({ code: '00000', data: [{ symbol: 'NVDAUSDT', lastPr: '2', open24h: '1', quoteVolume: '3', high24h: '4', low24h: '1', markPrice: '2', indexPrice: '2', fundingRate: '0.1', holdingAmount: '7' }, { symbol: 'X', lastPr: '' }] }));
   expect(await new Bitget().allQuotes()).toEqual([['NVDAUSDT', { last: 2, prev: 1, turnover: 3, high: 4, low: 1, mark: 2, oracle: 2, funding: 0.1, openInterest: 7 }]]);
   const ctx = { markPx: '2', prevDayPx: '1', dayNtlVlm: '3', oraclePx: '2', funding: '0.1', openInterest: '7' };
-  answer((_u, b) => b.dex ? [{ universe: [{ name: 'xyz:GOLD' }] }, [ctx]] : [{ universe: [{ name: 'BTC' }, { name: 'DEAD', isDelisted: true }, { name: 'NONE' }] }, [ctx, ctx, { markPx: null }]]);
+  answer((_u, b) => b.dex === 'xyz' ? [{ universe: [{ name: 'xyz:GOLD' }] }, [ctx]] : b.dex ? null : [{ universe: [{ name: 'BTC' }, { name: 'DEAD', isDelisted: true }, { name: 'NONE' }] }, [ctx, ctx, { markPx: null }]]);
   expect((await new Hyperliquid().allQuotes()).map(([s]) => s)).toEqual(['BTC', 'xyz:GOLD']);
 });
 it('10 秒内用同一份，同时问只取一次；取不到时给上次的，并说明是哪家', async () => {

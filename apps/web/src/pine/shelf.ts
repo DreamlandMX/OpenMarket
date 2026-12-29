@@ -4,7 +4,7 @@ import { ScriptMarket } from './market.ts';
 
 export interface ScriptApi { load: () => Promise<Script[]>; save: (s: Script) => Promise<unknown>; remove: (id: string) => Promise<unknown>; page: (symbol: string, interval: string, to?: number, signal?: AbortSignal, limit?: number, /** 不急，让正在看的图先取 */ quiet?: boolean) => Promise<HistoryPage>; /** 总股数，脚本算市值用 */ shares?: (symbol: string) => Promise<number | undefined> }
 /** 一格图上的脚本引擎 */
-export interface Member { /** 代码、参数或列表变了，old 是改之前的 */ changed: (id: string, old: Script | undefined) => void; /** 出错提示、画不画买卖箭头 */ tell: () => void; /** 图上开着几个 */ running: () => number }
+export interface Member { /** 代码、参数或列表变了，old 是改之前的 */ changed: (id: string, old: Script | undefined) => void; /** 出错提示、画不画买卖箭头 */ tell: () => void; /** 图上开着几个 */ running: () => number; /** 同一个标签页的图算在一起 */ group?: unknown }
 
 /** 几格共用的脚本库：代码和参数只有一份。开没开、藏没藏由每格自己记 */
 export class ScriptShelf {
@@ -14,8 +14,9 @@ export class ScriptShelf {
   constructor(api: ScriptApi, keeper?: Keeper, version = '') { this.api = api; this.keeper = keeper; this.version = version; this.market = new ScriptMarket(api.page, api.shares); }
 
   join(m: Member) { this.#members.add(m); }
-  /** 全部格子一共开着几个 */
-  running() { let n = 0; for (const m of this.#members) n += m.running(); return n; }
+  leave(m: Member) { this.#members.delete(m); }
+  /** 同一个标签页的格子一共开着几个 */
+  running(group?: unknown) { let n = 0; for (const m of this.#members) if (m.group === group) n += m.running(); return n; }
   #tell() { for (const m of this.#members) m.tell(); }
   #fail(error: string) { if (error === this.error) return; this.error = error; this.#tell(); }
 

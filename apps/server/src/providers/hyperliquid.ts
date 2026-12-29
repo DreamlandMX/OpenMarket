@@ -7,6 +7,9 @@ import { cnName } from './names.ts';
 const COMMODITY = new Set('GOLD SILVER CL COPPER NATGAS URANIUM ALUMINIUM PLATINUM PALLADIUM BRENTOIL CORN WHEAT TTF HO'.split(' '));
 const INDEX = new Set('XYZ100 SP500 JP225 KR200 VIX DXY NIFTY IBOV'.split(' '));
 const FX = new Set('JPY EUR GBP KRW'.split(' '));
+/** 别的分市场，很小 */
+const SMALL = ['para', 'io'], DEXES = ['', 'xyz', ...SMALL];
+const CATEGORY: Record<string, InstrumentKind> = { stocks: 'stock-perp', stock: 'stock-perp', preipo: 'stock-perp', indices: 'index-perp', rates: 'index-perp', commodities: 'commodity-perp', FX: 'fx-perp', crypto: 'crypto-perp' };
 const kindOf = (code: string): InstrumentKind => COMMODITY.has(code) ? 'commodity-perp' : INDEX.has(code) ? 'index-perp' : FX.has(code) ? 'fx-perp' : 'stock-perp';
 
 /** Hyperliquid 永续价格最多 5 位有效数字，小数位不超过 6 - szDecimals，整数价格总是允许 */
@@ -63,22 +66,31 @@ export class Hyperliquid implements MarketProvider {
     return fetchJson(this.#rest, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(opts?.signal && { signal: opts.signal }) });
   }
 
+  /** 小分市场取不到时当作没有，不能连累主要的 */
+  async #dex(dex: string): Promise<[any, any]> { const get = this.#info(dex ? { type: 'metaAndAssetCtxs', dex } : { type: 'metaAndAssetCtxs' }, 20); return SMALL.includes(dex) ? get.then(r => Array.isArray(r) ? r as [any, any] : [{ universe: [] }, []], () => [{ universe: [] }, []]) : get; }
+
   async listInstruments(): Promise<Instrument[]> {
-    const lists = await Promise.all(['', 'xyz'].map(async dex => {
-      const [meta, ctxs] = await this.#info(dex ? { type: 'metaAndAssetCtxs', dex } : { type: 'metaAndAssetCtxs' }, 20);
+    const kinds = new Map<string, string>(await this.#info({ type: 'perpCategories' }, 20).then((r: unknown) => Array.isArray(r) ? r : [], () => []));
+    const lists = await Promise.all(DEXES.map(async dex => {
+      const [meta, ctxs] = await this.#dex(dex);
       return meta.universe.flatMap((u: any, i: number): Instrument[] => {
         const px = +ctxs[i]?.markPx;
         if (u.isDelisted || !(px > 0)) return [];
         this.#prices.set(u.name, px);
-        const code = dex ? u.name.slice(dex.length + 1) : u.name, precision = pricePrecision(px, u.szDecimals);
+        const code = dex ? u.name.slice(dex.length + 1) : u.name, small = SMALL.includes(dex), kind = !dex ? 'crypto-perp' as const : small ? CATEGORY[kinds.get(u.name) ?? ''] : kindOf(code), precision = pricePrecision(px, u.szDecimals);
+        // 小分市场里没有分类的，不知道是什么，不要
+        if (!kind) return [];
         return [{
-          id: `hl:${u.name}`, code, name: cnName(code, !!dex), kind: dex ? kindOf(code) : 'crypto-perp', underlying: code,
+          id: `hl:${u.name}`, code, name: cnName(code, !!dex), kind, underlying: code,
           priceTick: 10 ** -precision, pricePrecision: precision, volumePrecision: u.szDecimals, session: '24x7',
         }];
       });
     }));
     return lists.flat();
   }
+
+  /** 小分市场里的加密货币，别处有的就不要 */
+  fills(i: Instrument) { return i.kind === 'crypto-perp' && SMALL.some(d => i.id.startsWith(`hl:${d}:`)); }
 
   /** 每小时结算一次，一次最多给 500 条。按固定的 500 小时分段，同一段可以重复用 */
   async funding(coin: string, to?: number, opts?: FetchOpts): Promise<PointPage> {
@@ -110,7 +122,7 @@ export class Hyperliquid implements MarketProvider {
 
   #quote(c: any): Quote | undefined { const last = +(c?.markPx ?? 0); return last > 0 ? { last, prev: +c.prevDayPx, turnover: +c.dayNtlVlm, mark: last, oracle: +c.oraclePx, funding: +c.funding, fundingHours: 1, openInterest: +c.openInterest } : undefined; }
   async allQuotes() {
-    const all = await Promise.all(['', 'xyz'].map(async dex => { const [meta, ctxs] = await this.#info(dex ? { type: 'metaAndAssetCtxs', dex } : { type: 'metaAndAssetCtxs' }, 20); return meta.universe.flatMap((u: any, i: number): [string, Quote][] => { const q = this.#quote(ctxs[i]); return q && !u.isDelisted ? [[u.name, q]] : []; }); }));
+    const all = await Promise.all(DEXES.map(async dex => { const [meta, ctxs] = await this.#dex(dex); return meta.universe.flatMap((u: any, i: number): [string, Quote][] => { const q = this.#quote(ctxs[i]); return q && !u.isDelisted ? [[u.name, q]] : []; }); }));
     return all.flat();
   }
   subscribeQuote(coin: string, on: (q: Quote) => void) { return this.#stream.subscribe(`activeAssetCtx ${coin} `, c => { const q = this.#quote(c); if (q) on(q); }); }

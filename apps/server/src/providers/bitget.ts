@@ -22,7 +22,7 @@ const parse = (k: any): Candle => ({ time: +k[0], open: +k[1], high: +k[2], low:
 /** Bitget 给的是从新到旧 */
 const trades = (rows: any[]): Trade[] => rows.map(t => ({ id: t.tradeId, time: +t.ts, price: +t.price, size: +t.size, buy: /^buy$/i.test(t.side) })).reverse();
 
-/** Bitget 上跟踪美股、指数、商品和外汇的 USDT 永续合约。加密货币已经由 Binance 和 Hyperliquid 提供。 */
+/** Bitget 的 USDT 永续合约：加密货币，还有跟踪美股、指数、商品和外汇的 */
 export class Bitget implements MarketProvider {
   id = 'bitget';
   missing: readonly Interval[] = ['8h', '3d', '1w', '1M'];
@@ -30,6 +30,8 @@ export class Bitget implements MarketProvider {
   // 官方上限是每秒 20 次
   readonly #limit = new WeightLimiter(540, 10);
   readonly #fundingHours = new Map<string, number>();
+  /** 跟踪股票、指数、商品和外汇的，2025 年才有 */
+  readonly #late = new Set<string>();
 
   constructor(rest = 'https://api.bitget.com/api/v2/mix/market', ws = 'wss://ws.bitget.com/v2/ws/public', now: () => number = Date.now) {
     this.#rest = rest; this.#now = now;
@@ -58,13 +60,13 @@ export class Bitget implements MarketProvider {
   }
 
   async listInstruments(): Promise<Instrument[]> {
-    const rows = (await this.#get('contracts', {})).filter(s => s.isRwa === 'YES' && s.symbolStatus === 'normal');
+    const rows = (await this.#get('contracts', {})).filter(s => s.symbolStatus === 'normal');
     return rows.map((s): Instrument => {
       this.#fundingHours.set(s.symbol, +s.fundInterval);
       // 和加密货币重名的股票带 STOCK 后缀，例如 STXSTOCK
-      const code = s.baseCoin.replace(/(?<=.)STOCK$/, ''), precision = +s.pricePlace;
+      const real = s.isRwa === 'YES', code = real ? s.baseCoin.replace(/(?<=.)STOCK$/, '') : s.baseCoin, precision = +s.pricePlace; if (real) this.#late.add(s.symbol);
       return {
-        id: `bitget:${s.symbol}`, code, name: cnName(code, true), kind: kindOf(code), underlying: code,
+        id: `bitget:${s.symbol}`, code, name: cnName(code, real), kind: real ? kindOf(code) : 'crypto-perp', underlying: code,
         priceTick: +s.priceEndStep * 10 ** -precision, pricePrecision: precision, volumePrecision: +s.volumePlace, session: '24x7',
       };
     });
@@ -77,7 +79,7 @@ export class Bitget implements MarketProvider {
     return { points: perEight([...all].sort((a, b) => a[0] - b[0]) as Point[]), hasMore: false };
   }
 
-  earliest() { return Date.UTC(2025, 0, 1); }
+  earliest(_interval: Interval, _now: number, symbol: string) { return this.#late.has(symbol) ? Date.UTC(2025, 0, 1) : Date.UTC(2019, 6, 1); }
 
   async getCandles(symbol: string, interval: Interval, [from, to]: Range, opts?: FetchOpts): Promise<Candle[]> {
     const granularity = GRANULARITY[interval], ms = intervalMs(interval);

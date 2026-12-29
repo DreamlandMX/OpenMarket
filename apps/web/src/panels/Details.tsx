@@ -2,8 +2,8 @@ import { useState, type CSSProperties } from 'react';
 import { isSpread, isUsStock, PHASE_LABEL, type FeedStatus, type Instrument } from '@om/shared';
 import { useDaily } from '../lib/daily.ts';
 import { useQuote } from '../lib/feed.ts';
-import { CAP_NOTE, compact, dayMove, fixed, KIND_LABEL, percentOf, signed, sourceOf, STATUS_LABEL, tone } from '../lib/labels.ts';
-import { useClose, usePhaseEnd, useSession } from '../lib/closes.ts';
+import { CAP_NOTE, INDEX_NOTE, MARK_NOTE, compact, dayMove, fixed, KIND_LABEL, percentOf, signed, sourceOf, STATUS_LABEL, tone } from '../lib/labels.ts';
+import { useClose, useMoved, usePhaseEnd, useSession } from '../lib/closes.ts';
 import { About, CompanyCards, companyFacts, Facts, Seasonals, Technicals, useCompany } from './DetailCards.tsx';
 import { CARDS, type Card } from '../lib/view.ts';
 import { Check } from '../ui/Check.tsx';
@@ -18,11 +18,11 @@ const PERIODS: [string, number][] = [['1 周', 7], ['1 个月', 30], ['3 个月'
 export function Details({ instrument: i, price, status, note, hidden, onHidden, onClose }: { /** 不显示哪几块 */ hidden: readonly Card[]; onHidden: (v: Card[]) => void; /** 整个收起来 */ onClose: () => void; /** 自选里写的备注 */ note: string | undefined; instrument: Instrument; price: number | undefined; status: FeedStatus }) {
   const q = useQuote(i.id), { bars, error } = useDaily(i.id), p = i.pricePrecision, us = isUsStock(i), { phase } = useSession(), base = useClose(i), past = useDaily(isSpread(i.id) ? null : i.id, 1100).bars, { company, error: noCompany } = useCompany(i.id, us);
   const last = price ?? q?.last, diff = dayMove(i, q, last), today = bars.at(-1);
-  const facts: [string, string][] = company ? companyFacts(company, last) : [], ext = base && last !== undefined ? last - base : undefined;
+  const facts: [string, string][] = company ? companyFacts(company, last) : [], ext = base && last !== undefined ? last - base : undefined, moved = useMoved(i, last, us);
   // 今天还没走完，也和完整的一天比，TradingView 也是这样
   const usual = bars.slice(-31, -1), mean = usual.length >= 10 ? usual.reduce((s, b) => s + b.volume, 0) / usual.length : 0;
   if (today && mean > 0 && !i.legs) facts.unshift(['今日合约成交量', `${compact(today.volume)}（平时的 ${fixed(today.volume / mean, 1)} 倍）`]);
-  if (q && !i.legs) {
+  if (q && !i.legs && i.kind !== 'index') {
     facts.push(['24 小时成交额', compact(q.turnover)]);
     if (q.openInterest !== undefined) facts.push(['持仓量', compact(q.openInterest * q.last)]);
     if (q.funding !== undefined) facts.push([q.fundingHours ? `资金费率（每 ${q.fundingHours} 小时）` : '资金费率', `${(q.funding * 100).toFixed(4)}%`]);
@@ -43,14 +43,16 @@ export function Details({ instrument: i, price, status, note, hidden, onHidden, 
         <Menu label="详情里显示哪几块" width={208} className="ic" trigger={<Icon name="dots" />}>{close => <><h4>显示哪几块</h4>{all.map(k => <Check key={k} on={show(k)} name={CARDS[k]} onClick={() => flip(k)} />)}<hr /><div className="item"><button onClick={() => { close(); onClose(); }}><Icon name="eyeoff" /><span>收起品种详情</span></button></div></>}</Menu></div>
       <p className="chips"><em>{sourceOf(i.id)}</em><em>{KIND_LABEL[i.kind]}</em>{us && <><PhaseChip /><Rest /></>}</p>
       {show('note') && note && <p className="ownnote"><b>备注</b>{note}</p>}
-      <p className="big"><b>{last === undefined ? '—' : <TickPrice key={i.id} value={last} digits={p} />}</b>{diff !== undefined && <span className={tone(diff)}>{signed(diff, p)}　{percentOf(i, diff, q!.prev)}</span>}</p>
+      <p className="big"><b>{last === undefined ? '—' : <TickPrice key={i.id} value={last} digits={p} />}</b>{diff !== undefined && <span className={tone(diff)}>{signed(diff, p)}　{percentOf(i, diff, q!.prev)}{i.kind !== 'index' && <small>24 小时</small>}</span>}</p>
       {ext !== undefined && <p className="d-ext"><b className={tone(ext)}>{signed(ext, p)}　{signed(ext / base! * 100)}%</b><small>{PHASE_LABEL[phase]}，美股收盘时是 {fixed(base!, p)}</small></p>}
-      <p className="live"><i className={`dot ${status}`} />{status === 'live' ? '实时，24 小时交易' : STATUS_LABEL[status]}</p>
+      {moved.length > 1 && <dl className="d-parts" title="合约的价格。盘中和前一天收盘比，其余都和最近一次收盘比">{moved.map(m => <div key={m.phase} className={m.to === undefined ? 'on' : ''}><dt>{PHASE_LABEL[m.phase]}{m.to === undefined && <small>现在</small>}</dt><dd>{fixed(m.price, p)}</dd><dd className={tone(m.diff)}>{signed(m.pct)}%</dd></div>)}</dl>}
+      <p className="live"><i className={`dot ${status}`} />{status === 'live' ? i.kind === 'index' ? '每天收盘后更新' : '实时，24 小时交易' : STATUS_LABEL[status]}</p>
       {show('range') && today && last !== undefined && <Span label="当日区间（UTC）" low={Math.min(today.low, last)} high={Math.max(today.high, last)} at={last} open={today.open} digits={p} />}
       {show('range') && year.length > 1 && last !== undefined && <Span label={full ? '52 周区间' : `近 ${year.length} 天区间`} low={Math.min(last, ...year.map(b => b.low))} high={Math.max(last, ...year.map(b => b.high))} at={last} open={year[0]!.open} digits={p} />}
       {error && <p className="note">日线加载失败，正在重试</p>}
       {show('stats') && <><h3>关键数据</h3>
       {i.legs && <><dl>{i.legs.map(l => <Leg key={l.id} instrument={l} />)}</dl><p className="note flush">{i.kind === 'share' ? <>占全部加密货币总市值的百分之几。{CAP_NOTE}没有成交量和盘口。</> : i.kind === 'calc' ? <>按“{i.name}”用实时价格算出来的，没有成交量和盘口。{isSpread(i.id) && '结果可能是零或负数，所以涨跌不算百分比。'}算占比时用的是价格，不是市值。想看市值占比，搜 BTC.D。</> : i.kind === 'spread' ? <>价差变大，说明 {i.legs[0].code} 涨得比 {others(i)} 多，或者跌得少。价差可能是负数，所以涨跌不算百分比。价差没有成交量和盘口。</> : <>比值上涨，说明 {i.legs[0].code} 比 {others(i)} 强。比值没有成交量和盘口。</>}</p></>}
+      {(i.marked || i.kind === 'index') && <p className="note flush">{i.marked ? MARK_NOTE : INDEX_NOTE}</p>}
       {facts.length > 0 && <div className="d-card"><Facts items={facts} /></div>}</>}
       {company && <CompanyCards company={company} price={last} show={show} />}
       {us && noCompany && <p className="note flush">财报暂时取不到，稍后会再试。</p>}

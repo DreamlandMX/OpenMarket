@@ -10,14 +10,18 @@ import { Icon, type IconName } from '../ui/Icon.tsx';
 import { playTone, putVolume, stopTone } from '../lib/api.ts';
 import { app } from '../lib/desktop.ts';
 import { AppPage } from './AppPage.tsx';
+import { UpdatePage } from './Updates.tsx';
 import { LangPick } from './LangPick.tsx';
 import { lookBody, lookOf } from '../lib/templates.ts';
+import { tabRow } from '../lib/shell.ts';
+import { SyncPage } from './Sync.tsx';
 import { BackupPage } from './Backups.tsx';
+import { DiskPage } from './Disk.tsx';
 import { OutsidePage } from './Outside.tsx';
 import { TemplateMenu, type TemplateActions } from './TemplateMenu.tsx';
 
-const PAGES = { candle: 'K 线', legend: '左上角', axis: '坐标和线', canvas: '画面', alerts: '提醒', away: '外部通知', events: '时段和事件', flow: '足迹和 TPO', app: '软件', backup: '备份' } as const;
-const ICONS: Record<keyof typeof PAGES, IconName> = { candle: 'candle_solid', legend: 'list', axis: 'axes', canvas: 'pen', alerts: 'bell', away: 'globe', events: 'calendar', flow: 'flow', app: 'monitor', backup: 'save' };
+const PAGES = { candle: 'K 线', legend: '左上角', axis: '坐标和线', canvas: '画面', alerts: '提醒', away: '外部通知', events: '时段和事件', flow: '足迹和 TPO', app: '软件', update: '更新', sync: '同步', backup: '备份', disk: '占用空间' } as const;
+const ICONS: Record<keyof typeof PAGES, IconName> = { candle: 'candle_solid', legend: 'list', axis: 'axes', canvas: 'pen', alerts: 'bell', away: 'globe', events: 'calendar', flow: 'flow', app: 'monitor', update: 'update', sync: 'link', backup: 'save', disk: 'disk' };
 export type SettingsPage = keyof typeof PAGES;
 /** 改了马上在图上看到，点确定才保存 */
 export function ChartSettings({ first, volume, onRestore, skin, templates, onChange, lock, noLock, onSave, onClose }: { first: SettingsPage; /** 现在的提醒音量 */ volume: number; onRestore: (id: string) => Promise<void>; skin: Skin; templates: TemplateActions; onChange: (l: ChartLook) => void; /** 选中的那张图锁定的价格和时间比例 */ lock: number | null; /** 对比品种时不能锁 */ noLock: boolean; onSave: (lock: number | null) => void; onClose: () => void }) {
@@ -54,6 +58,8 @@ export function ChartSettings({ first, volume, onRestore, skin, templates, onCha
           <Line name={check('mark', '水印，图中间淡淡的品种名')}>{color('mark', '水印颜色')}</Line>
           <Line name="语言"><LangPick /></Line>
           <h3>图上的按钮</h3>{check('navBtns', '鼠标移到图的下边时，显示缩放和移动按钮')}{check('navStay', '缩放和移动按钮一直显示', !look.navBtns, '要先打开上面这一项')}{check('paneBtns', '鼠标移到指标那一格时，显示调整按钮')}
+          {tabRow && <><h3>标签页</h3>{check('tabs', '最上面显示一排标签页，关掉后还能用快捷键切换')}</>}
+          <h3>指标</h3>{check('shades', '按强弱分深浅，变弱时颜色变浅')}
           <h3>画图工具</h3>{check('toolNotes', '显示每个画图工具的用途，嫌多就关掉')}
           <p className="note">深色和浅色主题的颜色分开保存，现在改的是{theme === 'dark' ? '深色' : '浅色'}主题。</p>
         </>}
@@ -72,7 +78,7 @@ export function ChartSettings({ first, volume, onRestore, skin, templates, onCha
           <p className="note">音量管所有提醒，页面关着时也一样。不选自己收起时，卡片会一直留在左下角，点掉才消失。每条提醒要不要弹出、响哪种声音，在那条提醒的“通知”里选。</p>
         </>}
         {page === 'away' && <OutsidePage />}
-        {page === 'app' && <AppPage />}
+        {page === 'app' && <AppPage />}{page === 'update' && <UpdatePage />}{page === 'sync' && <SyncPage />}
         {page === 'axis' && <>
           <h3>价格轴</h3>
           <Line name="价格小数位"><select aria-label="价格小数位" value={look.digits ?? ''} onChange={e => put({ digits: e.target.value === '' ? null : +e.target.value })}><option value="">自动，按品种</option>{DIGITS.map(n => <option key={n} value={n}>{n ? `${n} 位` : '不要小数'}</option>)}</select></Line>
@@ -113,6 +119,7 @@ export function ChartSettings({ first, volume, onRestore, skin, templates, onCha
           <p className="note">价值区是颜色深的那些价位，价格大部分时间待在里面。每段从 UTC 零点算起。选的比一根 K 线还短，或者字母不是周期的整数倍时，改用自动或一根一个字母。</p>
         </>}
         {page === 'backup' && <BackupPage onRestore={onRestore} />}
+        {page === 'disk' && <DiskPage />}
         {page === 'legend' && <>
           <h3>品种</h3><Line name={check('legName', '名称和周期')}><select aria-label="名称写什么" value={look.legTitle} disabled={!look.legName} onChange={e => put({ legTitle: e.target.value as Title })}>{Object.entries(TITLES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Line><div className="ltwo">{check('legIcon', '图标')}{check('legKind', '品种类型')}{check('legPhase', '开市状态')}{check('legDay', '24 小时涨跌')}</div>
           <h3>这一根 K 线</h3><div className="ltwo">{check('legOhlc', '开高低收')}{check('legChange', '涨跌')}{check('legVolume', '成交量')}</div>
@@ -122,7 +129,7 @@ export function ChartSettings({ first, volume, onRestore, skin, templates, onCha
         </>}
       </div>
     </div>
-    {page !== 'backup' && page !== 'app' && <div className="lfoot"><TemplateMenu kind="look" actions={templates} className="text" what="现在的外观" trigger={<>模板<Icon name="down" /></>} now={() => lookBody(look)} onUse={t => onChange(lookOf(t.body))} detail={t => { const own = lookOf(t.body).colors[theme], show = (k: 'up' | 'down') => { const c = colorIn(own, k); return c.startsWith('--') ? `var(${c})` : c; }; return <b className="tones"><b style={{ background: show('up') }} /><b style={{ background: show('down') }} /></b>; }} />
+    {page !== 'backup' && page !== 'disk' && page !== 'app' && page !== 'update' && page !== 'sync' && <div className="lfoot"><TemplateMenu kind="look" actions={templates} className="text" what="现在的外观" trigger={<>模板<Icon name="down" /></>} now={() => lookBody(look)} onUse={t => onChange(lookOf(t.body))} detail={t => { const own = lookOf(t.body).colors[theme], show = (k: 'up' | 'down') => { const c = colorIn(own, k); return c.startsWith('--') ? `var(${c})` : c; }; return <b className="tones"><b style={{ background: show('up') }} /><b style={{ background: show('down') }} /></b>; }} />
       <button className="b text" onClick={() => { onChange(USUAL); setLoudness(100); }} title="所有选项回到最初的样子，两个主题的颜色都会恢复。时区不变">恢复默认</button><i /><button className="b text" onClick={close}>取消</button><button className="primary" onClick={() => void keep()}>确定</button></div>}
   </dialog>;
 }

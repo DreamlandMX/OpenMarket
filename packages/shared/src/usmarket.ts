@@ -40,6 +40,16 @@ export function usPhaseEnd(now: number): number {
   for (let d = today; ; d += DAY) for (const h of [0, 4, 9.5, 13, 16, 17, 20]) { const t = nyTime(d + h * 36e5); if (t > now && usSession(t).phase !== phase) return t; }
 }
 
+/** 一段的涨跌：从 from 那一刻的价到 to 那一刻的价。to 空着是到现在 */
+export interface UsPart { phase: Exclude<UsPhase, 'closed'>; from: number; to: number | undefined }
+/** 最近这一轮的每一段，先发生的在前。盘中和前一天收盘比，盘后、夜盘和盘前都和最近一次收盘比 */
+export function usParts(now: number): UsPart[] {
+  const { phase, close } = usSession(now), day = Math.floor(wall(now) / DAY) * DAY, late = close + 4 * 36e5, open = nyTime(day + 9.5 * 36e5), dawn = nyTime(day + 4 * 36e5);
+  const part = (p: UsPart['phase'], to: number): UsPart => ({ phase: p, from: close, to: p === phase ? undefined : to });
+  if (phase === 'regular') return [part('post', late), part('night', dawn), part('pre', open), part('regular', now)];
+  return [{ phase: 'regular', from: usSession(close - 1).close, to: close }, part('post', late), ...phase === 'night' || phase === 'pre' ? [part('night', dawn)] : [], ...phase === 'pre' ? [part('pre', open)] : []];
+}
+
 /** 接下来两次正常收盘的时间 */
 export function usCloses(now: number): [number, number] {
   const w = wall(now), out: number[] = []; let d = Math.floor(w / DAY) * DAY;
@@ -49,5 +59,5 @@ export function usCloses(now: number): [number, number] {
 
 /** 在别的国家上市或者没有上市，不按美股时间 */
 const ELSEWHERE = new Set(('ADVANTEST AMEC ANDURIL ANT BHARTIARTL BYD CAMBRICON CXMT DOOSBOT DOOSENER ELICE FASTRETAILING GIGADEV GIGADEVICE HANMI HDFCBANK HINDUNILVR HONHAI HYUNDAI IBIDEN ICICIBANK ITC JIO JPMUFG JPSONY KAKAO KIA KIOXIA KUAISHOU LASERTEC LGELECTRONICS LGENERGY LT '
-  + 'MEDIATEK MEITUAN MINIMAX MOONSHOT MURATA NANYA NAVER NETEASE OPENAI POLYMARKET POPMART RELIANCE SAMSUNG SAMSUNGEM SBIN SHEIN SKHX SKHYNIX SMIC SMSN SOFTBANK SSBIOLOGICS SUMIELEC TAIYOYUDEN TCS TENCENT TOKYOEL TOYOTA TWASX TWDELTA TWTSM TWUMC UNITREE WALSIN WINBOND XIAOMI YAGEO ZHIPU ZHONGJI').split(' '));
-export const isUsStock = (i: Pick<Instrument, 'kind' | 'underlying'>) => i.kind === 'stock-perp' && !/HKD$/.test(i.underlying) && !ELSEWHERE.has(i.underlying);
+  + 'MEDIATEK MEITUAN MINIMAX MOONSHOT MURATA NANYA NAVER NETEASE OPENAI POLYMARKET POPMART RELIANCE SAMSUNG SAMSUNGEM SBIN SHEIN SKHX SKHYNIX SMIC SMSN SOFTBANK SSBIOLOGICS SUMIELEC TAIYOYUDEN TCS TENCENT TOKYOEL TOYOTA TWASX TWDELTA TWTSM TWUMC UNITREE WALSIN WINBOND FOXCONN LENOVO TSMC HITACHI KEYENCE NINTENDO KIMI DEEPSEEK NEURALINK KALSHI KRAKEN STRIPE RAMP ACCELINK AKESO ANTA BEIGENE BIREN BIWIN BLUEFOCUS BOE CATL CITIC CJS CMOC DEEPTECH DEMINGLI DSBJ EOPTOLINK FENGHUA FII GD GEELY HENGRUI HHGRACE HPSP HUAGONGTECH HYGON IEIT ILUVATAR JUNZHENG JUSUNG KBLAM LAOPU LONGSYS LUXSHARE MIDEA MONTAGE MOUTAI NAURA PERIC PUYA SHENHUA SHTECH SINOCERA SKSQUARE SUNAC SUNGROW SYTECH TAIJI TONGGUAN TUNGSTEN TW88 UBTECH UNIS WANGSU WUXIAPPTEC WUXIBIO XIECHUANG XUNCE YANGTZE YJTECH YOFC YONGDING ZIJINMINING DANGOTE TRAHK XIAOMI YAGEO ZHIPU ZHONGJI').split(' '));
+export const isUsStock = (i: Pick<Instrument, 'kind' | 'underlying' | 'abroad'>) => i.kind === 'stock-perp' && !i.abroad && !/HKD$/.test(i.underlying) && !ELSEWHERE.has(i.underlying);

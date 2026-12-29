@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon, type IconName } from './Icon.tsx';
+import { OPEN } from './popover.ts';
 
 export interface ContextItem { icon: IconName; label: string; keys?: string; off?: boolean; /** 单选或开关：现在是不是选中的 */ on?: boolean; /** 上面画一条线，和前面的分开 */ line?: boolean; /** 点了不关菜单，可以接着点别的 */ stay?: boolean; run: () => void }
 /** 往旁边展开下一级的一项 */
@@ -32,7 +33,7 @@ function Items({ items, end }: { items: readonly MenuEntry[]; end: () => void })
 /** 有下一级的一项。鼠标停一下、点一下或按右键头都会展开，右边放不下就开在左边 */
 function Branch({ item, end }: { item: ContextBranch; end: () => void }) {
   const main = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null), timer = useRef(0);
-  const later = (f: () => void, ms: number) => { clearTimeout(timer.current); timer.current = window.setTimeout(f, ms); }, isOpen = () => !!pop.current?.matches(':popover-open');
+  const later = (f: () => void, ms: number) => { clearTimeout(timer.current); timer.current = window.setTimeout(f, ms); }, isOpen = () => !!pop.current?.matches(OPEN);
   useEffect(() => () => clearTimeout(timer.current), []);
   const show = () => {
     clearTimeout(timer.current); const el = pop.current, from = main.current; if (!el || !from || item.off || isOpen()) return; el.showPopover();

@@ -1,3 +1,4 @@
+import { TURN, turning } from './shades.ts';
 import type { Chart, IndicatorCreate } from 'klinecharts';
 import { compute, floorTime, indicatorOf, isPair, nextTime, type Candle, type Instrument, type Interval, type OiPeriod, type Past, type PointPage, type SymbolId } from '@om/shared';
 import type { Source } from './compare.ts';
@@ -14,7 +15,7 @@ export function latest(ends: readonly number[], times: readonly number[]): numbe
 /** 用别的周期算好，再放到图上。只用已经收盘的，所以画出来以后不会再变，回放时也不会提前露出来 */
 export function stretched(a: Added, all: readonly Added[], every: Interval, own: readonly Candle[], ends: readonly number[], now: number): Row[] {
   const d = indicatorOf(a.code)!, made = compute(d, own.map(b => ({ ...b, timestamp: b.time })), a.params, feedOf(a, all)), closes = own.map(b => nextTime(every, b.time)), cap = Math.max(now, own.at(-1)?.time ?? 0);
-  const rows = made.map((r, i): Row => { const b = own[i]!, out: Row = { ...r, [OPEN]: b.open, [CLOSE]: b.close }; for (const l of d.lines) if (l.tone === 'move') out[MOVE + l.key] = (r[l.key] ?? 0) - (made[i - 1]?.[l.key] ?? 0); else if (l.tone === 'candle') out[MOVE + l.key] = b.close - b.open; return out; });
+  const turns = [...d.lines.filter(l => l.fade).map(l => l.key), ...turning(a.code)], rows = made.map((r, i): Row => { const b = own[i]!, out: Row = { ...r, [OPEN]: b.open, [CLOSE]: b.close }; for (const l of d.lines) if (l.tone === 'move') out[MOVE + l.key] = (r[l.key] ?? 0) - (made[i - 1]?.[l.key] ?? 0); else if (l.tone === 'candle') out[MOVE + l.key] = b.close - b.open; for (const k of turns) if (r[k] !== undefined) out[TURN + k] = r[k] - (made[i - 1]?.[k] ?? 0); return out; });
   return latest(ends.map(e => Math.min(e, cap)), closes).map(j => rows[j] ?? {});
 }
 /** 最近 n 次涨跌的相关性。两边都有数据的 K 线才算，所以一边停盘不影响 */

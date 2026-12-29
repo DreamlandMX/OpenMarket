@@ -60,12 +60,12 @@ const lineOn = (items: MenuEntry[]): MenuEntry[] => items.map((i, n) => n ? i : 
 /** 在指标名称上点右键，或者点它的“更多” */
 export function IndicatorMenu({ x, y, id, name, hidden, legend, chart, stack, frames, onEdit, onHide, code, host, bell, onCode, twin, onRemove, remove, spot, tables, tree = true, onClose }: MenuProps) {
   const key = code ? `ind_${id}` : `pine_${id}`, near = chart ? layersWith(chart, key) : [key], at = near.indexOf(key), layer = (to: Parameters<typeof relayer>[3]) => () => legend.stack(relayer(stack, near, key, to));
-  const own = spot ? paneItems(spot) : [], isMove = (i: ContextItem) => ['higher', 'lower', 'join'].includes(i.icon), more = legend.elsewhere(id), starred = !!code && legend.starred(code), all = Object.keys(FRAMES) as Frame[];
+  const own = spot ? paneItems(spot) : [], isMove = (i: ContextItem) => ['higher', 'lower', 'join'].includes(i.icon), more = legend.elsewhere(id), like = code ?? `pine:${id}`, starred = legend.starred(like), all = Object.keys(FRAMES) as Frame[];
   return <ContextMenu x={x} y={y} label={name} onClose={onClose} items={[
     ...(bell ? [{ icon: 'bell', label: `给 ${name} 建提醒`, run: () => legend.alert(id) }] as const : []),
     ...(more ? [{ icon: 'allcharts', label: more > 1 ? `也加到另外 ${more} 张图` : '也加到另一张图', run: () => legend.everywhere(id) }] as const : []),
     ...(host ? [{ icon: 'indicator', label: '在它上面加指标', run: () => legend.onto(id) }] as const : []),
-    ...(code ? [{ icon: 'star', label: starred ? '取消收藏这个指标' : '收藏这个指标', run: () => legend.star(code) }] as const : []),
+    { icon: 'star', label: starred ? '取消收藏这个指标' : '收藏这个指标', run: () => legend.star(like) },
     ...lineOn([
       { icon: 'order', label: '上下层次', off: near.length < 2, sub: [{ icon: 'above', label: '移到最上层', off: at === near.length - 1, run: layer('top') }, { icon: 'higher', label: '上移一层', off: at === near.length - 1, run: layer('up') }, { icon: 'lower', label: '下移一层', off: at <= 0, run: layer('down') }, { icon: 'below', label: '移到最下层', off: at <= 0, run: layer('bottom') }] },
       { icon: 'calendar', label: '在哪些周期显示', sub: [{ icon: frames ? 'blank' : 'check', label: '全部周期', on: !frames, stay: true, run: () => legend.frames(id, undefined) }, ...all.map((f, n) => { const on = !frames || frames.includes(f); return { icon: on ? 'check' as const : 'blank' as const, label: FRAMES[f], line: !n, on, off: frames === f, stay: true, run: () => legend.frames(id, toggleFrame(frames, f)) }; })] },

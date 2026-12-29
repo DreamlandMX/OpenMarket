@@ -6,6 +6,7 @@ import { useFeedState } from '../lib/feed.ts';
 import { useKeys, withKey } from '../lib/keys.ts';
 import { PROVIDER_LABEL, STATUS_LABEL } from '../lib/labels.ts';
 import { Icon } from '../ui/Icon.tsx';
+import { UpdateBar } from './Updates.tsx';
 import { Menu } from '../ui/Menu.tsx';
 
 export function BottomBar({ error, info, onRange, onGoTo, testing, onTest, tabling, onTable, docking, onDock }: { error: string; info: string; /** 图上没有策略时是 undefined */ testing: boolean | undefined; onTest: () => void; /** 表格开着 */ tabling: boolean; onTable: () => void; /** 没有移下来的脚本表格时是 undefined */ docking: boolean | undefined; onDock: () => void; onGoTo: () => void; onRange: (interval: Interval, from: number) => void }) {
@@ -16,11 +17,11 @@ export function BottomBar({ error, info, onRange, onGoTo, testing, onTest, tabli
     <button className={`b text test ${tabling ? 'on' : ''}`} aria-pressed={tabling} title="用表格看图上的数据" onClick={onTable}><Icon name="table" />表格</button>
     {testing !== undefined && <button className={`b text test ${testing ? 'on' : ''}`} aria-pressed={testing} onClick={onTest}><Icon name="chart" />策略回测</button>}
     {docking !== undefined && <button className={`b text test ${docking ? 'on' : ''}`} aria-pressed={docking} title="从图上移下来的脚本表格" onClick={onDock}><Icon name="table" />脚本表格</button>}
-    <span className="grow" />
+    <span className="grow" /><UpdateBar />
     {error && <span className="bad" role="alert">{error}</span>}
     {!error && info && <span role="status">{info}</span>}
     {!connected && <span><i className="dot offline" />本机服务已断开</span>}
-    {connected && Object.entries(providers).map(([p, s]) => <span key={p} title={`${PROVIDER_LABEL[p] ?? p}：${STATUS_LABEL[s]}`}><i className={`dot ${s}`} />{PROVIDER_LABEL[p] ?? p}{s !== 'live' && `：${STATUS_LABEL[s]}`}</span>)}
+    {connected && Object.entries(providers).map(([p, s]) => <span key={p} title={`${PROVIDER_LABEL[p] ?? p}：${STATUS_LABEL[s]}`}><i className={`dot ${s}`} /><span className={s === 'live' ? 'srcname' : undefined}>{PROVIDER_LABEL[p] ?? p}</span>{s !== 'live' && `：${STATUS_LABEL[s]}`}</span>)}
     <Clock />
   </footer>;
 }

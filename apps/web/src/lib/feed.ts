@@ -1,6 +1,7 @@
 import { eventIn } from './api.ts';
 import { WINDOW } from './elsewhere.ts';
-import { useSyncExternalStore } from 'react';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { Burst } from './burst.ts';
 import type { AlertEvent, Book, Candle, ClientMessage, DepthView, FeedStatus, Quote, ServerMessage, Shared, SymbolId, Trade } from '@om/shared';
 
 type Topic = { channel: 'quote'; symbol: SymbolId } | { channel: 'candle'; symbol: SymbolId; interval: string } | { channel: 'book'; symbol: SymbolId; step: number } | { channel: 'depth'; symbol: SymbolId; range: number } | { channel: 'trades'; symbol: SymbolId };
@@ -17,7 +18,8 @@ class Feed {
   #ws: WebSocket | null = null; #opened = false; #delay = 500;
   readonly #topics = new Map<string, { topic: Topic; handlers: Set<(v: any) => void> }>();
   readonly quotes = new Map<SymbolId, Quote>();
-  readonly quoteChanged = new Emitter<SymbolId>();
+  /** 一瞬间来的很多价格合在一起通知，页面只画一次 */
+  readonly #burst = new Burst();
   readonly alertsChanged = new Emitter<void>();
   /** 别的窗口存了东西。重新连上时不知道错过了什么，算 all */
   readonly changed = new Emitter<{ what: Shared; symbol?: SymbolId }>();
@@ -48,7 +50,7 @@ class Feed {
       else if (m.type === 'book') this.#dispatch({ channel: 'book', symbol: m.symbol, step: m.step }, m.book);
       else if (m.type === 'depth') this.#dispatch({ channel: 'depth', symbol: m.symbol, range: m.range }, m.depth);
       else if (m.type === 'trades') this.#dispatch({ channel: 'trades', symbol: m.symbol }, m);
-      else if (m.type === 'quote') { this.quotes.set(m.symbol, m.quote); this.quoteChanged.emit(m.symbol); }
+      else if (m.type === 'quote') { this.quotes.set(m.symbol, m.quote); this.#burst.hit(m.symbol); }
       else if (m.type === 'status') this.#setState({ providers: { ...this.state.providers, [m.provider]: m.status } });
       else if (m.type === 'resync') this.resync.emit(m.provider);
       else if (m.type === 'changed') this.changed.emit(m);
@@ -79,7 +81,8 @@ class Feed {
   onDepth(symbol: SymbolId, range: number, f: (d: DepthView | null) => void) { return this.#subscribe({ channel: 'depth', symbol, range }, f); }
   onTrades(symbol: SymbolId, f: (m: { trades: Trade[]; reset?: boolean }) => void) { return this.#subscribe({ channel: 'trades', symbol }, f); }
   watchQuote(symbol: SymbolId, f: () => void) {
-    const off = this.quoteChanged.on(s => { if (s === symbol) f(); }), stop = this.#subscribe({ channel: 'quote', symbol }, () => {});
+    if (symbol.startsWith('tv-row:')) return () => {};
+    const off = this.#burst.on(symbol, f), stop = this.#subscribe({ channel: 'quote', symbol }, () => {});
     return () => { off(); stop(); };
   }
 }
@@ -88,5 +91,9 @@ export const feed = new Feed();
 
 const subscribers = new Map<SymbolId, (f: () => void) => () => void>();
 const subscriberOf = (s: SymbolId) => { let f = subscribers.get(s); if (!f) subscribers.set(s, f = cb => feed.watchQuote(s, cb)); return f; };
-export const useQuote = (symbol: SymbolId) => useSyncExternalStore(subscriberOf(symbol), () => feed.quotes.get(symbol));
+/** live 是假的时停在上一次的价，屏幕外的行不用跟着重画。行情照样订着，排序要用 */
+export function useQuote(symbol: SymbolId, live = true): Quote | undefined {
+  const last = useRef<{ symbol: SymbolId; q: Quote | undefined }>(undefined);
+  return useSyncExternalStore(subscriberOf(symbol), useCallback(() => { const had = last.current; if (!live && had?.symbol === symbol && had.q) return had.q; const q = feed.quotes.get(symbol); last.current = { symbol, q }; return q; }, [symbol, live]));
+}
 export const useFeedState = () => useSyncExternalStore(feed.statusChanged.on, () => feed.state);

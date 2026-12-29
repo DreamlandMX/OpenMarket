@@ -5,7 +5,7 @@ import { feed } from '../lib/feed.ts';
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** 把实时更新接到图表末尾。发现跳空或重连时，先从后台补齐再继续。 */
-export function followLive(symbol: SymbolId, interval: Interval, lastTime: number | undefined, push: (c: Candle) => void) {
+export function followLive(symbol: SymbolId, interval: Interval, lastTime: number | undefined, push: (c: Candle) => void, /** 给了就马上补一次，不等第一条行情。补齐或没补成都告诉它 */ caught?: (ok: boolean) => void) {
   let last = lastTime, first = true, stopped = false, filling = false, again = false, waiting: Candle[] = [];
 
   const accept = (c: Candle) => { if (last === undefined || c.time >= last) { last = c.time; push(c); } };
@@ -18,8 +18,8 @@ export function followLive(symbol: SymbolId, interval: Interval, lastTime: numbe
       try {
         const candles = await getSince(symbol, interval, last);
         if (stopped) return;
-        candles.forEach(accept);
-      } catch { if (stopped) return; await sleep(2000); again = true; }
+        candles.forEach(accept); if (!again) caught?.(true);
+      } catch { if (stopped) return; caught?.(false); await sleep(2000); again = true; }
     } while (again && !stopped);
     filling = false;
     const rest = waiting; waiting = [];
@@ -33,5 +33,6 @@ export function followLive(symbol: SymbolId, interval: Interval, lastTime: numbe
     if (gap) { waiting.push(c); void fill(); } else accept(c);
   });
   const offResync = feed.resync.on(p => { if (p === '*' || providersOf(symbol).includes(p)) void fill(); });
+  if (caught) void fill();
   return () => { stopped = true; offCandle(); offResync(); };
 }

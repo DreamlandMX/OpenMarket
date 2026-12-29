@@ -30,6 +30,21 @@ describe('K 线历史', () => {
     expect(fake.calls).toHaveLength(1);
     expect(fake.calls[0]!.range[1] - fake.calls[0]!.range[0]).toBeLessThan(5 * MIN);
   });
+  it('存着的不联网就能拿到，和重新取的一样；没看过、太旧、不够一页就不给', async () => {
+    expect(h.stored(fake, 'hl:BTC', '1m', 500)).toEqual([]);
+    await h.page(fake, 'hl:BTC', '1m', undefined, 500); step(30); fake.calls = [];
+    const kept = h.stored(fake, 'hl:BTC', '1m', 500); expect(fake.calls).toEqual([]); expect(kept.length).toBeGreaterThan(460); expect(noGap(kept)).toBe(true);
+    const more = await h.range(fake, 'hl:BTC', '1m', [kept.at(-1)!.time, now + 1]), whole = (await h.page(fake, 'hl:BTC', '1m', undefined, 500)).candles, joined = [...kept.slice(0, -1), ...more];
+    expect(joined.slice(-whole.length)).toEqual(whole.slice(-joined.length));
+    expect(h.stored(fake, 'hl:BTC', '1m', 2000)).toEqual([]);
+    step(200); expect(h.stored(fake, 'hl:BTC', '1m', 500)).toEqual([]);
+  });
+  it('合出来的周期也能先给存着的，最后一根补过以后和重新取的一样', async () => {
+    fake.start0 = T0 - 400 * 24 * 60 * MIN; await h.page(fake, 'hl:BTC', '1w', undefined, 20); fake.calls = [];
+    const kept = h.stored(fake, 'hl:BTC', '1w', 20); expect(fake.calls).toEqual([]); expect(kept.length).toBeGreaterThan(18);
+    const more = await h.range(fake, 'hl:BTC', '1w', [kept.at(-1)!.time, now + 1]), whole = (await h.page(fake, 'hl:BTC', '1w', undefined, 20)).candles, joined = [...kept.slice(0, -1), ...more];
+    expect(joined.slice(-19)).toEqual(whole.slice(-19));
+  });
   it('停 30 分钟后补齐，没有缺口和重复', async () => {
     const first = await h.page(fake, 'hl:BTC', '1m', undefined, 100);
     step(30);

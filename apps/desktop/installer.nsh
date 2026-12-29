@@ -151,5 +151,7 @@ FunctionEnd
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     DeleteRegValue HKCU "${RUN_KEY}" "${RUN_NAME}"
+    ; 更新时下载的安装包
+    RMDir /r "$LOCALAPPDATA\openmarket-desktop-updater"
   ${endIf}
 !macroend

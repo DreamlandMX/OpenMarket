@@ -1,9 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, shell, Tray } from 'electron';
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeUpdater } from './dist/updater.js';
 
 /* 软件外壳：在后台启动本机服务，再用自己的窗口或者浏览器打开。画面都在网页里，这里只管窗口、托盘和启动退出 */
 const HERE = dirname(fileURLToPath(import.meta.url)), BODY = app.isPackaged ? join(process.resourcesPath, 'openmarket') : join(HERE, 'build', 'openmarket');
@@ -12,8 +13,8 @@ const HOME = process.env.OPENMARKET_HOME || join(process.env.LOCALAPPDATA ?? app
 app.setPath('userData', HOME); app.setAppUserModelId('app.openmarket.desktop');
 const DATA = join(HOME, 'data'), CONFIG = join(HOME, 'desktop.json');
 
-let config = { open: 'window', bounds: undefined, full: false, told: false, stay: true, lang: 'zh' }, tray, win, server, url = '', leaving = false, crashes = [];
-try { config = { ...config, ...JSON.parse(readFileSync(CONFIG, 'utf8')) }; } catch { /* 第一次打开 */ }
+let config = { open: 'window', bounds: undefined, full: false, told: false, stay: true, lang: 'zh', update: undefined, tuck: false }, updater, old = true, tray, win, server, url = '', leaving = false, crashes = [];
+try { config = { ...config, ...JSON.parse(readFileSync(CONFIG, 'utf8')) }; } catch { /* 第一次打开 */ old = false; }
 const keep = more => { config = { ...config, ...more }; try { writeFileSync(`${CONFIG}.tmp`, JSON.stringify(config)); renameSync(`${CONFIG}.tmp`, CONFIG); } catch (e) { console.error(e); } };
 
 /** 托盘菜单和报错跟着网页里选的语言 */
@@ -44,9 +45,11 @@ async function startServer() {
   mkdirSync(DATA, { recursive: true }); const port = url ? Number(new URL(url).port) : await findPort(); url = `http://127.0.0.1:${port}`;
   const log = join(HOME, 'server.log'); if (existsSync(log) && statSync(log).size > 2e6) renameSync(log, `${log}.old`); const out = openSync(log, 'a');
   // stdin 断开时服务自己收尾退出，外壳意外关掉也不会留下没人管的进程
-  const p = server = spawn(join(BODY, 'node.exe'), [join(BODY, 'server.js')], { windowsHide: true, stdio: ['pipe', out, out], env: { ...process.env, OM_PORT: String(port), OM_DATA: DATA, OM_PARENT: '1' } }); closeSync(out);
+  const p = server = spawn(join(BODY, 'node.exe'), [join(BODY, 'server.js')], { windowsHide: true, stdio: ['pipe', out, out, 'ipc'], env: { ...process.env, OM_PORT: String(port), OM_DATA: DATA, OM_PARENT: '1' } }); closeSync(out);
+  // 页面点了更新，由服务转过来
+  p.on('message', m => updater?.hear(m));
   let gone = ''; p.once('error', e => { gone = e.message; }); p.once('exit', code => { gone ||= say('退出码 {0}', code); if (server === p) { server = undefined; if (!leaving && p.ready) void again(); } });
-  for (let n = 0; n < 150; n++) { if (gone) throw new Error(say('本机服务没有启动（{0}）。记录在 {1}', gone, log)); if (await alive()) { p.ready = true; return; } await new Promise(r => setTimeout(r, 200)); }
+  for (let n = 0; n < 150; n++) { if (gone) throw new Error(say('本机服务没有启动（{0}）。记录在 {1}', gone, log)); if (await alive()) { p.ready = true; updater?.say(); return; } await new Promise(r => setTimeout(r, 200)); }
   throw new Error(say('本机服务 30 秒内没有响应。记录在 {0}', log));
 }
 /** 服务意外退出就重新启动，一分钟里连着坏三次才停下来 */
@@ -58,6 +61,17 @@ function fail(e) { dialog.showErrorBox(say('OpenMarket 没有启动'), String(e?
 function stopServer() {
   const p = server; if (!p) return Promise.resolve();
   return new Promise(done => { const late = setTimeout(() => { p.kill(); done(); }, 6000); p.once('exit', () => { clearTimeout(late); done(); }); p.stdin.end(); });
+}
+/** 只有装好的软件才能更新 */
+function startUpdates() {
+  if (!app.isPackaged) return;
+  updater = makeUpdater({
+    version: app.getVersion(), saved: { ...config.update, old }, save: v => keep({ update: { ...config.update, ...v } }), idleFor: () => powerMonitor.getSystemIdleTime(),
+    tell: update => { if (server?.connected) server.send({ update }, () => { /* 正好断开就算了，重新启动后会再说 */ }); },
+    // 收在托盘里时更新的，装好以后也别弹出来
+    stop: async () => { keep({ tuck: !win?.isVisible() && config.open === 'window' }); leaving = true; await stopServer(); }, back: async () => { leaving = false; keep({ tuck: false }); await startServer().catch(fail); },
+  });
+  setTimeout(() => updater.tick(), 8000); setInterval(() => updater.tick(), 60_000);
 }
 
 /** 收到托盘里，第一次说一声 */
@@ -114,6 +128,6 @@ else {
   app.on('before-quit', e => { if (leaving && !server) return; leaving = true; if (server) { e.preventDefault(); void stopServer().then(() => app.quit()); } });
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null); nativeTheme.themeSource = 'dark'; mkdirSync(HOME, { recursive: true });
-    await startServer(); tray = new Tray(join(HERE, 'icon.ico')); tray.setToolTip('OpenMarket'); tray.on('click', () => void openUsual()); menu(); if (!process.argv.includes('--hidden')) await openUsual();
+    startUpdates(); await startServer(); tray = new Tray(join(HERE, 'icon.ico')); tray.setToolTip('OpenMarket'); tray.on('click', () => void openUsual()); menu(); const quiet = process.argv.includes('--hidden') || config.tuck; if (config.tuck) keep({ tuck: false }); if (!quiet) await openUsual();
   }).catch(fail);
 }

@@ -1,0 +1,56 @@
+apply plugin: 'com.android.application'
+
+// 版本号只写在 apps/mobile/package.json 里
+def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+def parts = appVersion.tokenize('.')*.toInteger()
+// 签名用的密钥放在仓库外面，这个环境变量指向写着密钥位置和密码的文件。没有就打不出正式的包
+def keys = new Properties()
+def keysAt = System.getenv('OM_ANDROID_KEYS')
+if (keysAt) file(keysAt).withInputStream { keys.load(it) }
+
+android {
+    namespace = "app.openmarket.mobile"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "app.openmarket.mobile"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode parts[0] * 10000 + parts[1] * 100 + parts[2]
+        versionName appVersion
+        aaptOptions {
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildFeatures { buildConfig = true }
+    dependenciesInfo {
+        // 那一段依赖清单是加密的，只有 Google 能看，不放
+        includeInApk = false
+        includeInBundle = false
+    }
+    if (keysAt) signingConfigs {
+        release {
+            storeFile file(keys.getProperty('storeFile'))
+            storePassword keys.getProperty('storePassword')
+            keyAlias keys.getProperty('keyAlias')
+            keyPassword keys.getProperty('keyPassword')
+        }
+    }
+    buildTypes {
+        release {
+            if (keysAt) signingConfig = signingConfigs.release
+            // 不把代码仓库的信息写进包里
+            vcsInfo.include = false
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$rootProject.ext.androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$rootProject.ext.coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'

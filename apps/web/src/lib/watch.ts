@@ -8,19 +8,24 @@ export type GroupBy = keyof typeof GROUPS;
 /** 按哪一列排。只改显示的顺序，不动存着的顺序 */
 export type SortKey = Column | 'name';
 export interface WatchSort { by: SortKey; down: boolean }
-export interface WatchLook { columns: Column[]; label: 'code' | 'name'; logo: boolean; /** null 是自己排的顺序 */ sort: WatchSort | null; /** 自动分组。没有就是自己分的组 */ group?: GroupBy }
-export const USUAL_LOOK: WatchLook = { columns: ['last', 'diff', 'pct', 'ext'], label: 'code', logo: true, sort: null };
+export interface WatchLook { columns: Column[]; label: 'code' | 'name'; logo: boolean; /** 名字后面的小走势图 */ spark: boolean; /** 每个涨跌写明是哪一段。没设过时，手机上开，电脑上关 */ phases?: boolean; /** null 是自己排的顺序 */ sort: WatchSort | null; /** 自动分组。没有就是自己分的组 */ group?: GroupBy }
+export const USUAL_LOOK: WatchLook = { columns: ['last', 'diff', 'pct', 'ext'], label: 'code', logo: true, spark: true, sort: null };
+const SPARK = 46;
+/** 没设过时看是不是手机 */
+const phone = globalThis.matchMedia?.('(max-width: 700px), (pointer: coarse)');
+export const showsPhases = (l: WatchLook) => l.columns.includes('pct') && (l.phases ?? !!phone?.matches);
 const WIDTH: Record<Column, number> = { last: 70, diff: 62, pct: 58, ext: 56, turnover: 66 };
 
 /** 顺序固定，一列都不显示也可以 */
 export const toggleColumn = (now: readonly Column[], c: Column) => COLUMN_IDS.filter(x => x === c ? !now.includes(x) : now.includes(x));
 export function parseLook(raw: unknown): WatchLook {
   const v = (raw ?? {}) as Partial<WatchLook>, own = v.columns, s = v.sort as Partial<WatchSort> | null | undefined;
-  return { columns: Array.isArray(own) ? COLUMN_IDS.filter(c => own.includes(c)) : USUAL_LOOK.columns, label: v.label === 'name' ? 'name' : 'code', logo: v.logo !== false, sort: s && (s.by === 'name' || COLUMN_IDS.includes(s.by as Column)) ? { by: s.by!, down: s.down === true } : null, ...(typeof v.group === 'string' && Object.hasOwn(GROUPS, v.group) && { group: v.group }) };
+  return { columns: Array.isArray(own) ? COLUMN_IDS.filter(c => own.includes(c)) : USUAL_LOOK.columns, label: v.label === 'name' ? 'name' : 'code', logo: v.logo !== false, spark: v.spark !== false, ...(typeof v.phases === 'boolean' && { phases: v.phases }), sort: s && (s.by === 'name' || COLUMN_IDS.includes(s.by as Column)) ? { by: s.by!, down: s.down === true } : null, ...(typeof v.group === 'string' && Object.hasOwn(GROUPS, v.group) && { group: v.group }) };
 }
 /** 右边栏至少要这么宽，BTC/USDT 这样的名字才放得下 */
-export const needOf = (columns: readonly Column[]) => columns.reduce((s, c) => s + WIDTH[c] + 6, 134);
-export const gridOf = (columns: readonly Column[]) => ['minmax(0,1fr)', ...columns.map(c => `${WIDTH[c]}px`)].join(' ');
+export const needOf = (columns: readonly Column[], spark = false) => columns.reduce((s, c) => s + WIDTH[c] + 6, spark ? 134 + SPARK + 6 : 134);
+/** phases 时价格下面还有一行“盘中 −10.95%”，要宽一点 */
+export const gridOf = (columns: readonly Column[], spark = false, phases = false) => ['minmax(0,1fr)', ...spark ? [`${SPARK}px`] : [], ...columns.map(c => `${WIDTH[c] + (phases && c === 'last' ? 16 : 0)}px`)].join(' ');
 
 /** 点一下列标题：数字先从大到小，名称先从 A 到 Z，再点反过来，第三下回到自己排的顺序 */
 export const nextSort = (now: WatchSort | null, by: SortKey): WatchSort | null => now?.by !== by ? { by, down: by !== 'name' } : now.down === (by !== 'name') ? { by, down: !now.down } : null;

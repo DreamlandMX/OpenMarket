@@ -1,4 +1,4 @@
-import { aggregate, baseOf, CAP_IDS, CAP_START, capInstrument, floorTime, isCap, isPair, legsOf, nativeOf, pairOf, providerOf, type Candle, type DepthView, type FeedStatus, type FlowPage, type HistoryPage, type Instrument, type Interval, type Legs, type Op, type Quote, type QuoteBoard, type SymbolId } from '@om/shared';
+import { aggregate, assetKey, baseOf, CAP_IDS, CAP_START, capInstrument, floorTime, isCap, isPair, legsOf, nativeOf, pairOf, providerOf, type Candle, type DepthView, type FeedStatus, type FlowPage, type HistoryPage, type Instrument, type Interval, type Legs, type Op, type Quote, type QuoteBoard, type SymbolId } from '@om/shared';
 import type { MarketProvider, Unsubscribe } from '../providers/provider.ts';
 import type { FetchOpts } from '../providers/http.ts';
 import type { Store } from '../db/store.ts';
@@ -9,6 +9,9 @@ import { Ratio } from './ratio.ts';
 
 /** 短周期在 Hyperliquid 上很快就取不到了，所以自选里的品种要定期存下来 */
 const ARCHIVE: Interval[] = ['1m', '5m', '15m', '1h'];
+
+/** 品种列表没取到时隔多久再试。刚开始多半只是网络还没好，先试快一点 */
+const RETRY = [3_000, 10_000, 30_000, 60_000];
 
 export class Market {
   readonly #providers: Map<string, MarketProvider>; readonly #store: Store; readonly #history: History; readonly #depth = new Depth(); readonly #flows: Flows; readonly #ratio: Ratio; readonly #resync = new Set<(provider: string) => void>();
@@ -27,12 +30,18 @@ export class Market {
     for (const p of providers) for (const i of store.instruments(p.id)) this.#instruments.set(i.id, i);
   }
 
+  readonly #listed = new Set<() => void>();
+  /** 品种有增减。补缺的那几家要等别家都取完才知道缺什么，比页面打开晚几秒 */
+  onInstruments(f: () => void) { this.#listed.add(f); }
+  /** 每家刚取到的全部品种，还没去掉重复的 */
+  readonly #lists = new Map<string, Instrument[]>(); /** 取过一次的，不管成没成 */ readonly #tried = new Set<string>(); readonly #saved = new Map<string, string>();
   start() {
     for (const p of this.#providers.values()) p.start();
     // 没有缓存过品种列表的数据源要等它取完；有缓存的先用缓存，后台刷新
     const cached = new Set([...this.#instruments.keys()].map(providerOf)), jobs = [...this.#providers.values()].map(p => ({ p, done: this.#refresh(p) }));
     const ready = Promise.all(jobs.map(j => j.done));
-    this.#ready = Promise.all(jobs.filter(j => !cached.has(j.p.id)).map(j => j.done));
+    // 连不上的地区和补缺的不用等，好了会通知页面
+    this.#ready = Promise.all(jobs.filter(j => !cached.has(j.p.id) && !j.p.regional && !j.p.late).map(j => j.done));
     void ready.then(() => this.archive());
     this.#timers.push(setInterval(() => { for (const p of this.#providers.values()) void this.#refresh(p); }, 3600_000));
     this.#timers.push(setInterval(() => void this.archive(), 6 * 3600_000));
@@ -40,17 +49,33 @@ export class Market {
   }
   stop() { this.#stopped = true; this.#depth.stop(); this.#timers.forEach(clearInterval); for (const p of this.#providers.values()) p.stop(); }
 
-  async #refresh(p: MarketProvider) {
+  async #refresh(p: MarketProvider, /** 连着失败几次了 */ failed = 0) {
     try {
       const list = await p.listInstruments();
-      if (!list.length || this.#stopped) return;
-      for (const id of this.#instruments.keys()) if (providerOf(id) === p.id) this.#instruments.delete(id);
-      for (const i of list) this.#instruments.set(i.id, i);
-      this.#store.setInstruments(p.id, list);
+      this.#tried.add(p.id); if (!list.length || this.#stopped) return;
+      this.#lists.set(p.id, list); this.#settle();
     } catch (e) {
-      console.warn('品种列表更新失败，1 分钟后重试', p.id, (e as Error).message);
-      if (!this.#stopped) setTimeout(() => void this.#refresh(p), 60_000).unref();
+      this.#tried.add(p.id); if (this.#stopped) return;
+      const why = (e as Error).message, shut = p.regional && / (403|451)$/.test(why);
+      // 明确说不开放的，以前存的也不能用了
+      if (shut) this.#lists.set(p.id, []);
+      if (p.regional) { this.#settle(); console.info(shut ? '所在的地区不开放' : '暂时连不上', p.id); return; }
+      const wait = RETRY[Math.min(failed, RETRY.length - 1)]!; console.warn(`品种列表更新失败，${wait / 1000} 秒后重试`, p.id, why);
+      if (!this.#stopped) setTimeout(() => void this.#refresh(p, failed + 1), wait).unref();
     }
+  }
+
+  /** 把各家的品种合起来。补缺的品种，别家有同一个标的就不要；已经显示过的一直留着，免得自选里的突然没了 */
+  #settle() {
+    const all = [...this.#providers.values()], had = this.#instruments, next = new Map<SymbolId, Instrument>(), seen = new Set<string>(), before = JSON.stringify([...had.keys()]);
+    const listOf = (p: MarketProvider) => this.#lists.get(p.id) ?? [...had.values()].filter(i => providerOf(i.id) === p.id), extra = (p: MarketProvider, i: Instrument) => p.fills?.(i) ?? false;
+    for (const p of all) for (const i of listOf(p)) if (!extra(p, i)) { next.set(i.id, i); if (!isCap(i.id)) seen.add(assetKey(i)); }
+    // 主要的几家还没取到过，不知道缺什么，先不补
+    const known = all.every(p => p.late || (p.regional ? this.#tried.has(p.id) : listOf(p).length > 0));
+    for (const p of all) for (const i of listOf(p)) if (extra(p, i) && (had.has(i.id) || known && !seen.has(assetKey(i)))) { next.set(i.id, i); seen.add(assetKey(i)); }
+    had.clear(); for (const [id, i] of next) had.set(id, i);
+    for (const p of all) { const mine = [...next.values()].filter(i => providerOf(i.id) === p.id); const text = JSON.stringify(mine); if (this.#lists.has(p.id) && this.#saved.get(p.id) !== text) { this.#store.setInstruments(p.id, mine); this.#saved.set(p.id, text); } p.keep?.(mine.map(i => nativeOf(i.id))); }
+    if (before !== JSON.stringify([...had.keys()])) this.#listed.forEach(f => f());
   }
 
   /** 看过足迹图的品种，关掉图以后接着存成交 */
@@ -64,10 +89,14 @@ export class Market {
         if (this.#stopped) return;
         if (p?.id !== 'hl' || !this.#instruments.has(id)) continue;
         const now = Date.now();
-        await this.#history.range(p, id, interval, [p.earliest(interval, now), now], { background: true }).catch(e => console.warn('存档失败', id, interval, e.message));
+        await this.#history.range(p, id, interval, [p.earliest(interval, now, nativeOf(id)), now], { background: true }).catch(e => console.warn('存档失败', id, interval, e.message));
       }
     } finally { this.#archiving = false; }
   }
+
+  /** 清掉以后还能完整下载回来的。Hyperliquid、MEXC 和 Gate 只给最近的一段，下架的品种也取不到了，都留着 */
+  canRefetch(id: SymbolId) { const p = providerOf(id); return ['bitget', 'binance', 'binancef', 'bybit', 'cboe'].includes(p) && this.#providers.has(p) && this.#instruments.has(id); }
+  clearBars() { return this.#history.clear(this.#store.series().filter(s => this.canRefetch(s.symbol))); }
 
   async instruments() { await this.#ready; return [...this.#instruments.values(), ...CAP_IDS.flatMap(id => this.instrument(id) ?? [])]; }
   /** 比值和价差的两边都在才算有 */
@@ -79,14 +108,14 @@ export class Market {
   readonly #boards = new Map<string, { at: number; quotes: [SymbolId, Quote][]; busy?: Promise<boolean> | undefined }>();
   /** 全部品种的行情。10 秒内再问给同一份；有一家取不到时用它上次的，别家照给 */
   async quotes(now = Date.now()): Promise<QuoteBoard> {
-    await this.#ready; const list = [...this.#providers.values()].filter(p => p.allQuotes), ok = await Promise.all(list.map(p => {
+    await this.#ready; const list = [...this.#providers.values()].filter(p => p.allQuotes && [...this.#instruments.keys()].some(id => providerOf(id) === p.id)), ok = await Promise.all(list.map(p => {
       const b = this.#boards.get(p.id) ?? { at: 0, quotes: [] }; this.#boards.set(p.id, b); if (now - b.at < 10_000) return true;
       return b.busy ??= p.allQuotes!().then(all => { b.quotes = all.map(([s, q]): [SymbolId, Quote] => [`${p.id}:${s}`, q]).filter(([id]) => this.#instruments.has(id)); b.at = Date.now(); return true; }, e => { console.warn('全部行情没有取到', p.id, (e as Error).message); return false; }).finally(() => { b.busy = undefined; });
     }));
     return { quotes: Object.fromEntries(list.flatMap(p => this.#boards.get(p.id)!.quotes)), failed: list.filter((_, i) => !ok[i]).map(p => p.id), at: Date.now() };
   }
   provider(id: string) { return this.#providers.get(id); }
-  statuses(): [string, FeedStatus][] { return [...this.#providers.values()].map(p => [p.id, p.status()]); }
+  statuses(): [string, FeedStatus][] { return [...this.#providers.values()].filter(p => !p.idle).map(p => [p.id, p.status()]); }
   onStatus(f: (provider: string, s: FeedStatus) => void) { for (const p of this.#providers.values()) p.onStatus(s => f(p.id, s)); }
   onResync(f: (provider: string) => void) { this.#resync.add(f); }
 
@@ -104,6 +133,8 @@ export class Market {
     const { candles, hasMore } = await this.#ratio.page(this.#pair(id)!, interval, to, limit, opts), kept = candles.filter(c => c.time >= CAP_START); return { candles: kept, hasMore: hasMore && kept.length === candles.length };
   }
   page(id: SymbolId, interval: Interval, to: number | undefined, limit: number, opts?: FetchOpts): Promise<HistoryPage> { if (isCap(id)) return this.#share(id, interval, to, limit, opts); const l = this.#pair(id); return l ? this.#ratio.page(l, interval, to, limit, opts) : this.#history.page(this.#provider(id), id, interval, to, limit, opts); }
+  /** 本机存着的最近一页，不联网。合成的品种要两边一起算，没有存 */
+  stored(id: SymbolId, interval: Interval, limit: number): Candle[] { return isCap(id) || this.#pair(id) ? [] : this.#history.stored(this.#provider(id), id, interval, limit); }
   since(id: SymbolId, interval: Interval, from: number): Promise<Candle[]> { if (isCap(id)) from = Math.max(from, CAP_START); const l = this.#pair(id); return l ? this.#ratio.range(l, interval, floorTime(interval, from), Date.now() + 1).then(all => all.filter(c => c.time >= from)) : this.#history.range(this.#provider(id), id, interval, [from, Date.now() + 1]); }
 
   subscribeQuote(id: SymbolId, on: (q: Quote) => void): Unsubscribe { const l = this.#pair(id); if (l) return this.#ratio.subscribeQuote(l, on); return this.#provider(id).subscribeQuote(nativeOf(id), on); }

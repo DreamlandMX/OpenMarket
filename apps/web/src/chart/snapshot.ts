@@ -18,7 +18,7 @@ const image = (url: string) => new Promise<HTMLImageElement>((ok, no) => { const
 
 /** 图上的文字是网页元素，不在画布里，照着屏幕上的位置、颜色和字体画上去。按钮和图标不画 */
 function paintText(g: CanvasRenderingContext2D, el: Element, dx: number, dy: number, alpha = 1) {
-  if (el.matches('.iacts, .fold, svg, button.primary')) return; const css = getComputedStyle(el), box = boxOf(el); if (css.display === 'none' || css.visibility === 'hidden') return;
+  if (el.matches('.iacts, .fold, .asleep, svg, button.primary')) return; const css = getComputedStyle(el), box = boxOf(el); if (css.display === 'none' || css.visibility === 'hidden') return;
   g.save(); alpha *= Number(css.opacity); g.globalAlpha = alpha;
   if (el instanceof HTMLImageElement) { if (el.complete && el.naturalWidth) { const k = Math.min(box.w / el.naturalWidth, box.h / el.naturalHeight), w = el.naturalWidth * k, h = el.naturalHeight * k; g.beginPath(); g.roundRect(box.x - dx, box.y - dy, box.w, box.h, box.h / 2); g.clip(); g.drawImage(el, box.x - dx + (box.w - w) / 2, box.y - dy + (box.h - h) / 2, w, h); } g.restore(); return; }
   // 名称太多时在里面滚动，看不到的不画

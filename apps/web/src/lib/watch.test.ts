@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { groupList, gridOf, parseLook, pickRows, putInto, toggleColumn, USUAL_LOOK } from './watch.ts';
 
 test('没存过或存坏了时用默认', () => { for (const v of [undefined, null, 3, {}, { columns: 'x', label: 1 }]) expect(parseLook(v)).toEqual(USUAL_LOOK); });
-test('去掉不认识的列，按固定顺序', () => expect(parseLook({ columns: ['turnover', 'no', 'last', 'last'], label: 'name', logo: false })).toEqual({ columns: ['last', 'turnover'], label: 'name', logo: false, sort: null }));
+test('去掉不认识的列，按固定顺序', () => expect(parseLook({ columns: ['turnover', 'no', 'last', 'last'], label: 'name', logo: false })).toEqual({ columns: ['last', 'turnover'], label: 'name', logo: false, spark: true, sort: null }));
 test('开关一列', () => { expect(toggleColumn(['last', 'pct'], 'diff')).toEqual(['last', 'diff', 'pct']); expect(toggleColumn(['last'], 'last')).toEqual([]); });
 test('列宽跟着显示的列', () => expect(gridOf(['pct'])).toBe('minmax(0,1fr) 58px'));
 test('自动分组：人多的在前，规定放最后的放最后，自己写的标题先不用', () => {

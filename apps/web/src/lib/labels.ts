@@ -1,3 +1,4 @@
+import { isExternalRow, externalCode } from '@om/shared';
 import type { FeedStatus, Instrument, InstrumentKind, Interval, Quote, SymbolId } from '@om/shared';
 import { EN } from './words.ts';
 import { isCap, isSpread, nativeOf, pairOf, providersOf, written } from '@om/shared';
@@ -6,13 +7,17 @@ const UNIT_LABEL = { m: '分', h: '时', d: '日', w: '周', M: '个月' } as co
 export const intervalLabel = (i: Interval) => { if (EN) return /[mh]$/.test(i) ? i : i.toUpperCase(); const n = parseInt(i), u = i.at(-1) as keyof typeof UNIT_LABEL; return n > 1 || u === 'm' || u === 'h' ? `${n}${UNIT_LABEL[u]}` : u === 'M' ? '月' : UNIT_LABEL[u]; };
 /** 顶栏用的短写 */
 export const shortInterval = (i: Interval) => /[mh]$/.test(i) ? i : i.replace(/^1(?=\D)/, '').toUpperCase();
-export const KIND_LABEL: Record<InstrumentKind, string> = { stock: '股票', 'stock-perp': '股票合约', 'crypto-spot': '加密现货', 'crypto-perp': '加密合约', 'commodity-perp': '商品合约', 'index-perp': '指数合约', 'fx-perp': '外汇合约', ratio: '比值', spread: '价差', calc: '组合', share: '市值占比' };
+export const KIND_LABEL: Record<InstrumentKind, string> = { stock: '股票', index: '指数', 'stock-perp': '股票合约', 'crypto-spot': '加密现货', 'crypto-perp': '加密合约', 'commodity-perp': '商品合约', 'index-perp': '指数合约', 'fx-perp': '外汇合约', ratio: '比值', spread: '价差', calc: '组合', share: '市值占比' };
 /** 市值占比是怎么算的 */
 export const CAP_NOTE = '价格是实时的，流通数量来自 CoinGecko，每 6 小时更新。以前的按现在的数量估算，越往前越不准，2022 年以前不显示。';
-export const PROVIDER_LABEL: Record<string, string> = { bitget: 'Bitget', hl: 'Hyperliquid', binance: 'Binance' };
+/** 用标记价的品种 */
+export const MARK_NOTE = '这个品种成交很少，成交价可能停在很久以前。图和现价用的是标记价，它跟着标的走，没有成交量。';
+/** 指数本身 */
+export const INDEX_NOTE = '芝加哥期权交易所每天收盘后公布的官方数据，从 1990 年开始。没有盘中的价格。';
+export const PROVIDER_LABEL: Record<string, string> = { bitget: 'Bitget', hl: 'Hyperliquid', binance: 'Binance', binancef: 'Binance 合约', bybit: 'Bybit', mexc: 'MEXC', gate: 'Gate', cboe: 'Cboe' };
 export const STATUS_LABEL: Record<FeedStatus, string> = { live: '正常', stale: '数据过期', offline: '已断开，正在重连' };
 /** 已经下架、只剩编号时显示的代码 */
-export const codeOf = (id: SymbolId) => { if (isCap(id)) return nativeOf(id); const p = pairOf(id), codes = (p?.legs ?? [id]).map(x => nativeOf(x).split(':').at(-1)!); return p ? written(p.op, codes) : codes[0]!; };
+export const codeOf = (id: SymbolId) => { if (isExternalRow(id)) return externalCode(id); if (isCap(id)) return nativeOf(id); const p = pairOf(id), codes = (p?.legs ?? [id]).map(x => nativeOf(x).split(':').at(-1)!); return p ? written(p.op, codes) : codes[0]!; };
 /** 比值和价差的两边来自不同交易所时，两家都写 */
 export const sourceOf = (id: SymbolId) => providersOf(id).map(p => PROVIDER_LABEL[p] ?? p).join(id.startsWith('calc:') ? '、' : isSpread(id) ? ' − ' : ' ÷ ');
 

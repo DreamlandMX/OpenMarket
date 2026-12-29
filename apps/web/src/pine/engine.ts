@@ -1,4 +1,5 @@
 import type { Chart } from 'klinecharts';
+import { useEffect } from 'react';
 import { type Candle, type Instrument, type Interval, type Outer, type Script, nextTime, outside, scriptName } from '@om/shared';
 import { BARS, isStrategy } from './backtest.ts';
 import { heikin } from '../chart/heikin.ts';
@@ -20,17 +21,22 @@ const inEnglish = (i: Input): Input => ({ ...i, title: / 颜色$/.test(i.title) 
 export interface RunState { busy: boolean; /** 先显示上次的图，正在更新 */ old?: boolean; /** 算到几成，0 到 1。跟着行情重算时不报 */ done?: number; error?: { text: string; line?: number }; /** 套上了用户改的样子 */ result?: Result; /** 脚本原来的样子 */ raw?: Result; /** 每次算出新的数值就加一 */ rev?: number; first: number; ms?: number; bars?: number; /** 出错时也能改参数 */ inputs: Input[]; /** 下方有自己的格子 */ pane: boolean }
 export interface EngineState { scripts: Script[]; ready: boolean; error: string; runs: Readonly<Record<string, RunState>>; /** 图上画买卖箭头 */ deals: boolean; /** 砖形图上不算脚本 */ paused: boolean }
 export interface Port { postMessage: (m: ToWorker, transfer?: Transferable[]) => void; terminate: () => void; onmessage: ((e: MessageEvent<FromWorker>) => void) | null; onerror: ((e: ErrorEvent) => void) | null }
-interface Run { worker?: Port; request: number; busy: boolean; again: 'no' | 'live' | 'now'; next?: ReturnType<typeof setTimeout>; limit?: ReturnType<typeof setTimeout>; waiting: number; started: number; ended: number; ms: number; first: number; last: number; /** 这次算的是哪份代码和参数 */ for: Script | undefined; count: number; /** 只算了最近一段 */ trimmed: boolean; /** 跟着行情重算，不显示进度 */ quiet: boolean; /** 上次存图的时间 */ kept: number; /** 预热历史已经用上，或者确定没有更早的了 */ settled: boolean }
+interface Run { worker?: Port; request: number; busy: boolean; again: 'no' | 'live' | 'now'; next?: ReturnType<typeof setTimeout>; limit?: ReturnType<typeof setTimeout>; waiting: number; started: number; ended: number; ms: number; first: number; last: number; /** 这次算的是哪份代码和参数 */ for: Script | undefined; count: number; /** 只算了最近一段 */ trimmed: boolean; /** 跟着行情重算，不显示进度 */ quiet: boolean; /** 上次存图的时间 */ kept: number; /** 因为太慢停下后又试了几次 */ tries: number; /** 预热历史已经用上，或者确定没有更早的了 */ settled: boolean }
 
 export const MAX_ON = 10, TIMEOUT = 8000;
 /** 8 秒没有进展就停。等行情的时间不算，但总共不超过 1 分钟，策略是 2 分钟 */
+/** 太慢停下后，隔多久再试 */
+const RETRY = [20_000, 120_000];
 const TOTAL = 60_000, PATIENT = 120_000, MAX_BARS = 11_000, REST = 1000;
 /** 算得比这快就不用存。实时更新时每分钟最多存一次 */
 const WORTH = 300, EVERY = 60_000;
 /** 在图最左边之前多算这么多根。会学习的脚本开头约 750 根还没稳定，和 TradingView 对不上，所以只算不画 */
 export const WARM = 1000;
+/** 用到 1000 根以上的长均线时，预热要取到后台一次最多给的 2000 根，不然线画不出来。更长的取了也不够 */
+const LONG = 2000, REACH = 3000;
+const warmFor = (scripts: Script[]) => scripts.some(s => s.on && !isStrategy(s.source) && [...[...s.source.matchAll(/\binput\.int\(\s*(?:defval\s*=\s*)?(\d+)|\bta\.\w+\([^()\n]*?,\s*(\d+)\s*\)/g)].map(m => Number(m[1] ?? m[2])), ...Object.values(s.inputs)].some(n => typeof n === 'number' && n > WARM && n <= REACH)) ? LONG : WARM;
 /** 还没取到时 bars 是 undefined，没有更早的历史时是空的 */
-interface Warm { bars: Candle[] | undefined }
+interface Warm { bars: Candle[] | undefined; size: number }
 /** 回测用的历史，整段取一次。拖动图表时不变，所以结果也不变 */
 interface Deep { ready: boolean; bars: Candle[] }
 /** 收盘后最后一笔可能晚一点到，多等一会儿再算这根 */
@@ -60,7 +66,7 @@ export class ScriptEngine {
   readonly #runs = new Map<string, Run>(); readonly #listeners = new Set<() => void>();
   readonly #tag = ++engines;
   #state: EngineState = { scripts: [], ready: false, error: '', runs: {}, deals: true, paused: false };
-  #chart: Chart | null = null; #instruments: Instrument[] = []; #active: Instrument | null = null; #interval: Interval = '1d'; #key = ''; #first = 0; #ids = 0; #warm: Warm = { bars: undefined }; #deep: Deep | undefined;
+  #chart: Chart | null = null; #instruments: Instrument[] = []; #active: Instrument | null = null; #interval: Interval = '1d'; #key = ''; #first = 0; #ids = 0; #warm: Warm = { bars: undefined, size: WARM }; #deep: Deep | undefined;
   /** 平均 K 线图上的真实 K 线。指标跟着图算，策略用真实的，不然成交价是假的 */
   #real: (() => Candle[]) | undefined;
   /** 在这个周期不显示的 */
@@ -69,16 +75,30 @@ export class ScriptEngine {
   #homes: ReadonlyMap<string, string> = new Map();
   /** 表格放到下方面板的，图上就不画表格 */
   #docked: ReadonlySet<string> = new Set();
+  /** 隐藏着但有别处在用的：回测面板、代码和参数窗口、套在它上面的指标 */
+  readonly #held = new Map<string, number>();
+  /** 隐藏时错过了更新的，再要用时补算 */
+  readonly #late = new Set<string>();
   /** 正在回放，图上最后一根以后的都不能给脚本看 */
   #past = false;
 
-  constructor(shelf: ScriptShelf, css: (name: string) => string, spawn: () => Port) { this.#shelf = shelf; this.#css = css; this.#spawn = spawn; this.#state = { ...this.#state, deals: shelf.deals }; shelf.join(this.#member); }
+  constructor(shelf: ScriptShelf, css: (name: string) => string, spawn: () => Port, group?: unknown) { this.#member.group = group; this.#shelf = shelf; this.#css = css; this.#spawn = spawn; this.#state = { ...this.#state, deals: shelf.deals }; shelf.join(this.#member); }
 
   state = () => this.#state;
   subscribe = (f: () => void) => { this.#listeners.add(f); return () => { this.#listeners.delete(f); }; };
   #set(v: Partial<EngineState>) { this.#state = { ...this.#state, ...v }; this.#listeners.forEach(f => f()); }
   #mark(id: string, v: Partial<RunState>) { this.#set({ runs: { ...this.#state.runs, [id]: { ...(this.#state.runs[id] ?? IDLE), ...v } } }); }
   #script = (id: string) => this.#state.scripts.find(s => s.id === id);
+
+  /** 图上看不到，也没有别处在用：先不算，免得白白占处理器 */
+  #rests(id: string) { return !!(this.#script(id)?.hidden || this.#quiet.has(id)) && !this.#held.has(id) && !this.#docked.has(id); }
+  /** 又看得到或又有人用了，把错过的补上 */
+  #wake(id: string) { if (this.#late.has(id) && this.#script(id)?.on && !this.#rests(id)) this.#start(id, 'now'); }
+  /** 有别处要用这个脚本的结果，隐藏了也要算。用完调返回的函数 */
+  hold(id: string): () => void {
+    this.#held.set(id, (this.#held.get(id) ?? 0) + 1); this.#wake(id); let done = false;
+    return () => { if (done) return; done = true; const n = this.#held.get(id)! - 1; if (n) this.#held.set(id, n); else this.#held.delete(id); };
+  }
 
   /** 把共用的代码和这格自己的开关合在一起 */
   #view() {
@@ -111,17 +131,20 @@ export class ScriptEngine {
   }
   /** 几格加起来太多时，这格后开的先关掉 */
   #fit() {
-    let over = this.#chart ? this.#shelf.running() - MAX_ON : 0; if (over <= 0) return;
+    let over = this.#chart ? this.#shelf.running(this.#member.group) - MAX_ON : 0; if (over <= 0) return;
     this.#uses = Object.fromEntries(Object.entries(this.#uses ?? {}).filter((_, i, all) => i < all.length - over)); this.#view();
     this.#set({ error: `几张图加起来最多同时用 ${MAX_ON} 个脚本，这格多出来的先关掉了` });
   }
+
+  /** 标签页关了，以后不用再通知 */
+  quit() { for (const id of [...this.#runs.keys()]) this.#stop(id); this.#cancel(); this.#shelf.leave(this.#member); }
 
   // —— 修改脚本 ——
 
   /** 新的加在最后。改了代码、参数或开关时重算 */
   put(s: Script): string {
     const old = this.#script(s.id);
-    if (s.on && !old?.on && this.#shelf.running() >= MAX_ON) return `图上最多同时用 ${MAX_ON} 个脚本（几张图合计），请先移除一些`;
+    if (s.on && !old?.on && this.#shelf.running(this.#member.group) >= MAX_ON) return `图上最多同时用 ${MAX_ON} 个脚本（几张图合计），请先移除一些`;
     const { [s.id]: _, ...rest } = this.#uses ?? {}; this.#uses = !s.on ? rest : old?.on ? { ...this.#uses, [s.id]: s.hidden } : { ...rest, [s.id]: s.hidden };
     const raw = this.#shelf.scripts.find(x => x.id === s.id);
     if (!raw || raw.source !== s.source || raw.inputs !== s.inputs || raw.looks !== s.looks || raw.on !== s.on || raw.hidden !== s.hidden) this.#shelf.put(s, this.#member);
@@ -150,7 +173,7 @@ export class ScriptEngine {
   clear() {
     this.#cancel();
     this.#key = ''; this.#deep = undefined;
-    for (const [id, r] of this.#runs) { this.#kill(r); this.#mark(id, { busy: false, old: undefined, done: undefined, result: undefined, raw: undefined }); this.#hide(id); }
+    for (const [id, r] of this.#runs) { this.#kill(r); if (this.#rests(id)) { r.worker?.terminate(); r.worker = undefined; } this.#mark(id, { busy: false, old: undefined, done: undefined, result: undefined, raw: undefined }); this.#hide(id); }
   }
   /** 脚本是按正常 K 线写的，砖块上算出来的会误导人，所以停着 */
   pause() { if (this.#key || !this.#state.paused) this.clear(); if (!this.#state.paused) this.#set({ paused: true }); }
@@ -161,7 +184,8 @@ export class ScriptEngine {
     const fresh = key !== this.#key, older = bars[0]!.timestamp !== this.#first;
     this.#key = key; this.#first = bars[0]!.timestamp;
     if (fresh) { this.#deep = undefined; this.#cancel(); }
-    if (fresh || older) this.#preheat(active.id, interval);
+    // 一个要算的都没有时，不用多取这一段历史。以后要算时再取
+    if (fresh || older) { if (this.#state.scripts.some(s => s.on && !this.#rests(s.id))) this.#preheat(active.id, interval); else this.#warm = { bars: undefined, size: 0 }; }
     for (const s of this.#state.scripts) if (s.on) {
       if (older && !fresh && isStrategy(s.source)) continue;
       // 往前补了历史：等新的预热历史到了再算，旧图先留着
@@ -174,8 +198,8 @@ export class ScriptEngine {
   #cancel() { this.#gone.abort(); this.#gone = new AbortController(); }
   /** 取图最左边之前的历史。先用已有的 K 线出图，取到后再算准确的 */
   #preheat(symbol: string, interval: Interval) {
-    const first = this.#first, warm: Warm = { bars: undefined }; this.#warm = warm;
-    void this.#shelf.api.page(symbol, interval, first, this.#gone.signal, WARM).then(p => { const list = p.candles.filter(c => c.time < first); return this.#real ? heikin(list) : list; }, () => []).then(bars => {
+    const first = this.#first, size = warmFor(this.#state.scripts), warm: Warm = { bars: undefined, size }; this.#warm = warm;
+    void this.#shelf.api.page(symbol, interval, first, this.#gone.signal, size).then(p => { const list = p.candles.filter(c => c.time < first); return this.#real ? heikin(list) : list; }, () => []).then(bars => {
       if (this.#warm !== warm || !this.#key) return;
       warm.bars = bars;
       for (const s of this.#state.scripts) {
@@ -242,21 +266,24 @@ export class ScriptEngine {
   #kill(r: Run) { clearTimeout(r.next); clearTimeout(r.limit); r.next = undefined; r.request = 0; r.again = 'no'; if (r.busy) { r.worker?.terminate(); r.worker = undefined; r.busy = false; } }
   #stop(id: string) {
     const r = this.#runs.get(id); if (!r) return;
-    this.#kill(r); r.worker?.terminate(); this.#runs.delete(id); this.#drop(id);
+    this.#kill(r); r.worker?.terminate(); this.#runs.delete(id); this.#late.delete(id); this.#drop(id);
     for (const key of outside.keys()) if (key.startsWith(`${this.#tag} ${id} `)) outside.delete(key);
     const { [id]: _, ...runs } = this.#state.runs; this.#set({ runs });
   }
   #start(id: string, how: 'restart' | 'now' | 'live') {
     if (!this.#key || !this.#chart) return;
-    let r = this.#runs.get(id);
-    if (!r) this.#runs.set(id, r = { request: 0, busy: false, again: 'no', waiting: 0, started: 0, ended: 0, ms: 0, first: 0, last: 0, for: undefined, count: 0, trimmed: false, quiet: false, kept: 0, settled: false });
-    if (how === 'restart') this.#kill(r);
+    if (this.#rests(id)) { this.#late.add(id); /* 代码或品种换了，旧图不能留着 */ if (how === 'restart' && this.#state.runs[id]?.result) { this.#mark(id, { result: undefined, raw: undefined, old: undefined }); this.#hide(id); } return; }
+    this.#late.delete(id); let r = this.#runs.get(id);
+    if (!r) this.#runs.set(id, r = { request: 0, busy: false, again: 'no', waiting: 0, started: 0, ended: 0, ms: 0, first: 0, last: 0, for: undefined, count: 0, trimmed: false, quiet: false, kept: 0, tries: 0, settled: false });
+    if (how === 'restart') { this.#kill(r); r.tries = 0; }
+    // 后来才加的脚本用到更长的均线，已有的历史不够，重新取。取到后会再算一次
+    if (how !== 'live' && this.#active && this.#warm.size < warmFor(this.#state.scripts)) this.#preheat(this.#active.id, this.#interval);
     // 出错的脚本不跟着每次报价重试
     if (how === 'live' && (this.#state.runs[id]?.error || (!this.#warm.bars && this.#state.runs[id]?.result))) return;
     if (r.busy) { if (r.again !== 'now') r.again = how === 'live' ? 'live' : 'now'; return; }
     if (how === 'live') {
       // 算得越慢歇得越久，不让脚本占满处理器
-      if (!r.next) r.next = setTimeout(() => { r.next = undefined; if (this.#warm.bars) this.#run(id, r, true); }, Math.max(0, r.ended + Math.max(REST, r.ms * 4) - Date.now()));
+      if (!r.next) r.next = setTimeout(() => { r.next = undefined; if (this.#rests(id)) this.#late.add(id); else if (this.#warm.bars) this.#run(id, r, true); }, Math.max(0, r.ended + Math.max(REST, r.ms * 4) - Date.now()));
       return;
     }
     clearTimeout(r.next); r.next = undefined; this.#run(id, r); void this.#recall(id, r);
@@ -327,7 +354,7 @@ export class ScriptEngine {
       this.#shelf.market.bars(m.ticker, m.timeframe, m.from, m.to, this.#instruments, this.#active!, this.#past ? this.#moment(r.last) : undefined).then(answer, (e: Error) => answer({ error: e.message }));
     } else if (m.type === 'fail') this.#fail(id, r, m.error, false);
     else {
-      this.#rest(r, m.ms);
+      this.#rest(r, m.ms); r.tries = 0;
       const { result } = m, count = result.count ?? r.count; r.trimmed = count < r.count;
       const had = this.#state.runs[id]?.pane;
       if (!result.main && !had && this.#chart && slotCount(this.#chart) >= MAX_PANES) { this.#fail(id, r, 'PANES', false); this.#mark(id, { inputs: result.inputs }); return; }
@@ -348,14 +375,17 @@ export class ScriptEngine {
     if (stop) { r.worker?.terminate(); r.worker = undefined; }
     r.request = 0; this.#drop(id);
     this.#mark(id, { busy: false, old: undefined, done: undefined, error: said(explain(raw)), result: undefined, raw: undefined, pane: false });
-    if (r.again === 'now') this.#follow(id, r); else r.again = 'no';
+    if (r.again === 'now') { this.#follow(id, r); return; }
+    r.again = 'no';
+    // 可能只是刚才电脑太忙，歇一会儿自己再试，不用等人来点
+    if (/^(?:STRATEGY_SLOW|TOO_LONG|SLOW_DATA)$/.test(raw) && r.tries < RETRY.length) { clearTimeout(r.next); r.next = setTimeout(() => { r.next = undefined; if (this.#runs.get(id) === r && this.#state.runs[id]?.error) this.#start(id, 'now'); }, RETRY[r.tries++]!); }
   }
 
   // —— 画到图上 ——
 
   #theme(): Theme { const c = this.#css; return { accent: c('--accent'), ink: c('--ink'), mute: c('--mute'), panel: c('--panel'), raise: c('--raise'), line: c('--line'), up: c('--up'), down: c('--down') }; }
   #show(id: string) {
-    const k = this.#chart, s = this.#script(id), run = this.#state.runs[id], full = run?.result, price = this.#active?.pricePrecision ?? 2; if (!k || !s || !run || !full) return;
+    this.#wake(id); const k = this.#chart, s = this.#script(id), run = this.#state.runs[id], full = run?.result, price = this.#active?.pricePrecision ?? 2; if (!k || !s || !run || !full) return;
     const result = this.#docked.has(id) ? { ...full, drawings: { main: { ...full.drawings.main, tables: [] }, sub: { ...full.drawings.sub, tables: [] } } } : full;
     const theme = this.#theme(), pane = paneId(id), over = `${pane}_main`, visible = !s.hidden && !this.#quiet.has(id), before = subPanes(k).length, count = run.bars ?? 0;
     const d = result.drawings.main, onMain = result.main || !!result.backtest || result.layers.some(l => l.main) || Object.values(d).some(x => x.length);
@@ -369,3 +399,5 @@ export class ScriptEngine {
   #drop(id: string) { const k = this.#chart; if (!k) return; const before = subPanes(k).length; dropPart(k, paneId(id)); dropPart(k, `${paneId(id)}_main`); if (subPanes(k).length !== before) resizePanes(k); }
 }
 export const spawnWorker = (): Port => new Worker(new URL('./pine-worker.ts', import.meta.url), { type: 'module', name: 'pine' }) as unknown as Port;
+/** 开着的时候一直要这个脚本的结果，哪怕它在图上是隐藏的 */
+export function useHold(engine: ScriptEngine, ids: readonly string[]) { const all = ids.join(' '); useEffect(() => { const ends = all ? all.split(' ').map(id => engine.hold(id)) : []; return () => ends.forEach(f => f()); }, [engine, all]); }

@@ -8,10 +8,20 @@ export interface MarketProvider {
   /** INTERVALS 里它不提供或对齐方式不对的，由我们用小周期合成 */
   missing?: readonly Interval[];
   listInstruments(): Promise<Instrument[]>;
+  /** 只用来补缺的：别家已经有同一个标的时，这个品种不显示 */
+  fills?(i: Instrument): boolean;
+  /** 打开页面时不用等它，品种列表到了会通知页面 */
+  late?: boolean;
+  /** 它的品种最后留下了哪些 */
+  keep?(symbols: readonly string[]): void;
+  /** 有的国家和地区不开放。取不到是正常的，不用一直重试 */
+  regional?: boolean;
+  /** 还没连上，因为没人在看 */
+  readonly idle?: boolean;
   /** 开盘时间在 [from, to) 内的 K 线，升序。from 早于可用历史时返回能拿到的部分。 */
   getCandles(symbol: string, interval: Interval, range: Range, opts?: FetchOpts): Promise<Candle[]>;
   /** 数据源最早还能提供的开盘时间 */
-  earliest(interval: Interval, now: number): number;
+  earliest(interval: Interval, now: number, symbol: string): number;
   subscribeCandle(symbol: string, interval: Interval, on: (c: Candle) => void): Unsubscribe;
   subscribeQuote(symbol: string, on: (q: Quote) => void): Unsubscribe;
   /** 一次取回全部品种的行情 */

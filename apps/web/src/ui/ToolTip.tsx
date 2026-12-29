@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { OPEN } from './popover.ts';
 
 interface Tip { name: string; key: string; use: string; at: DOMRect; side: boolean }
 const WAIT = 300, WARM = 400;
@@ -18,8 +19,8 @@ export function ToolTip({ box, notes }: { box: RefObject<HTMLElement | null>; no
     return () => { clearTimeout(timer); el.removeEventListener('pointerover', over); el.removeEventListener('pointerleave', hide); el.removeEventListener('pointerdown', hide); el.removeEventListener('click', hide); el.removeEventListener('scroll', hide); el.removeEventListener('focusin', focus); el.removeEventListener('focusout', hide); removeEventListener('keydown', hide); };
   }, [box]);
   useEffect(() => {
-    const p = pop.current!; if (!tip) { if (p.matches(':popover-open')) p.hidePopover(); return; }
-    if (!p.matches(':popover-open')) p.showPopover();
+    const p = pop.current!; if (!tip) { if (p.matches(OPEN)) p.hidePopover(); return; }
+    if (!p.matches(OPEN)) p.showPopover();
     const { at, side } = tip, w = p.offsetWidth, h = p.offsetHeight, below = at.bottom + 8 + h <= innerHeight - 4;
     p.style.left = `${Math.max(4, Math.min(side ? at.right + 14 : at.left + at.width / 2 - w / 2, innerWidth - w - 4))}px`;
     p.style.top = `${side ? Math.max(4, Math.min(at.top + at.height / 2 - h / 2, innerHeight - h - 4)) : below ? at.bottom + 8 : at.top - h - 8}px`;

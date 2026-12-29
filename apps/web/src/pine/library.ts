@@ -1,6 +1,6 @@
 /** 自带的脚本，都是自己写的。加到图上就成了用户自己的一份，能改参数、样式和代码 */
 export type LibraryGroup = '形态识别' | '自动画线' | '策略';
-export interface LibraryItem { name: string; group: LibraryGroup; about: string; /** 搜索时也能匹配的叫法 */ alias: string; source: string }
+export interface LibraryItem { /** 收藏时记的，换了界面语言也不变 */ id: string; name: string; group: LibraryGroup; about: string; /** 搜索时也能匹配的叫法 */ alias: string; source: string }
 
 /** 高低点交替的转折点，放在 px（第几根）、py（价格）、pd（1 高 -1 低）里 */
 const TURNS = (size: number) => `len = input.int(${size}, "转折点左右各看几根", minval=2, maxval=50)
@@ -440,42 +440,45 @@ alertcondition(ta.crossunder(fast, slow), "死叉")
 `;
 
 const S = (title: string, body: string) => `${plan(title)}${body}${FLIP}`;
-const strategies: [string, string, string, string][] = [
-  ['双均线交叉策略', 'moving average crossover', '快线上穿慢线做多，下穿做空', `fast = ta.sma(close, input.int(9, "快线周期", minval=1))\nslow = ta.sma(close, input.int(21, "慢线周期", minval=2))\nplot(fast, "快线", color=color.orange)\nplot(slow, "慢线", color=color.blue)\ngoLong = ta.crossover(fast, slow)\ngoShort = ta.crossunder(fast, slow)\n`],
-  ['MACD 策略', 'macd', 'DIF 上穿 DEA 做多，下穿做空', `[dif, dea, hist] = ta.macd(close, input.int(12, "快线周期", minval=1), input.int(26, "慢线周期", minval=2), input.int(9, "信号周期", minval=1))\ngoLong = ta.crossover(dif, dea)\ngoShort = ta.crossunder(dif, dea)\n`],
-  ['RSI 策略', 'rsi', 'RSI 从超卖区回来做多，从超买区回来做空', `r = ta.rsi(close, input.int(14, "周期", minval=2))\ngoLong = ta.crossover(r, input.int(30, "超卖", minval=1, maxval=50))\ngoShort = ta.crossunder(r, input.int(70, "超买", minval=50, maxval=99))\n`],
-  ['随机指标策略', 'stochastic slow', 'K 在低位上穿 D 做多，在高位下穿做空', `k = ta.sma(ta.stoch(close, high, low, input.int(14, "周期", minval=1)), 3)\nd = ta.sma(k, 3)\ngoLong = ta.crossover(k, d) and k < input.int(20, "超卖")\ngoShort = ta.crossunder(k, d) and k > input.int(80, "超买")\n`],
-  ['布林带策略', 'bollinger bands', '跌破下轨又收回来做多，突破上轨又跌回来做空', `[mid, top, low2] = ta.bb(close, input.int(20, "周期", minval=2), input.float(2, "倍数", minval=0.5, step=0.5))\nplot(top, "上轨", color=color.blue)\nplot(mid, "中轨", color=color.orange)\nplot(low2, "下轨", color=color.blue)\ngoLong = ta.crossover(close, low2)\ngoShort = ta.crossunder(close, top)\n`],
-  ['超级趋势策略', 'supertrend', '超级趋势翻多做多，翻空做空', `[line1, dir] = ta.supertrend(input.float(3, "倍数", minval=0.5, step=0.5), input.int(10, "周期", minval=1))\nplot(line1, "超级趋势", color=dir < 0 ? color.teal : color.red, linewidth=2)\ngoLong = ta.change(dir) < 0\ngoShort = ta.change(dir) > 0\n`],
-  ['抛物线转向策略', 'parabolic sar', '点跑到价格下面做多，上面做空', `s = ta.sar(input.float(0.02, "起步", step=0.01), input.float(0.02, "每次加", step=0.01), input.float(0.2, "上限", step=0.05))\nplot(s, "SAR", style=plot.style_circles, color=color.orange)\ngoLong = ta.crossover(close, s)\ngoShort = ta.crossunder(close, s)\n`],
-  ['通道突破策略', 'channel breakout donchian', '收盘突破前 N 根最高做多，跌破最低做空', `n = input.int(20, "看多少根", minval=2)\ntop = ta.highest(high, n)[1]\nbottom = ta.lowest(low, n)[1]\nplot(top, "前高", color=color.teal)\nplot(bottom, "前低", color=color.red)\ngoLong = close > top\ngoShort = close < bottom\n`],
-  ['肯特纳通道策略', 'keltner channels', '收盘突破上轨做多，跌破下轨做空', `[mid, top, bottom] = ta.kc(close, input.int(20, "周期", minval=2), input.float(2, "倍数", minval=0.5, step=0.5))\nplot(top, "上轨", color=color.blue)\nplot(mid, "中轨", color=color.orange)\nplot(bottom, "下轨", color=color.blue)\ngoLong = ta.crossover(close, top)\ngoShort = ta.crossunder(close, bottom)\n`],
-  ['动量策略', 'momentum', '价格比 N 根前高、而且还在加速时做多，反过来做空', `n = input.int(12, "看多少根", minval=1)\nm = close - close[n]\ngoLong = m > 0 and ta.change(m) > 0\ngoShort = m < 0 and ta.change(m) < 0\n`],
-  ['连续涨跌策略', 'consecutive up down', '连涨 N 根做多，连跌 N 根做空', `n = input.int(3, "连续几根", minval=1)\nrises = ta.barssince(close <= close[1])\nfalls = ta.barssince(close >= close[1])\ngoLong = rises >= n\ngoShort = falls >= n\n`],
-  ['内包线策略', 'inside bar', '整根包在前一根里，收阳做多，收阴做空', `inside = high < high[1] and low > low[1]\ngoLong = inside and close > open\ngoShort = inside and close < open\n`],
-  ['外包线策略', 'outside bar', '整根包住前一根，收阳做多，收阴做空', `outside = high > high[1] and low < low[1]\ngoLong = outside and close > open\ngoShort = outside and close < open\n`],
-  ['转折点反转策略', 'pivot reversal', '突破最近的高点做多，跌破最近的低点做空', `a = input.int(4, "左边几根", minval=1)\nb = input.int(2, "右边几根", minval=1)\ntop = fixnan(ta.pivothigh(high, a, b))\nbottom = fixnan(ta.pivotlow(low, a, b))\nplot(top, "最近高点", color=color.red, style=plot.style_stepline)\nplot(bottom, "最近低点", color=color.teal, style=plot.style_stepline)\ngoLong = ta.crossover(close, top)\ngoShort = ta.crossunder(close, bottom)\n`],
-  ['波动突破策略', 'volatility expansion', '收盘比前一根多涨出几倍平均波动做多，多跌做空', `w = ta.atr(input.int(14, "周期", minval=1))[1] * input.float(1.5, "几倍平均波动", minval=0.5, step=0.25)\ngoLong = close - close[1] > w\ngoShort = close[1] - close > w\n`],
-  ['ADX 趋势策略', 'adx dmi breakout', '趋势够强时，DI+ 上穿做多，DI- 上穿做空', `[plus, minus, adx] = ta.dmi(input.int(14, "周期", minval=1), 14)\nstrong = adx > input.int(20, "ADX 至少多少", minval=5, maxval=60)\ngoLong = strong and ta.crossover(plus, minus)\ngoShort = strong and ta.crossunder(plus, minus)\n`],
-  ['三均线策略', 'triple ema', '短中长三条均线由上到下排好做多，反过来做空', `a = ta.ema(close, input.int(10, "短线", minval=1))\nb = ta.ema(close, input.int(20, "中线", minval=1))\nc = ta.ema(close, input.int(50, "长线", minval=1))\nplot(a, "短线", color=color.orange)\nplot(b, "中线", color=color.blue)\nplot(c, "长线", color=color.purple)\ngoLong = a > b and b > c and not (a[1] > b[1] and b[1] > c[1])\ngoShort = a < b and b < c and not (a[1] < b[1] and b[1] < c[1])\n`],
+const strategies: [string, string, string, string, string][] = [
+  ['s-moving-average-crossover', '双均线交叉策略', 'moving average crossover', '快线上穿慢线做多，下穿做空', `fast = ta.sma(close, input.int(9, "快线周期", minval=1))\nslow = ta.sma(close, input.int(21, "慢线周期", minval=2))\nplot(fast, "快线", color=color.orange)\nplot(slow, "慢线", color=color.blue)\ngoLong = ta.crossover(fast, slow)\ngoShort = ta.crossunder(fast, slow)\n`],
+  ['s-macd', 'MACD 策略', 'macd', 'DIF 上穿 DEA 做多，下穿做空', `[dif, dea, hist] = ta.macd(close, input.int(12, "快线周期", minval=1), input.int(26, "慢线周期", minval=2), input.int(9, "信号周期", minval=1))\ngoLong = ta.crossover(dif, dea)\ngoShort = ta.crossunder(dif, dea)\n`],
+  ['s-rsi', 'RSI 策略', 'rsi', 'RSI 从超卖区回来做多，从超买区回来做空', `r = ta.rsi(close, input.int(14, "周期", minval=2))\ngoLong = ta.crossover(r, input.int(30, "超卖", minval=1, maxval=50))\ngoShort = ta.crossunder(r, input.int(70, "超买", minval=50, maxval=99))\n`],
+  ['s-stochastic-slow', '随机指标策略', 'stochastic slow', 'K 在低位上穿 D 做多，在高位下穿做空', `k = ta.sma(ta.stoch(close, high, low, input.int(14, "周期", minval=1)), 3)\nd = ta.sma(k, 3)\ngoLong = ta.crossover(k, d) and k < input.int(20, "超卖")\ngoShort = ta.crossunder(k, d) and k > input.int(80, "超买")\n`],
+  ['s-bollinger-bands', '布林带策略', 'bollinger bands', '跌破下轨又收回来做多，突破上轨又跌回来做空', `[mid, top, low2] = ta.bb(close, input.int(20, "周期", minval=2), input.float(2, "倍数", minval=0.5, step=0.5))\nplot(top, "上轨", color=color.blue)\nplot(mid, "中轨", color=color.orange)\nplot(low2, "下轨", color=color.blue)\ngoLong = ta.crossover(close, low2)\ngoShort = ta.crossunder(close, top)\n`],
+  ['s-supertrend', '超级趋势策略', 'supertrend', '超级趋势翻多做多，翻空做空', `[line1, dir] = ta.supertrend(input.float(3, "倍数", minval=0.5, step=0.5), input.int(10, "周期", minval=1))\nplot(line1, "超级趋势", color=dir < 0 ? color.teal : color.red, linewidth=2)\ngoLong = ta.change(dir) < 0\ngoShort = ta.change(dir) > 0\n`],
+  ['s-parabolic-sar', '抛物线转向策略', 'parabolic sar', '点跑到价格下面做多，上面做空', `s = ta.sar(input.float(0.02, "起步", step=0.01), input.float(0.02, "每次加", step=0.01), input.float(0.2, "上限", step=0.05))\nplot(s, "SAR", style=plot.style_circles, color=color.orange)\ngoLong = ta.crossover(close, s)\ngoShort = ta.crossunder(close, s)\n`],
+  ['s-channel-breakout-donchian', '通道突破策略', 'channel breakout donchian', '收盘突破前 N 根最高做多，跌破最低做空', `n = input.int(20, "看多少根", minval=2)\ntop = ta.highest(high, n)[1]\nbottom = ta.lowest(low, n)[1]\nplot(top, "前高", color=color.teal)\nplot(bottom, "前低", color=color.red)\ngoLong = close > top\ngoShort = close < bottom\n`],
+  ['s-keltner-channels', '肯特纳通道策略', 'keltner channels', '收盘突破上轨做多，跌破下轨做空', `[mid, top, bottom] = ta.kc(close, input.int(20, "周期", minval=2), input.float(2, "倍数", minval=0.5, step=0.5))\nplot(top, "上轨", color=color.blue)\nplot(mid, "中轨", color=color.orange)\nplot(bottom, "下轨", color=color.blue)\ngoLong = ta.crossover(close, top)\ngoShort = ta.crossunder(close, bottom)\n`],
+  ['s-momentum', '动量策略', 'momentum', '价格比 N 根前高、而且还在加速时做多，反过来做空', `n = input.int(12, "看多少根", minval=1)\nm = close - close[n]\ngoLong = m > 0 and ta.change(m) > 0\ngoShort = m < 0 and ta.change(m) < 0\n`],
+  ['s-consecutive-up-down', '连续涨跌策略', 'consecutive up down', '连涨 N 根做多，连跌 N 根做空', `n = input.int(3, "连续几根", minval=1)\nrises = ta.barssince(close <= close[1])\nfalls = ta.barssince(close >= close[1])\ngoLong = rises >= n\ngoShort = falls >= n\n`],
+  ['s-inside-bar', '内包线策略', 'inside bar', '整根包在前一根里，收阳做多，收阴做空', `inside = high < high[1] and low > low[1]\ngoLong = inside and close > open\ngoShort = inside and close < open\n`],
+  ['s-outside-bar', '外包线策略', 'outside bar', '整根包住前一根，收阳做多，收阴做空', `outside = high > high[1] and low < low[1]\ngoLong = outside and close > open\ngoShort = outside and close < open\n`],
+  ['s-pivot-reversal', '转折点反转策略', 'pivot reversal', '突破最近的高点做多，跌破最近的低点做空', `a = input.int(4, "左边几根", minval=1)\nb = input.int(2, "右边几根", minval=1)\ntop = fixnan(ta.pivothigh(high, a, b))\nbottom = fixnan(ta.pivotlow(low, a, b))\nplot(top, "最近高点", color=color.red, style=plot.style_stepline)\nplot(bottom, "最近低点", color=color.teal, style=plot.style_stepline)\ngoLong = ta.crossover(close, top)\ngoShort = ta.crossunder(close, bottom)\n`],
+  ['s-volatility-expansion', '波动突破策略', 'volatility expansion', '收盘比前一根多涨出几倍平均波动做多，多跌做空', `w = ta.atr(input.int(14, "周期", minval=1))[1] * input.float(1.5, "几倍平均波动", minval=0.5, step=0.25)\ngoLong = close - close[1] > w\ngoShort = close[1] - close > w\n`],
+  ['s-adx-dmi-breakout', 'ADX 趋势策略', 'adx dmi breakout', '趋势够强时，DI+ 上穿做多，DI- 上穿做空', `[plus, minus, adx] = ta.dmi(input.int(14, "周期", minval=1), 14)\nstrong = adx > input.int(20, "ADX 至少多少", minval=5, maxval=60)\ngoLong = strong and ta.crossover(plus, minus)\ngoShort = strong and ta.crossunder(plus, minus)\n`],
+  ['s-triple-ema', '三均线策略', 'triple ema', '短中长三条均线由上到下排好做多，反过来做空', `a = ta.ema(close, input.int(10, "短线", minval=1))\nb = ta.ema(close, input.int(20, "中线", minval=1))\nc = ta.ema(close, input.int(50, "长线", minval=1))\nplot(a, "短线", color=color.orange)\nplot(b, "中线", color=color.blue)\nplot(c, "长线", color=color.purple)\ngoLong = a > b and b > c and not (a[1] > b[1] and b[1] > c[1])\ngoShort = a < b and b < c and not (a[1] < b[1] and b[1] < c[1])\n`],
 ];
 
 export const LIBRARY: readonly LibraryItem[] = [
-  { name: 'K 线形态', group: '形态识别', alias: 'candlestick patterns 蜡烛 吞没 锤子 十字星 启明星 黄昏星 孕线 乌云 三只乌鸦 红三兵', about: '自动标出吞没、锤子线、启明星等 34 种，每种能单独开关', source: candles },
-  { name: '图表形态', group: '形态识别', alias: 'chart patterns 双顶 双底 头肩 三角形 楔形 旗形 矩形 杯柄 三重顶 艾略特', about: '自动找双顶双底、头肩、三角形、楔形、旗形、杯柄等', source: shapes },
-  { name: '分形', group: '形态识别', alias: 'williams fractals 顶分形 底分形', about: '标出比左右都高或都低的那一根', source: fractals },
-  { name: '均线交叉信号', group: '形态识别', alias: 'ma cross 金叉 死叉', about: '两条均线，交叉的地方标金叉和死叉', source: cross },
-  { name: '之字转向', group: '自动画线', alias: 'zigzag zig zag', about: '把主要的高点和低点连起来，写出每段涨跌多少', source: zig },
-  { name: '自动趋势线', group: '自动画线', alias: 'auto trendlines', about: '自动画出最近的上升支撑线和下降压力线', source: trends },
-  { name: '自动斐波那契回撤', group: '自动画线', alias: 'auto fib retracement', about: '在最近一段走势上画好回撤位', source: fibs },
-  { name: '自动斐波那契扩展', group: '自动画线', alias: 'auto fib extension', about: '用最近三个转折点，估计下一段的目标', source: fibx },
-  { name: '自动音叉', group: '自动画线', alias: 'auto pitchfork', about: '用最近三个转折点画安德鲁音叉', source: fork },
-  { name: '自动关键价位', group: '自动画线', alias: 'auto key levels support resistance 支撑 压力 阻力', about: '找出多次碰到的支撑和压力，写出碰过几次', source: levels },
-  { name: '线性回归通道', group: '自动画线', alias: 'linear regression channel', about: '最近一段的中心线和上下边', source: regress },
-  { name: '前一天、周、月的高低点', group: '自动画线', alias: 'previous day week month high low 昨高 昨低', about: '把昨天、上周、上个月的最高最低画在图上', source: olds },
-  { name: '新高新低', group: '自动画线', alias: '52 week high low all time high rolling 年内新高 历史新高', about: '最近一年或任意根数里的最高最低，创新高新低时标出来', source: peaks },
-  ...strategies.map(([name, alias, about, body]): LibraryItem => ({ name, group: '策略', alias, about, source: S(name, body) })),
+  { id: 'candlestick-patterns', name: 'K 线形态', group: '形态识别', alias: 'candlestick patterns 蜡烛 吞没 锤子 十字星 启明星 黄昏星 孕线 乌云 三只乌鸦 红三兵', about: '自动标出吞没、锤子线、启明星等 34 种，每种能单独开关', source: candles },
+  { id: 'chart-patterns', name: '图表形态', group: '形态识别', alias: 'chart patterns 双顶 双底 头肩 三角形 楔形 旗形 矩形 杯柄 三重顶 艾略特', about: '自动找双顶双底、头肩、三角形、楔形、旗形、杯柄等', source: shapes },
+  { id: 'williams-fractals', name: '分形', group: '形态识别', alias: 'williams fractals 顶分形 底分形', about: '标出比左右都高或都低的那一根', source: fractals },
+  { id: 'ma-cross', name: '均线交叉信号', group: '形态识别', alias: 'ma cross 金叉 死叉', about: '两条均线，交叉的地方标金叉和死叉', source: cross },
+  { id: 'zigzag-zig-zag', name: '之字转向', group: '自动画线', alias: 'zigzag zig zag', about: '把主要的高点和低点连起来，写出每段涨跌多少', source: zig },
+  { id: 'auto-trendlines', name: '自动趋势线', group: '自动画线', alias: 'auto trendlines', about: '自动画出最近的上升支撑线和下降压力线', source: trends },
+  { id: 'auto-fib-retracement', name: '自动斐波那契回撤', group: '自动画线', alias: 'auto fib retracement', about: '在最近一段走势上画好回撤位', source: fibs },
+  { id: 'auto-fib-extension', name: '自动斐波那契扩展', group: '自动画线', alias: 'auto fib extension', about: '用最近三个转折点，估计下一段的目标', source: fibx },
+  { id: 'auto-pitchfork', name: '自动音叉', group: '自动画线', alias: 'auto pitchfork', about: '用最近三个转折点画安德鲁音叉', source: fork },
+  { id: 'auto-key-levels', name: '自动关键价位', group: '自动画线', alias: 'auto key levels support resistance 支撑 压力 阻力', about: '找出多次碰到的支撑和压力，写出碰过几次', source: levels },
+  { id: 'linear-regression-channel', name: '线性回归通道', group: '自动画线', alias: 'linear regression channel', about: '最近一段的中心线和上下边', source: regress },
+  { id: 'previous-day-week', name: '前一天、周、月的高低点', group: '自动画线', alias: 'previous day week month high low 昨高 昨低', about: '把昨天、上周、上个月的最高最低画在图上', source: olds },
+  { id: '52-week-high', name: '新高新低', group: '自动画线', alias: '52 week high low all time high rolling 年内新高 历史新高', about: '最近一年或任意根数里的最高最低，创新高新低时标出来', source: peaks },
+  ...strategies.map(([id, name, alias, about, body]): LibraryItem => ({ id, name, group: '策略', alias, about, source: S(name, body) })),
 ];
 const plain = (s: string) => s.toLowerCase();
 /** 数字越小越靠前，-1 是不匹配 */
 export function libraryScore(i: LibraryItem, q: string) { const t = plain(q.trim()); return !t ? 0 : plain(i.name).includes(t) ? 1 : plain(i.alias).includes(t) ? 2 : plain(i.about).includes(t) ? 4 : -1; }
+export const kitKey = (i: LibraryItem) => `kit:${i.id}`;
+/** 收藏自己的脚本时记什么。没改过的自带脚本算同一个，不会收藏出两条 */
+export const starKey = (s: { id: string; source: string }) => { const kit = LIBRARY.find(i => i.source.trim() === s.source.trim()); return kit ? kitKey(kit) : `pine:${s.id}`; };

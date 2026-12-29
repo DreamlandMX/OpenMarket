@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } fr
 import { scriptName, type Script } from '@om/shared';
 import { allWhole, showDay, stamp } from '../lib/dates.ts';
 import { fixed, tone } from '../lib/labels.ts';
-import type { ScriptEngine } from '../pine/engine.ts';
+import { useHold, type ScriptEngine } from '../pine/engine.ts';
 import { amount, money } from '../pine/paint.ts';
 import type { Backtest, Deal } from '../pine/result.ts';
 import { Trials } from './Trials.tsx';
@@ -15,7 +15,7 @@ const plain = (v: number) => money(v).replace(/^[+−]/, '');
 type Tab = 'sum' | 'list' | 'try';
 interface Props { engine: ScriptEngine; id: string; /** 图上的全部策略 */ all: Script[]; digits: number; /** 图上是比值 */ ratio: boolean; onPick: (id: string) => void; onInputs: (id: string) => void; onSeek: (time: number) => void; onClose: () => void }
 export function BacktestPanel({ engine, id, all, digits, ratio, onPick, onInputs, onSeek, onClose }: Props) {
-  const { runs, deals, paused } = useSyncExternalStore(engine.subscribe, engine.state), run = runs[id], test = run?.result?.backtest;
+  const { runs, deals, paused } = useSyncExternalStore(engine.subscribe, engine.state), run = runs[id], test = run?.result?.backtest; useHold(engine, [id]);
   const [tab, setTab] = useState<Tab>(() => { const t = localStorage.getItem(TAB); return t === 'list' || t === 'try' ? t : 'sum'; }), [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT)) || 340), panel = useRef<HTMLElement>(null);
   const script = all.find(s => s.id === id), pick = (t: Tab) => { localStorage.setItem(TAB, t); setTab(t); };
   // 换了参数重新算的那一会儿，试过的结果还要留着

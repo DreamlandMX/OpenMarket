@@ -14,12 +14,20 @@ const ins = (id: string, code: string, kind: Instrument['kind'], underlying = co
 const ALL = [ins('bitget:NVDAUSDT', 'NVDA', 'stock-perp'), ins('hl:xyz:NVDA', 'NVDA', 'stock-perp'), ins('hl:BTC', 'BTC', 'crypto-perp'), ins('binance:BTCUSDT', 'BTC/USDT', 'crypto-spot'), ins('binance:ETHBTC', 'ETH/BTC', 'crypto-spot')];
 it('自选导出再导入一样', () => {
   const l = { id: 'x', name: '科技', items: ['#美股', 'bitget:NVDAUSDT', '#币', 'hl:BTC', 'ratio:hl:BTC|bitget:NVDAUSDT'] }, text = listText(l, { 'hl:BTC': 'red' }, { 'hl:BTC': '看\t6 万\n突破', 'bitget:NVDAUSDT': '财报' });
-  expect(parseList(text, ALL)).toEqual({ items: l.items, flags: { 'hl:BTC': 'red' }, notes: { 'hl:BTC': '看 6 万 突破', 'bitget:NVDAUSDT': '财报' }, unknown: [], over: 0 });
+  expect(parseList(text, ALL)).toEqual({ items: l.items, flags: { 'hl:BTC': 'red' }, notes: { 'hl:BTC': '看 6 万 突破', 'bitget:NVDAUSDT': '财报' }, unknown: [], same: 0, over: 0 });
 });
 it('认得别处导出的代码表，认不出的列出来，重复的只留一个', () => {
   expect(parseList('###SECTION 1,NASDAQ:NVDA,BINANCE:BTCUSDT,HYPERLIQUID:BTC,FOO:ZZZ\nNVDA', ALL)).toMatchObject({ items: ['#SECTION 1', 'bitget:NVDAUSDT', 'binance:BTCUSDT', 'hl:BTC'], unknown: ['FOO:ZZZ'] });
   expect(findCode('BTC', ALL)).toBe('hl:BTC'); expect(findCode('ETHBTC', ALL)).toBe('binance:ETHBTC'); expect(findCode('', ALL)).toBeUndefined();
-  const many = Array.from({ length: 205 }, (_, i) => ins(`hl:T${i}`, `T${i}`, 'crypto-perp')); expect(parseList(many.map(i => i.id).join('\n'), many)).toMatchObject({ over: 5, unknown: [] });
+  const many = Array.from({ length: 2005 }, (_, i) => ins(`hl:T${i}`, `T${i}`, 'crypto-perp')); expect(parseList(many.map(i => i.id).join('\n'), many)).toMatchObject({ over: 5, unknown: [] });
+});
+it('美股和指数不会认成同名的币，指数、期货对到同一标的的合约', () => {
+  const all = [...ALL, ins('hl:SPX', 'SPX', 'crypto-perp'), ins('bitget:FUSDT', 'F', 'crypto-perp'), ins('bitget:SP500USDT', 'SP500', 'index-perp'), ins('hl:xyz:SP500', 'SP500', 'index-perp'), ins('hl:xyz:XYZ100', 'XYZ100', 'index-perp'), ins('bitget:XAUUSDT', 'XAU', 'commodity-perp'), ins('hl:xyz:GOLD', 'GOLD', 'commodity-perp'), ins('bitget:BRKBUSDT', 'BRKB', 'stock-perp'), ins('bitget:SKHYNIXUSDT', 'SKHYNIX', 'stock-perp'), ins('bitget:VUSDT', 'V', 'stock-perp'), ins('cap:BTC.D', 'BTC.D', 'share' as Instrument['kind'])], to = (t: string) => findCode(t, all);
+  expect(['NYSE:F', 'KRX:F', 'LSE:V', 'TVC:IXIC', 'HKEX:HTI1!', 'NASDAQ:BTC'].map(to)).toEqual(Array(6).fill(undefined));
+  expect(['TVC:SPX', 'BLACKBULL:SPX500', 'OANDA:SPX500USD', 'CME_MINI:ES1!'].map(to)).toEqual(Array(4).fill('bitget:SP500USDT'));
+  expect(['HYPERLIQUID:SPX', 'BYBIT:SPXUSDT.P', 'BLACKBULL:NAS100', 'CME_MINI:NQ1!', 'TVC:GOLD', 'NYSE:V', 'NYSE:BRK.B', 'KRX:000660', 'CRYPTOCAP:BTC.D', 'CME:BTC1!', 'CAPITALCOM:NVDA'].map(to)).toEqual(['hl:SPX', 'hl:SPX', 'hl:xyz:XYZ100', 'hl:xyz:XYZ100', 'bitget:XAUUSDT', 'bitget:VUSDT', 'bitget:BRKBUSDT', 'bitget:SKHYNIXUSDT', 'cap:BTC.D', 'hl:BTC', 'bitget:NVDAUSDT']);
+  expect(['BINANCE:BTCUSDT/TVC:GOLD', 'NASDAQ:NVDA-TVC:SPX', 'NYSE:F/TVC:GOLD', 'TVC:GOLD/TVC:GOLD', 'TVC:GOLD*2/TVC:SPX', '(NASDAQ:NVDA+NYSE:V)/TVC:SPX'].map(to)).toEqual(['ratio:binance:BTCUSDT|bitget:XAUUSDT', 'spread:bitget:NVDAUSDT|bitget:SP500USDT', undefined, undefined, undefined, undefined]);
+  expect(parseList('###\u2064股票,TVC:SPX,CME_MINI:ES1!,NYSE:F', all)).toEqual({ items: ['#股票', 'bitget:SP500USDT'], flags: {}, notes: {}, unknown: ['NYSE:F'], same: 1, over: 0 });
 });
 it('点列标题：先从大到小，再反过来，第三下恢复', () => {
   let s = nextSort(null, 'pct'); expect(s).toEqual({ by: 'pct', down: true }); s = nextSort(s, 'pct'); expect(s).toEqual({ by: 'pct', down: false }); expect(nextSort(s, 'pct')).toBeNull(); expect(nextSort(s, 'name')).toEqual({ by: 'name', down: false });

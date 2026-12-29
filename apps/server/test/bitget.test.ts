@@ -52,9 +52,11 @@ it('上市前只问一次就停', async () => {
   expect(await times('1m', LISTED - 9000 * MIN, LISTED - MIN)).toEqual([]);
   expect(asked).toHaveLength(1);
 });
-it('只列出股票类合约，名称和分类正确', async () => {
+it('列出股票类和加密货币的合约，名称和分类正确', async () => {
   expect((await bitget.listInstruments()).map(i => [i.id, i.code, i.name, i.kind, i.priceTick])).toEqual([
-    ['bitget:NVDAUSDT', 'NVDA', '英伟达', 'stock-perp', 0.05], ['bitget:STXSTOCKUSDT', 'STX', '希捷', 'stock-perp', 0.01], ['bitget:XAUUSDT', 'XAU', '黄金', 'commodity-perp', 0.1]]);
+    ['bitget:NVDAUSDT', 'NVDA', '英伟达', 'stock-perp', 0.05], ['bitget:STXSTOCKUSDT', 'STX', '希捷', 'stock-perp', 0.01], ['bitget:XAUUSDT', 'XAU', '黄金', 'commodity-perp', 0.1], ['bitget:BTCUSDT', 'BTC', '比特币', 'crypto-perp', 0.1]]);
+  // 加密合约的历史早得多
+  expect(bitget.earliest('1d', NOW, 'NVDAUSDT')).toBe(Date.UTC(2025, 0, 1)); expect(bitget.earliest('1d', NOW, 'BTCUSDT')).toBe(Date.UTC(2019, 6, 1));
 });
 it('取到一半不要了：马上停手，不会有没人接的错误（测试工具遇到会报失败）', async () => {
   const stop = new AbortController(), got = bitget.getCandles('NVDAUSDT', '1m', [NOW - 60 * DAY, NOW], { signal: stop.signal }).catch(e => e.name);

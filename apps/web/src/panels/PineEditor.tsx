@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from 'react';
 import { MAX_SOURCE, scriptName, type Script } from '@om/shared';
-import type { ScriptEngine } from '../pine/engine.ts';
+import { useHold, type ScriptEngine } from '../pine/engine.ts';
 import { SAMPLES } from '../pine/samples.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Menu } from '../ui/Menu.tsx';
@@ -13,13 +13,15 @@ function load(): Saved {
     return { height: Number(v.height) || 300, drafts: Object.fromEntries(Object.entries(v.drafts ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string')) };
   } catch { return { height: 300, drafts: {} }; }
 }
+/** 脚本删掉以后，没保存的修改也不留 */
+export function forget(id: string): void { const s = load(); if (id in s.drafts) { delete s.drafts[id]; localStorage.setItem(KEY, JSON.stringify(s)); } }
 
 interface Props { engine: ScriptEngine; /** 正在编辑的脚本，null 是还没保存过的新脚本 */ current: string | null; onCurrent: (id: string | null) => void; onInputs: (id: string) => void; /** 从图上拿掉，forever 是整个删掉 */ onDrop: (id: string, forever?: boolean) => void; /** 看策略的回测结果 */ onTest: (id: string) => void; /** 用这份脚本筛自选表 */ onScreen: (s: Script) => void; onClose: () => void }
 export function PineEditor({ engine, current, onCurrent, onInputs, onDrop, onTest, onScreen, onClose }: Props) {
   const { scripts, runs, ready } = useSyncExternalStore(engine.subscribe, engine.state);
   const [saved, setSaved] = useState(load), [message, setMessage] = useState(''), [sure, setSure] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null), gutter = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null);
-  const script = scripts.find(s => s.id === current), id = script?.id ?? NEW, run = script?.on ? runs[script.id] : undefined;
+  const script = scripts.find(s => s.id === current), id = script?.id ?? NEW, run = script?.on ? runs[script.id] : undefined; useHold(engine, script ? [script.id] : []);
   const text = saved.drafts[id] ?? script?.source ?? '', dirty = text !== (script?.source ?? ''), lines = text.split('\n').length, badLine = !dirty ? run?.error?.line : undefined;
 
   // 打字时不必每个字都写盘
@@ -31,6 +33,9 @@ export function PineEditor({ engine, current, onCurrent, onInputs, onDrop, onTes
   useLayoutEffect(sync);
 
   const draft = (key: string, value: string | undefined) => setSaved(s => { const { [key]: _, ...drafts } = s.drafts; return { ...s, drafts: value === undefined ? drafts : { ...drafts, [key]: value } }; });
+  // 在别处（比如指标窗口）删掉的脚本，这里的草稿也跟着去掉
+  const known = useRef(scripts);
+  useEffect(() => { for (const s of known.current) if (!scripts.some(x => x.id === s.id)) draft(s.id, undefined); known.current = scripts; }, [scripts]);
   const edit = (value: string) => { setMessage(''); draft(id, value === script?.source ? undefined : value); };
   const commit = (on: boolean): boolean => {
     if (!text.trim()) return false;

@@ -11,22 +11,23 @@ import { ColorMenu } from '../ui/ColorMenu.tsx';
 import { Icon, Star } from '../ui/Icon.tsx';
 import { Menu } from '../ui/Menu.tsx';
 import { pineProblem } from '../lib/community.ts';
-import { LIBRARY, libraryScore, type LibraryItem } from '../pine/library.ts';
+import { kitKey, LIBRARY, libraryScore, starKey, type LibraryItem } from '../pine/library.ts';
 
 const TABS = ['全部', '收藏', '趋势', '震荡', '成交量', '波动', '财务和资金', '形态识别', '自动画线', '策略', '我的脚本', '从 TradingView 导入'] as const;
 
 /** 这几类是脚本，不能套在别的指标上 */
 const OWN = new Set<string>(['形态识别', '自动画线', '策略', '我的脚本', '从 TradingView 导入']);
 
-interface Props { /** 用自己的脚本筛自选表 */ onScreen: (s: Script) => void; settings: IndicatorSettings; onAdd: (code: string) => void; onStar: (code: string) => void; scripts: EngineState; panes: number; /** 加在哪个指标上，只列得出能套的 */ on?: Added | FromPine | undefined; /** 放到图上，返回不能放的原因 */ onScript: (s: Script) => string; onCode: (id: string | null) => void; onClose: () => void }
-export function IndicatorDialog({ settings: { items, favorites }, onAdd, onStar, scripts, panes, on, onScript, onCode, onScreen, onClose }: Props) {
+interface Props { /** 用自己的脚本筛自选表 */ onScreen: (s: Script) => void; settings: IndicatorSettings; onAdd: (code: string) => void; onStar: (code: string) => void; scripts: EngineState; panes: number; /** 加在哪个指标上，只列得出能套的 */ on?: Added | FromPine | undefined; /** 放到图上，返回不能放的原因 */ onScript: (s: Script) => string; onCode: (id: string | null) => void; /** 整个删掉，不只是从图上拿掉 */ onDrop: (id: string) => void; onClose: () => void }
+export function IndicatorDialog({ settings: { items, favorites }, onAdd, onStar, scripts, panes, on, onScript, onCode, onDrop, onScreen, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null), listBox = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
-  const [q, setQ] = useState(''), [tab, setTab] = useState<typeof TABS[number]>('全部'), [at, setAt] = useState(0), [message, setMessage] = useState('');
+  const [q, setQ] = useState(''), [tab, setTab] = useState<typeof TABS[number]>('全部'), [at, setAt] = useState(0), [message, setMessage] = useState(''), /** 正在问要不要删的脚本 */ [asking, setAsking] = useState<string | null>(null);
   useEffect(() => { dialog.current!.showModal(); input.current!.focus(); }, []);
   const tabs = on ? TABS.filter(t => !OWN.has(t) && t !== '成交量' && t !== '财务和资金') : TABS;
   const shown = ALL.filter(d => (!on || canFeed(d.code)) && (tab === '全部' || (tab === '收藏' ? favorites.includes(d.code) : d.group === tab))).map(d => ({ d, s: score(d, q) })).filter(x => x.s >= 0).sort((a, b) => a.s - b.s).map(x => x.d);
-  const mine = on ? [] : tab === '全部' || tab === '我的脚本' ? scripts.scripts.filter(s => scriptName(s.source).toLowerCase().includes(q.trim().toLowerCase())) : [];
-  const kits = on || tab === '我的脚本' || tab === '收藏' ? [] : LIBRARY.filter(i => tab === '全部' ? q.trim() : i.group === tab).map(i => ({ i, s: libraryScore(i, q) })).filter(x => x.s >= 0).sort((a, b) => a.s - b.s).map(x => x.i), total = shown.length + kits.length + mine.length;
+  const liked = (key: string) => favorites.includes(key);
+  const mine = on ? [] : tab === '全部' || tab === '我的脚本' || tab === '收藏' ? scripts.scripts.filter(s => (tab !== '收藏' || liked(`pine:${s.id}`)) && scriptName(s.source).toLowerCase().includes(q.trim().toLowerCase())) : [];
+  const kits = on || tab === '我的脚本' ? [] : LIBRARY.filter(i => tab === '全部' ? q.trim() : tab === '收藏' ? liked(kitKey(i)) : i.group === tab).map(i => ({ i, s: libraryScore(i, q) })).filter(x => x.s >= 0).sort((a, b) => a.s - b.s).map(x => x.i), total = shown.length + kits.length + mine.length;
   const copyOf = (i: LibraryItem) => scripts.scripts.find(s => s.source.trim() === i.source.trim());
   /** 自带的脚本，放到图上时存成自己的一份；以前放过、没改过代码的接着用 */
   const addKit = (i: LibraryItem) => { if (scripts.ready) addScript(copyOf(i) ?? { id: crypto.randomUUID(), source: i.source.trim(), on: false, hidden: false, inputs: {} }); else setMessage('正在读取脚本，请稍等'); };
@@ -40,7 +41,8 @@ export function IndicatorDialog({ settings: { items, favorites }, onAdd, onStar,
     setCame(bad ? null : s.id); setMessage(bad || (s.on ? '这个脚本已经在图上' : `已添加${scriptName(source)}`));
   };
   const paste = async () => { let text: string; try { text = await navigator.clipboard.readText(); } catch { setMessage('浏览器没让读剪贴板。直接按 Ctrl + V 也可以'); return; } take(text); };
-  useEffect(() => setAt(0), [q, tab]);
+  useEffect(() => { setAt(0); setAsking(null); }, [q, tab]);
+  const drop = (s: Script) => { const name = scriptName(s.source); if (liked(`pine:${s.id}`)) onStar(`pine:${s.id}`); onDrop(s.id); setAsking(null); setMessage(`已删除 ${name}`); input.current!.focus(); };
   useEffect(() => { listBox.current?.children[at]?.scrollIntoView({ block: 'nearest' }); }, [at]);
   const add = (d: IndicatorDef) => { const no = refuse(d.code, items, panes); setMessage(no || `已添加${d.name}`); if (!no) onAdd(d.code); };
 
@@ -57,17 +59,19 @@ export function IndicatorDialog({ settings: { items, favorites }, onAdd, onStar,
     <div className="ibody"><nav className="cats" aria-label="指标分类">{tabs.map(t => <button key={t} className={t === tab ? 'on' : ''} aria-pressed={t === tab} onClick={() => { setTab(t); setMessage(''); if (t === '从 TradingView 导入') setQ(''); }}>{t}</button>)}</nav>
     <div className="scroll results" ref={listBox}>
       {shown.map((d, n) => { const count = items.filter(a => a.code === d.code).length; return <div key={d.code} className={`res ${n === at ? 'on' : ''}`} onMouseMove={() => { if (n !== at) setAt(n); }}>
-        <Star on={favorites.includes(d.code)} label={d.name} hint={['收藏', '取消收藏']} onClick={() => onStar(d.code)} />
+        <Star on={liked(d.code)} label={d.name} hint={['收藏', '取消收藏']} onClick={() => onStar(d.code)} />
         <button className="row r ir" onClick={() => add(d)} title={`添加${d.name}`}><span><b>{d.name}</b><em>{d.code}</em><small>{d.about}</small></span><span className="count">{count ? `已加 ${count} 个` : ''}</span><Icon name="plus" /></button>
       </div>; })}
       {kits.map((k, i) => { const n = shown.length + i; return <div key={k.name} className={`res ${n === at ? 'on' : ''}`} onMouseMove={() => { if (n !== at) setAt(n); }}>
-        <span className="star kit"><Icon name={k.group === '策略' ? 'chart' : k.group === '形态识别' ? 'candle_solid' : 'trend'} /></span>
+        <Star on={liked(kitKey(k))} label={k.name} hint={['收藏', '取消收藏']} onClick={() => onStar(kitKey(k))} />
         <button className="row r ir" onClick={() => addKit(k)} title={`添加${k.name}`}><span><b>{k.name}</b><em>{k.group}</em><small>{k.about}</small></span><span className="count">{copyOf(k)?.on ? '在图上' : ''}</span><Icon name="plus" /></button>
       </div>; })}
-      {mine.map((s, i) => { const n = shown.length + kits.length + i, name = scriptName(s.source); return <div key={s.id} className={`res ${n === at ? 'on' : ''}`} onMouseMove={() => { if (n !== at) setAt(n); }}>
-        <button className="star show" aria-label={`编辑 ${name}`} title="编辑代码" onClick={() => onCode(s.id)}><Icon name="code" /></button>
+      {mine.map((s, i) => { const n = shown.length + kits.length + i, name = scriptName(s.source); return <div key={s.id} className={`res ${n === at ? 'on' : ''}`} onMouseMove={() => { if (n !== at) setAt(n); }}>{asking === s.id ? <div className="askrow" role="group" aria-label={`删除 ${name}`} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAsking(null); input.current!.focus(); } }}><span><b>删除“{name}”？</b><small>{s.on ? '会从图上一起拿掉，代码也删掉，不能撤销' : '代码会删掉，不能撤销'}</small></span><button className="b text" autoFocus onClick={() => { setAsking(null); input.current!.focus(); }}>取消</button><button className="b text bad" onClick={() => drop(s)}>确认删除</button></div> : <>
+        <Star on={liked(starKey(s))} label={name} hint={['收藏', '取消收藏']} onClick={() => onStar(starKey(s))} />
         <button className="row r ir" onClick={() => addScript(s)} title={`添加${name}`}><span><b>{name}</b><em>Pine</em></span><span className="count">{s.on ? '在图上' : ''}</span><Icon name="plus" /></button>
+        <button className="star show" aria-label={`编辑 ${name}`} title="编辑代码" onClick={() => onCode(s.id)}><Icon name="code" /></button>
         <button className="star show" aria-label={`用此脚本筛选：${name}`} title="用此脚本筛选" onClick={() => onScreen(s)}><Icon name="filter" /></button>
+        <button className="star show" aria-label={`删除 ${name}`} title="删除脚本" onClick={() => setAsking(s.id)}><Icon name="trash" /></button></>}
       </div>; })}
       {tab === '我的脚本' && <button className="b text write" onClick={() => onCode(null)}><Icon name="plus" />写新脚本</button>}
       {tab === '从 TradingView 导入' && <div className="hub">
@@ -77,7 +81,7 @@ export function IndicatorDialog({ settings: { items, favorites }, onAdd, onStar,
         {arrived && <p className={`came ${run?.error ? 'bad' : ''}`} role="status"><b>{scriptName(arrived.source)}</b>{run?.error ? `没能画出来：${run.error.text}` : scripts.paused ? '已保存。这种图形上不算脚本，换回普通 K 线就会算' : run?.result && !run.busy && !run.done ? '已画到图上' : `正在计算${run?.done ? ` ${Math.floor(run.done * 100)}%` : ''}`}<button className="b text" onClick={() => onCode(arrived.id)}>查看代码</button></p>}
         <p className="note">作者没公开代码的脚本拿不过来。公开的也不是每个都能跑，用到这里还不支持的功能时会写明原因。</p>
       </div>}
-      {!total && tab !== '从 TradingView 导入' && <p className="note">{tab === '我的脚本' && !q ? '还没有脚本。可以从左边的“从 TradingView 导入”添加，或者自己写。' : tab === '收藏' && !q ? '还没有收藏。点指标前面的星标就能收藏。' : '没有找到匹配的指标'}</p>}
+      {!total && tab !== '从 TradingView 导入' && <p className="note">{tab === '我的脚本' && !q ? '还没有脚本。可以从左边的“从 TradingView 导入”添加，或者自己写。' : tab === '收藏' && !q ? '还没有收藏。点名称前面的星标就能收藏，指标、策略和脚本都行。' : '没有找到匹配的指标'}</p>}
     </div></div>
   </dialog>;
 }

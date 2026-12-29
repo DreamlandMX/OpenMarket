@@ -8,7 +8,7 @@ export function fromTimeframe(t: string): Interval | undefined {
   return intervalOf(Number(m[1] || 1), m[2] === 'M' ? 'M' : m[2] === 'D' ? 'd' : m[2] === 'W' ? 'w' : 'm');
 }
 const plain = (id: string) => { if (isCap(id)) return nativeOf(id); const p = pairOf(id), codes = (p?.legs ?? [id]).map(x => nativeOf(x).split(':').at(-1)!); return p ? written(p.op, codes) : codes[0]!; };
-export const tickerOf = (i: Instrument) => `${{ bitget: 'BITGET', hl: 'HYPERLIQUID', binance: 'BINANCE', ratio: 'RATIO', spread: 'SPREAD', calc: 'CALC', cap: 'CRYPTOCAP' }[providerOf(i.id)] ?? providerOf(i.id).toUpperCase()}:${plain(i.id)}`;
+export const tickerOf = (i: Instrument) => `${{ bitget: 'BITGET', hl: 'HYPERLIQUID', binance: 'BINANCE', ratio: 'RATIO', spread: 'SPREAD', calc: 'CALC', cap: 'CRYPTOCAP', binancef: 'BINANCE', cboe: 'TVC' }[providerOf(i.id)] ?? providerOf(i.id).toUpperCase()}:${plain(i.id)}`;
 export const infoOf = (i: Instrument): Info => ({ ticker: tickerOf(i), name: i.name, tick: i.priceTick, digits: i.pricePrecision, currency: !i.legs && /USDT$/.test(plain(i.id)) ? 'USDT' : 'USD', stock: i.kind === 'stock' });
 export const pack = (bars: Candle[], interval: Interval): Packed => { const p = new Float64Array(bars.length * 7); bars.forEach((b, i) => p.set([b.time, nextTime(interval, b.time) - 1, b.open, b.high, b.low, b.close, b.volume], i * 7)); return p; };
 
@@ -16,8 +16,10 @@ export const pack = (bars: Candle[], interval: Interval): Packed => { const p = 
 export function findInstrument(ticker: string, all: Instrument[], active: Instrument): Instrument | undefined {
   const want = ticker.slice(ticker.lastIndexOf(':') + 1).toUpperCase().replace(/\.P$/, '').replaceAll('/', '');
   const rank = (i: Instrument) => { const code = i.code.toUpperCase().replaceAll('/', ''); return plain(i.id).toUpperCase().replaceAll('/', '') === want ? 0 : code === want ? 1 : i.underlying.toUpperCase() === want ? 2 : i.underlying.toUpperCase() === want.replace(/USDT?$/, '') ? 3 : 9; };
-  if (rank(active) < 9) return active;
-  const near = (i: Instrument) => providersOf(active.id).includes(providerOf(i.id)) ? 0 : 1.5;
+  // 写明了交易所就用那一家的，例如 BINANCE:BTCUSDT。.P 是合约，那家没有合约就不算
+  const house = ticker.includes(':') ? ticker.slice(0, ticker.lastIndexOf(':') + 1).toUpperCase() : '', own = (i: Instrument) => !!house && tickerOf(i).startsWith(house) && (!/\.P$/i.test(ticker) || i.kind.endsWith('-perp'));
+  if (rank(active) < 9 && (!house || own(active) || !all.some(i => own(i) && rank(i) < 9))) return active;
+  const near = (i: Instrument) => (own(i) ? -9 : 0) + (providersOf(active.id).includes(providerOf(i.id)) ? 0 : 1.5);
   return all.filter(i => rank(i) < 9).sort((a, b) => rank(a) + near(a) - rank(b) - near(b))[0];
 }
 

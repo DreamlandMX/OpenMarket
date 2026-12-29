@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { INTERVALS, scriptName, TEXT_SIZES, type Interval, type PlotLook, type Script, type TextSize } from '@om/shared';
 import { currentZone, inputStamp, isWhole, parseStamp, stamp } from '../lib/dates.ts';
 import { intervalLabel } from '../lib/labels.ts';
-import type { ScriptEngine } from '../pine/engine.ts';
+import { useHold, type ScriptEngine } from '../pine/engine.ts';
 import { fromTimeframe, toTimeframe } from '../pine/market.ts';
 import type { Input, Plot } from '../pine/result.ts';
 import { artKey, ARTS, artsOf, dropLook, inkOfPlot, MAX_ONES, onesOf, partsOf, withLook, type ArtPart, type One } from '../pine/looks.ts';
@@ -21,7 +21,7 @@ const PAGES = ['inputs', 'looks'] as const, DASHES = { solid: '实线', dashed: 
 /** 脚本用 input 声明的参数，改了马上重算；还有每条线的样子，改了不用重算 */
 export function PineInputs({ engine, id, frames, onFrames, onArt, nameOf, onClose }: { engine: ScriptEngine; id: string; /** 单独改某一个图形 */ onArt: (mark: string) => void; /** 品种怎么叫 */ nameOf: (symbol: string) => string; frames: string | undefined; onFrames: (v: string | undefined) => void; onClose: () => void }) {
   const { scripts, runs } = useSyncExternalStore(engine.subscribe, engine.state), dialog = useRef<HTMLDialogElement>(null), [round, setRound] = useState(0), [page, pick] = useTab('om.pineset', PAGES);
-  const script = scripts.find(s => s.id === id), run = runs[id], inputs = run?.inputs ?? [];
+  const script = scripts.find(s => s.id === id), run = runs[id], inputs = run?.inputs ?? []; useHold(engine, [id]);
   useAside(dialog);
   const set = (i: Input, v: Value) => {
     if (!script) return;

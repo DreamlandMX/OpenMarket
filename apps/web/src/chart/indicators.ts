@@ -1,3 +1,4 @@
+import { drawShade, easeOf, hueOf, shade, stepOf, weaker } from './shades.ts';
 import { ownAxis } from './axis.ts';
 import { moveOf, usesPrev } from './look.ts';
 import { registerIndicator, type Chart, type IndicatorCreate, type IndicatorFigure } from 'klinecharts';
@@ -12,7 +13,7 @@ export type From = PriceKey | { id: string; line: string } | FromPine
 /** 脚本画的一条线。main 是画在 K 线上，name 是当时的名称，脚本还没算完时也说得出来 */
 export interface FromPine { pine: string; line: string; main: boolean; name: string }
 export interface LineLook { off?: boolean; dash?: boolean; width?: number }
-export interface IndicatorSettings { items: Added[]; favorites: string[]; /** K 线上的指标名称是否收起 */ folded: boolean }
+export interface IndicatorSettings { items: Added[]; /** 指标的代号；自带的脚本是 kit:编号，自己的脚本是 pine:编号 */ favorites: string[]; /** K 线上的指标名称是否收起 */ folded: boolean }
 
 /** K 线那一格 */
 export const MAIN = 'candle_pane';
@@ -39,7 +40,7 @@ export const canColor = (l: Line) => !l.tone;
 export const colorOf = (d: IndicatorDef, a: Added, i: number) => {
   const l = d.lines[i]!;
   if (l.tone) return l.tone === 'down' ? '--down' : '--up';
-  return a.colors[i] ?? PALETTE[d.lines.slice(0, i).filter(canColor).length % PALETTE.length]!;
+  return a.colors[i] ?? hueOf(d.code, l.key) ?? PALETTE[d.lines.slice(0, i).filter(canColor).length % PALETTE.length]!;
 };
 
 /** 来源是图上哪个指标 */
@@ -138,7 +139,7 @@ export function parse(raw: string | null): IndicatorSettings {
     // 来源不在了、绕回自己或者套得太深的去掉。去掉一个可能带走套在它上面的
     const sound = (x: Added) => { if (typeof x.from !== 'object' || 'pine' in x.from) return true; const p = parentOf(x, items), chain = chainOf(x, items), key = x.from.line; return !!p && feedLines(indicatorOf(p.code)!).some(l => l.key === key) && chain.length <= MAX_CHAIN && !parentOf(chain.at(-1)!, items); };
     for (let bad = items.findIndex(x => !sound(x)); bad >= 0; bad = items.findIndex(x => !sound(x))) items.splice(bad, 1);
-    return { items, favorites: Array.isArray(v.favorites) ? ALL.map(d => d.code).filter(c => v.favorites.includes(c)) : [], folded: v.folded === true };
+    return { items, favorites: Array.isArray(v.favorites) ? [...ALL.map(d => d.code).filter(c => v.favorites.includes(c)), ...new Set<string>(v.favorites.filter((c: unknown) => typeof c === 'string' && /^(kit|pine):[\w-]{1,80}$/.test(c)))].slice(0, 1000) : [], folded: v.folded === true };
   } catch { return first; }
 }
 const isFrom = (v: unknown): v is From => {
@@ -161,7 +162,7 @@ type Row = Record<string, number>;
 /** 对比品种上的指标不按主图的 K 线算，到这里取算好的 */
 export const foreign = new Map<string, (bars: readonly { timestamp: number }[]) => Row[]>();
 export interface Rows { key: string; /** 数据变一次就换一个 */ rev: number }
-interface Extra { mute: string; /** 成交量分布要用的颜色 */ tones?: Tones; /** 图表库改设置时会跳过 undefined、把对象合在一起，所以没有时写 null，来源存成一串字，不然旧的会留下来 */ rows: Rows | null; feed: string; /** 不画的线 */ off: readonly string[]; /** 成交量柱单独选过的颜色 */ up?: string | null; down?: string | null }
+interface Extra { mute: string; /** 成交量分布要用的颜色 */ tones?: Tones; /** 图表库改设置时会跳过 undefined、把对象合在一起，所以没有时写 null，来源存成一串字，不然旧的会留下来 */ rows: Rows | null; feed: string; /** 不画的线 */ off: readonly string[]; /** 不分深浅 */ plain: boolean; /** 变弱时用的淡色 */ ease: string | null; /** 抛物线转向在价格下面和上面时的颜色 */ side: readonly [string, string] | null; /** 成交量柱单独选过的颜色 */ up?: string | null; down?: string | null }
 const feedIn = (e: unknown): Feed | undefined => { const f = (e as Extra | undefined)?.feed; return f ? JSON.parse(f) as Feed : undefined; };
 /** 一根大周期的 K 线占着图上好几根，和前一根比就总是没变，所以比前一根大还是小要事先算好 */
 export const MOVE = '$move ';
@@ -172,26 +173,30 @@ const sign = (l: Line, prev: Row | null | undefined, now: Row | null | undefined
 /** 柱子要知道这根 K 线是阴是阳，算完后附在结果里，键名不会和线重名 */
 export const OPEN = '$open', CLOSE = '$close';
 const barOf = (r: Row) => ({ open: r[OPEN] ?? 0, close: r[CLOSE] ?? 0 });
-const figure = (l: Line): IndicatorFigure<Row> => ({
+const figure = (code: string) => (l: Line): IndicatorFigure<Row> => ({
   key: l.key, type: l.type === 'bar' ? 'bar' : l.type === 'dot' ? 'circle' : 'line',
   ...(l.type === 'bar' && { baseValue: 0, styles: ({ data: { prev, current }, defaultStyles, indicator }) => {
     const v = sign(l, prev, current, () => current ? moveOf(barOf(current), prev && barOf(prev), (defaultStyles!.ohlc as { compareRule?: string }).compareRule === 'previous_close') : 0), b = defaultStyles!.bars[0]!;
-    const own = indicator.extendData as Extra | undefined; return { color: v > 0 ? own?.up ?? b.upColor : v < 0 ? own?.down ?? b.downColor : b.noChangeColor };
+    const own = indicator.extendData as Extra | undefined; const color = v > 0 ? own?.up ?? b.upColor : v < 0 ? own?.down ?? b.downColor : b.noChangeColor;
+    return { color: !l.fade || !v || own?.plain ? color : shade(color, weaker(v, stepOf(l.key, prev, current))) };
   } }),
+  ...(easeOf(code) === l.key && { styles: ({ data: { prev, current }, indicator }) => { const ease = (indicator.extendData as Extra | undefined)?.ease; return ease && stepOf(l.key, prev, current) < 0 ? { color: ease } : {}; } }),
+  ...(code === 'SAR' && { styles: ({ data: { current }, indicator }) => { const side = (indicator.extendData as Extra | undefined)?.side, at = current?.[CLOSE]; return side && at !== undefined ? { color: side[at >= (current?.[l.key] ?? 0) ? 0 : 1] } : {}; } }),
   ...(l.type === 'dot' && { attrs: ({ coordinate, barSpace }) => ({ x: coordinate.current.x, y: coordinate.current[l.key]!, r: Math.min(2.5, Math.max(1, barSpace.halfGapBar / 2)) }) }),
 });
 for (const d of ALL) registerIndicator<Row, number, Extra>({
-  name: PREFIX + d.code, shortName: d.code, figures: d.lines.map(figure), shouldFormatBigNumber: d.unit === 'volume', ...(d.code === 'VOL' && { minValue: 0 }),
+  name: PREFIX + d.code, shortName: d.code, figures: d.lines.map(figure(d.code)), shouldFormatBigNumber: d.unit === 'volume', ...(d.code === 'VOL' && { minValue: 0 }),
   shouldUpdate: (a, b) => { const x = a.extendData as Extra | undefined, y = b.extendData as Extra, calc = String(a.calcParams) !== String(b.calcParams) || String(x?.off) !== String(y.off) || JSON.stringify([x?.feed, x?.rows]) !== JSON.stringify([y.feed, y.rows]); return { calc, draw: calc || JSON.stringify([x, a.precision, a.visible, a.zLevel, a.styles]) !== JSON.stringify([y, b.precision, b.visible, b.zLevel, b.styles]) }; },
   calc: (bars, { calcParams, extendData }) => {
     const other = (extendData as Extra | undefined)?.rows, rows: Row[] = other ? foreign.get(other.key)?.(bars) ?? bars.map(() => ({})) : compute(d, bars as Parameters<IndicatorDef['calc']>[0], calcParams, feedIn(extendData));
-    if (!other && d.lines.some(l => l.tone === 'candle')) rows.forEach((r, i) => { r[OPEN] = bars[i]!.open; r[CLOSE] = bars[i]!.close; });
+    if (!other && (d.code === 'SAR' || d.lines.some(l => l.tone === 'candle'))) rows.forEach((r, i) => { r[OPEN] = bars[i]!.open; r[CLOSE] = bars[i]!.close; });
     // 不画的线连数值也去掉，免得占着纵轴的地方
     const off = (extendData as Extra | undefined)?.off ?? []; if (off.length) return rows.map(r => { const v = { ...r }; for (const key of off) delete v[key]; return v; });
     return rows;
   },
-  draw: ({ ctx, chart, indicator, bounding, yAxis }) => {
+  draw: ({ ctx, chart, indicator, bounding, xAxis, yAxis }) => {
     if (isProfile(d.code) && indicator.extendData.tones) drawProfile(d.code, ctx, chart, indicator.calcParams, bounding, indicator.extendData.tones, indicator.precision);
+    if (!indicator.extendData.plain) { const b = chart.getStyles().indicator.bars[0]!; drawShade(d.code, { ctx, chart, rows: indicator.result, width: bounding.width, height: bounding.height, x: i => xAxis.convertToPixel(i), y: v => yAxis.convertToPixel(v), up: b.upColor, down: b.downColor }); }
     if (!d.levels) return false;
     ctx.strokeStyle = indicator.extendData.mute; ctx.lineWidth = 1; ctx.setLineDash([4, 4]); ctx.globalAlpha = 0.5;
     for (const v of d.levels) {
@@ -213,8 +218,10 @@ export function settle(k: Chart, id: string, slot: string, homes: ReadonlyMap<st
   if (moved) k.removeIndicator({ id }); if (joined) ownAxis(k, slot, low, pane);
   return { fresh: !had || moved, moved, at: { paneId: pane, ...(joined && { yAxisId: slot }) } };
 }
+/** 那条线自己的颜色，淡一半多 */
+const faint = (d: IndicatorDef, a: Added, colors: readonly string[]) => { const n = d.lines.findIndex(l => l.key === easeOf(a.code)), c = n < 0 ? undefined : /^#[\da-f]{6}/i.exec(colors[n]!)?.[0]; return c ? `${c}66` : null; };
 /** 让图上的指标和列表一致 */
-export function syncIndicators(k: Chart, items: Added[], price: number, css: (name: string) => string, volume: { up?: string | undefined; down?: string | undefined } = {}, homes: ReadonlyMap<string, string> = new Map(), /** 脚本那条线从哪取，还没算出来时没有 */ outer: (f: FromPine) => Feed | undefined = () => undefined, /** 对比品种的数值从哪取 */ rowsOf: (a: Added) => Rows | undefined = () => undefined) {
+export function syncIndicators(k: Chart, items: Added[], price: number, css: (name: string) => string, volume: { up?: string | undefined; down?: string | undefined; /** 不分深浅 */ plain?: boolean } = {}, homes: ReadonlyMap<string, string> = new Map(), /** 脚本那条线从哪取，还没算出来时没有 */ outer: (f: FromPine) => Feed | undefined = () => undefined, /** 对比品种的数值从哪取 */ rowsOf: (a: Added) => Rows | undefined = () => undefined) {
   // 脚本还没算出来时，套在它上面的先不放
   const shown = items.filter(a => { if (isOverlay(a, items)) return false; const f = pineOf(a, items); return !f || !!outer(f); }), ids = new Set(shown.map(a => a.id)), old = k.getIndicators().filter(i => i.name.startsWith(PREFIX)), paint = (c: string) => c.startsWith('--') ? css(c) : c;
   let panes = false;
@@ -228,7 +235,7 @@ export function syncIndicators(k: Chart, items: Added[], price: number, css: (na
     const of = (type: Line['type']) => d.lines.flatMap((l, i) => l.type === type ? [i] : []);
     const lines = of(undefined), dots = of('dot').map(i => colors[i]!);
     const next: IndicatorCreate<Row, number, Extra> = {
-      id: a.id, name: PREFIX + a.code, ...at, calcParams: a.params, visible: !a.hidden, precision: digits(unitOf(a, items), a.of?.digits ?? price), extendData: { mute: css('--mute'), ...(isProfile(a.code) && { tones: { up: volume.up ?? css('--up'), down: volume.down ?? css('--down'), ink: css('--ink'), panel: css('--panel') } }), rows: rowsOf(a) ?? null, feed: JSON.stringify(feedOf(a, items, f => outer(f)!)) ?? '', off: d.lines.filter((_, i) => isOff(a, i)).map(l => l.key), ...(a.code === 'VOL' && { up: volume.up ? `${volume.up}80` : null, down: volume.down ? `${volume.down}80` : null }) },
+      id: a.id, name: PREFIX + a.code, ...at, calcParams: a.params, visible: !a.hidden, precision: digits(unitOf(a, items), a.of?.digits ?? price), extendData: { mute: css('--mute'), ...(isProfile(a.code) && { tones: { up: volume.up ?? css('--up'), down: volume.down ?? css('--down'), ink: css('--ink'), panel: css('--panel') } }), rows: rowsOf(a) ?? null, feed: JSON.stringify(feedOf(a, items, f => outer(f)!)) ?? '', off: d.lines.filter((_, i) => isOff(a, i)).map(l => l.key), plain: volume.plain === true, ease: volume.plain ? null : faint(d, a, colors), side: a.code === 'SAR' && !a.colors[0] && !volume.plain ? [css('--up'), css('--down')] : null, ...(a.code === 'VOL' && { up: volume.up ? `${volume.up}80` : null, down: volume.down ? `${volume.down}80` : null }) },
       styles: {
         ...(lines.length && { lines: lines.map(i => ({ style: a.lines?.[i]?.dash ? 'dashed' as const : 'solid' as const, smooth: false, size: widthOf(a, i), color: colors[i]!, dashedValue: [5, 4] })) }),
         ...(dots.length && { circles: dots.map(color => ({ style: 'fill' as const, borderStyle: 'solid' as const, borderSize: 0, borderDashedValue: [2, 2], upColor: color, downColor: color, noChangeColor: color })) }),

@@ -1,7 +1,7 @@
 import type { IconName } from '../ui/Icon.tsx';
 
 /** 能固定到侧栏的工具 */
-export const PIN_IDS = ['yields', 'options', 'watch', 'replay', 'compare', 'shot', 'goto', 'keys'] as const;
+export const PIN_IDS = ['today', 'yields', 'options', 'watch', 'replay', 'compare', 'shot', 'goto', 'keys'] as const;
 export type PinId = typeof PIN_IDS[number];
 export interface PinTool { id: PinId; name: string; icon: IconName; on?: boolean; off?: boolean; run: () => void }
 export const PINS = 'om.pins';

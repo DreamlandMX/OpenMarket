@@ -45,6 +45,13 @@ it('卡住 8 秒就结束线程，改代码后能重新运行', () => {
   feed(); vi.advanceTimersByTime(60_000); expect(ports).toHaveLength(1);
   engine.put(script('a', { source: 'fixed' })); expect(ports[1]!.last.source).toBe('fixed'); ports[1]!.done(); expect(run().error).toBeUndefined();
 });
+it('因为太慢停下的，歇一会儿自己再试，最多两次；代码错的不试', () => {
+  feed(); const fail = (error: string) => { const p = ports.at(-1)!; p.say({ type: 'fail', id: p.last.id, error }); }, runs = () => ports.reduce((n, p) => n + p.sent.length, 0);
+  fail('STRATEGY_SLOW'); expect(run().error!.text).toContain('算不完'); vi.advanceTimersByTime(19_000); expect(runs()).toBe(1); vi.advanceTimersByTime(1000); expect(runs()).toBe(2); expect(run()).toMatchObject({ busy: true, error: undefined });
+  fail('STRATEGY_SLOW'); vi.advanceTimersByTime(120_000); expect(runs()).toBe(3); fail('STRATEGY_SLOW'); vi.advanceTimersByTime(600_000); expect(runs()).toBe(3);
+  engine.rerun('a'); expect(runs()).toBe(4); fail('STRATEGY_SLOW'); vi.advanceTimersByTime(20_000); expect(runs()).toBe(5); ports.at(-1)!.done(); expect(run().error).toBeUndefined();
+  engine.rerun('a'); fail('x is not a function'); vi.advanceTimersByTime(600_000); expect(runs()).toBe(6);
+});
 it('等行情的时间不算超时，但最多 1 分钟', async () => {
   api.page.mockReturnValue(new Promise(() => {})); feed(); ports[0]!.say({ type: 'need', id: ports[0]!.last.id, key: 1, ticker: 'BTC', timeframe: 'D' });
   vi.advanceTimersByTime(30_000); expect(ports[0]!.dead).toBe(false); vi.advanceTimersByTime(30_000); expect(run().error!.text).toContain('等了很久');
@@ -88,6 +95,15 @@ it('图最左边之前多算 1000 根，只算不画', async () => {
   await flush(); expect(p.sent).toHaveLength(1); p.done(); expect(p.sent).toHaveLength(2); expect(p.last.warm).toBe(2); expect(p.last.bars).toHaveLength(35); expect(p.last.bars[0]).toBe(-120_000);
   p.done({ ...RESULT, first: 0, count: 3, skip: 2 }); expect(run()).toMatchObject({ first: 0, bars: 3 });
   feed(); vi.advanceTimersByTime(1000); expect(p.last.warm).toBe(2);
+});
+it('脚本用到很长的均线时多取历史，后来加的、改了参数的也一样', async () => {
+  const sizes = () => api.page.mock.calls.map(c => c[4]), long = 'indicator("x")\nn = input.int(2584, "EMA")\nplot(ta.ema(close, n))';
+  feed(); await flush(); ports[0]!.done(); expect(sizes()).toEqual([1000]);
+  engine.put(script('b', { source: long })); await flush(); expect(sizes()).toEqual([1000, 2000]);
+  feed(); engine.put(script('b', { source: long, inputs: { n: 9 } })); await flush(); expect(sizes()).toEqual([1000, 2000]);
+  engine.feed(A, '5m'); await flush(); expect(sizes()).toEqual([1000, 2000, 2000]);
+  engine.put(script('b', { on: false })); engine.put(script('a', { source: 'plot(ta.sma(close, 200))\nx = input.int(100000)' })); engine.feed(A, '1h'); await flush(); expect(sizes().at(-1)).toBe(1000);
+  engine.put(script('a', { source: 'plot(ta.sma(close, 200))', inputs: { n: 1500 } })); await flush(); expect(sizes().at(-1)).toBe(2000);
 });
 it('预热历史没到之前，不用缺历史的结果换掉图', async () => {
   feed(); await flush(); ports[0]!.done(); api.page.mockReturnValue(new Promise(() => {})); times = [-60_000, ...times]; feed(); feed(); vi.advanceTimersByTime(5000); expect(ports[0]!.sent).toHaveLength(1);
@@ -179,6 +195,11 @@ it('几格加起来最多 10 个脚本，存着的太多时后开的先关掉', 
   const two = await second(Object.fromEntries(['a', 's0', 's1', 's2', 's3'].map(id => [id, false]))); expect(Object.keys(two.uses()!)).toEqual(['a', 's0', 's1']); expect(two.state().error).toContain('先关掉');
   expect(two.put({ ...two.state().scripts.find(s => s.id === 's5')!, on: true })).toContain('最多'); engine.put({ ...engine.state().scripts[0]!, on: false }); expect(two.put({ ...two.state().scripts.find(s => s.id === 's5')!, on: true })).toBe('');
 });
+it('别的标签页的脚本不算在这 10 个里，关掉以后不再通知', async () => {
+  for (let i = 0; i < 9; i++) expect(engine.put(script(`s${i}`))).toBe('');
+  const other = new ScriptEngine(shelf, () => '', () => { const p = new Fake(); ports.push(p); return p; }, {}); other.restore({ a: false, s0: false }); other.attach(chart); await other.load(); expect(Object.keys(other.uses()!)).toEqual(['a', 's0']); expect(other.state().error).toBe('');
+  other.quit(); const had = other.state().scripts.length; engine.remove('s0'); expect(other.state().scripts).toHaveLength(had); expect(engine.uses()).not.toHaveProperty('s0');
+});
 it('回放时脚本、回测历史和大周期都看不到未来', async () => {
   const M = 60_000, H = 60 * M, bar = (time: number): Candle => ({ time, open: 1, high: 1, low: 1, close: 1, volume: 1 }), all = Array.from({ length: 400 }, (_, i) => bar(i * M)); vi.setSystemTime(1000 * H);
   api.page!.mockImplementation(async (_s: string, i: string, to?: number) => ({ candles: (i === '1h' ? Array.from({ length: 900 }, (_, n) => ({ ...bar(n * H), open: 99, high: 99, low: 99, close: 99 })) : all).filter(c => to === undefined || c.time < to), hasMore: false }));
@@ -204,3 +225,19 @@ it('记下每个图形画在哪里，右键能认出是哪一个', () => {
   paint({ g, width: 100, height: 100, bars: Array.from({ length: 100 }, (_, i) => ({ timestamp: i, open: 1, high: 1, low: 1, close: 1 })), from: 0, to: 99, space: 1, shift: 0, x: (i: number) => i, y: (v: number) => v, theme: {}, hits } as unknown as Frame, { layers: [], drawings: { main: drawings, sub: none } } as unknown as Result, true);
   const at = (x: number, y: number) => hits.filter(h => h.on(x, y)).sort((a, b) => a.size - b.size).map(h => h.mark); expect(at(50, 52)).toEqual(['line', 'label', 'box']); expect(at(80, 30)).toEqual(['box']); expect(at(40, 97)).toEqual(['band']); expect(at(5, 60)).toEqual([]); expect(at(250, 50)).toEqual([]);
 });
+it('隐藏的脚本不算，也不多取历史；点开才算，之后跟着行情更新', async () => {
+  engine.put(script('a', { hidden: true })); feed(); await flush(); vi.advanceTimersByTime(60_000); expect(ports).toHaveLength(0); expect(api.page).not.toHaveBeenCalled();
+  engine.put(script('a')); expect(ports).toHaveLength(1); await flush(); ports[0]!.done(); await flush(); expect(run().result).toBeTruthy(); expect(api.page).toHaveBeenCalledTimes(1);
+  const n = ports[0]!.sent.length; feed(); vi.advanceTimersByTime(5000); expect(ports[0]!.sent.length).toBeGreaterThan(n);
+});
+it('算好以后再隐藏：不再跟着行情重算，再点开时图还在，并补上错过的', async () => {
+  feed(); await flush(); ports[0]!.done(); await flush(); vi.advanceTimersByTime(5000); while (run().busy) ports[0]!.done(); engine.put(script('a', { hidden: true }));
+  const n = ports[0]!.sent.length; for (let i = 0; i < 20; i++) { feed(); vi.advanceTimersByTime(2000); } expect(ports[0]!.sent).toHaveLength(n);
+  engine.put(script('a')); expect(run().result).toBeTruthy(); expect(ports[0]!.sent).toHaveLength(n + 1);
+});
+it('隐藏着但开着回测或参数窗口时照样算，关掉就停', async () => {
+  engine.put(script('a', { hidden: true })); feed(); await flush(); expect(ports).toHaveLength(0);
+  const one = engine.hold('a'), two = engine.hold('a'); expect(ports).toHaveLength(1); await flush(); ports[0]!.done(); one(); one(); const n = ports[0]!.sent.length; feed(); vi.advanceTimersByTime(5000); expect(ports[0]!.sent.length).toBeGreaterThan(n); ports[0]!.done();
+  two(); const m = ports[0]!.sent.length; for (let i = 0; i < 5; i++) { feed(); vi.advanceTimersByTime(5000); } expect(ports[0]!.sent).toHaveLength(m);
+});
+it('隐藏时改了代码，旧图不留着', async () => { feed(); await flush(); ports[0]!.done(); engine.put(script('a', { hidden: true })); engine.put(script('a', { hidden: true, source: 'new' })); expect(run().result).toBeUndefined(); engine.put(script('a', { source: 'new' })); expect(ports.at(-1)!.last.source).toBe('new'); });

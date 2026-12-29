@@ -15,7 +15,7 @@
     "typecheck": "tsc -p packages/shared && tsc -p apps/server && tsc -p apps/web",
     "test": "vitest run",
     "app": "node apps/desktop/build.mjs && electron apps/desktop",
-    "installer": "node apps/desktop/build.mjs && electron-builder --projectDir apps/desktop"
+    "installer": "node apps/desktop/build.mjs && electron-builder --projectDir apps/desktop --publish never"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
@@ -25,6 +25,11 @@
     "esbuild": "^0.28.2",
     "typescript": "^7.1.2",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   },
   "license": "AGPL-3.0-only",
   "repository": {

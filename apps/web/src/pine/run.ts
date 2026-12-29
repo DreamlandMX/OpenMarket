@@ -1,6 +1,7 @@
 import { Indicator } from 'pinets';
 import { backtestOf, isStrategy, ordersOf, overridesOf, settingsOf } from './backtest.ts';
 import { bindInputs, resultOf } from './convert.ts';
+import { rename } from './names.ts';
 import type { Info, Packed, Result, Signal } from './result.ts';
 import { Stepper, TooMuch, type Limits } from './step.ts';
 
@@ -54,7 +55,7 @@ export async function runScript(job: Job, fetchBars: Fetch, limits: Partial<Limi
   }
 }
 async function full(job: Job, key: string, used: Packed, fetchBars: Fetch, limits: Limits): Promise<Result> {
-  if (last?.source !== job.source) { last = undefined; last = { source: job.source, indicator: new Indicator(job.source) }; }
+  if (last?.source !== job.source) { last = undefined; last = { source: job.source, indicator: new Indicator(rename(job.source)) }; }
   const { indicator } = last, type = indicator.getDeclarationType();
   const { ids, inputs } = bindInputs(indicator.getInputsMeta(), job.inputs);
   indicator.inputs = ids;

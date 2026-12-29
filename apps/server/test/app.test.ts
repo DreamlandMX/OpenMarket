@@ -70,7 +70,7 @@ describe('接口', () => {
     expect(await put('b', '科技', ['hl:BTC', 'hl:GONE'])).toBe(200); expect(await put('c', '科技')).toBe(400); expect(await put('main', '科技')).toBe(400);
     for (const bad of ['', ' 空格', '字'.repeat(21), 5]) expect(await put('c', bad)).toBe(400);
     expect(await put('a.b', '名字')).toBe(400); expect(await put('main', '改了')).toBe(200); expect(await names()).toEqual(['改了', '科技']);
-    expect(await put('b', '科技', Array.from({ length: 201 }, (_, i) => `#${i}`))).toBe(400);
+    expect(await put('b', '科技', Array.from({ length: 2001 }, (_, i) => `#${i}`))).toBe(400);
     for (let i = 2; i < 30; i++) expect(await put(`x${i}`, `表${i}`)).toBe(200); expect(await put('more', '再来')).toBe(400); expect(await put('b', '科技2')).toBe(200);
     for (const id of ['main', ...Array.from({ length: 28 }, (_, i) => `x${i + 2}`)]) expect(await del(id)).toBe(200); expect(await del('b')).toBe(400); expect(await names()).toEqual(['科技2']);
   });
@@ -137,3 +137,17 @@ it('实时月线包含本月之前的日线', async () => {
   off(); expect(fake.bars.size).toBe(0);
 });
 it('Hyperliquid 价格精度', () => { expect([pricePrecision(46998, 5), pricePrecision(138.77, 3), pricePrecision(0.012345, 0), pricePrecision(7358.2, 3)]).toEqual([0, 2, 6, 1]); });
+
+it('accepts 2000 ordered public rows and rejects invalid links before fetching', async () => {
+  const items = Array.from({length:2000}, (_, i) => i % 25 === 0 ? '#' + '组'.repeat(33) + i : 'tv-row:' + i + ':NSE:ABC');
+  expect((await app.inject({method:'POST',url:'/api/import/tradingview',headers,payload:{url:'https://example.org'}})).statusCode).toBe(400);
+  expect((await app.inject({method:'PUT',url:'/api/watchlists/shared',headers,payload:{name:'shared',items}})).statusCode).toBe(200);
+  expect((await app.inject({url:'/api/watchlists',headers})).json()[1].items).toEqual(items);
+});
+it('一瞬间来很多个现价时，同一个品种只发最后一个；不看了就不再发', async () => {
+  const push = new Map<string, (q: never) => void>(); market.subscribeQuote = ((id: string, f: (q: never) => void) => { push.set(id, f); return () => { push.delete(id); }; }) as never;
+  await app.ready(); const got: [string, number][] = [], ws = await app.injectWS('/ws', { headers: { host: '127.0.0.1' } }, { onInit: w => { w.on('message', (d: Buffer) => { const m = JSON.parse(d.toString()); if (m.type === 'quote') got.push([m.symbol, m.quote.last]); }); } }), wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+  for (const symbol of ['a:1', 'a:2']) ws.send(JSON.stringify({ op: 'sub', channel: 'quote', symbol })); await wait(40);
+  push.get('a:1')!({ last: 0 } as never); await wait(20); expect(got).toEqual([['a:1', 0]]); for (let i = 1; i <= 100; i++) { push.get('a:1')!({ last: i } as never); push.get('a:2')!({ last: -i } as never); } await wait(120); expect(got.slice(1)).toEqual([['a:1', 100], ['a:2', -100]]);
+  push.get('a:2')!({ last: 7 } as never); push.get('a:2')!({ last: 8 } as never); ws.send(JSON.stringify({ op: 'unsub', channel: 'quote', symbol: 'a:2' })); await wait(120); expect(got.at(-1)![1]).not.toBe(9); expect(push.has('a:2')).toBe(false); ws.terminate();
+});

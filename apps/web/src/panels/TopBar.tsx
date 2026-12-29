@@ -8,13 +8,14 @@ import { baseOf, INTERVALS, intervalOf, MAX_SPAN, sortIntervals, type Instrument
 import { Icon, Star } from '../ui/Icon.tsx';
 import { Menu } from '../ui/Menu.tsx';
 import type { DrawingLayer } from '../chart/drawings.ts';
+import type { TabTools } from './TabBar.tsx';
 import { LayoutMenu } from './LayoutMenu.tsx';
 
 export type Shot = 'copy' | 'save' | 'pen';
 const GROUPS: [string, RegExp][] = [['分钟', /m$/], ['小时', /h$/], ['日、周、月', /[dwM]$/]];
 const toggle = <T,>(all: readonly T[], on: T[], v: T) => all.filter(x => x === v ? !on.includes(x) : on.includes(x));
 
-export function TopBar({ history, templates, layouts, menu, onSetup, instrument, view, set, onSearch, onIndicators, onCompare, comparing, onAlert, pine, onPine, replaying, onReplay, grid, onLayout, onSync, onShot, onLink }: { /** 撤销和重做 */ history: ReactNode; templates: ReactNode; /** 保存的布局 */ layouts: ReactNode; /** 左上角的主菜单 */ menu: ReactNode; onSetup: () => void; instrument: Instrument | undefined; view: View; set: (v: Partial<View>) => void; onSearch: () => void; onIndicators: () => void; onCompare: () => void; comparing: number; onAlert: () => void; pine: boolean; onPine: () => void; replaying: boolean; onReplay: () => void; grid: Grid; onLayout: (l: Layout) => void; onSync: (v: Partial<Sync>) => void; onShot: (how: Shot, all: boolean) => void; onLink: () => void }) {
+export function TopBar({ history, templates, layouts, menu, onSetup, instrument, view, set, onSearch, onIndicators, onCompare, comparing, onAlert, pine, onPine, replaying, onReplay, grid, onLayout, onSync, onShot, onLink }: { /** 手机版用，电脑上在顶上那一排 */ tabs: TabTools; /** 撤销和重做 */ history: ReactNode; templates: ReactNode; /** 保存的布局 */ layouts: ReactNode; /** 左上角的主菜单 */ menu: ReactNode; onSetup: () => void; instrument: Instrument | undefined; view: View; set: (v: Partial<View>) => void; onSearch: () => void; onIndicators: () => void; onCompare: () => void; comparing: number; onAlert: () => void; pine: boolean; onPine: () => void; replaying: boolean; onReplay: () => void; grid: Grid; onLayout: (l: Layout) => void; onSync: (v: Partial<Sync>) => void; onShot: (how: Shot, all: boolean) => void; onLink: () => void }) {
   useKeys();
   const [every, setEvery] = useState(false), many = LAYOUTS[grid.layout].count > 1;
   const types = Object.keys(CHART_TYPES) as ChartType[];
