@@ -1,0 +1,1 @@
+var e=e=>/fetch|dynamically imported|module script failed|load failed|networkerror|preload css/i.test(e),t=()=>window.omBoot?.stuck(),n=()=>window.omBoot?.ok();export{t as n,e as r,n as t};

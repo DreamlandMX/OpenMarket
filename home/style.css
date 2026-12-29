@@ -17,6 +17,8 @@ header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px so
 .brand img{border-radius:6px}
 nav,.side{display:flex;gap:28px}
 .side{margin-left:auto}
+.side a{white-space:nowrap}
+.side .go{color:var(--accent);font-weight:600}
 nav a,.side a,footer a,.link{font-size:15px;text-decoration:none;background:linear-gradient(currentColor,currentColor) 0 100%/0 1px no-repeat;padding:4px 0;transition:background-size .2s var(--ease)}
 
 h1,h2,h3{line-height:1.2;font-weight:680;text-wrap:balance;letter-spacing:-.01em}
@@ -86,9 +88,11 @@ footer .wrap>div{display:flex;gap:28px}
 }
 @media (max-width:760px){
   .wrap{padding:0 20px}
-  .bar{height:56px;gap:16px}
+  .bar{height:56px;gap:12px}
   nav{display:none}
-  .side{gap:20px}
+  .side{gap:16px}
+  /* 页脚也有 */
+  .side a:last-child{display:none}
   section{padding:80px 0 0}
   .hero{padding-top:48px}
   .shot{margin-top:40px}
