@@ -5,7 +5,7 @@ export const PHRASES: readonly (readonly [string, string, string])[] = [
   ['放在这台电脑的数据文件夹里（data/backup/auto）', '放在这台手机的浏览器里', ''],
   ['鼠标停上去看内容', '点一下看内容', ''], ['在图上点右键恢复自动缩放', '在分析中心点“恢复缩放”', ''], ['真实成交会存在这台电脑上，看过的品种关掉图以后还会接着存 7 天', '真实成交会存在这台手机里，OpenMarket 开着时才会接着存', ''],
   ['这里算的是这台电脑上的数据文件夹，不含软件本身。', '这里算的是存在这台手机里的数据。', 'This counts the data stored on this phone.'], ['公布前发桌面通知', '公布前发通知', 'Notify before each release'],
-  ['也可以按 Ctrl + V 粘贴，或者把图片拖到这里。', '从相册里选，或者直接拍一张。', 'Pick one from your photos, or take a new one.'], ['图片只存在这台电脑上', '图片只存在这台手机里', ''],
+  ['也可以按 Ctrl + V 粘贴，或者把图片拖到这里。', '从相册里选，或者直接拍一张。', 'Pick one from your photos, or take a new one.'],
   ['浏览器没让读剪贴板。直接按 Ctrl + V 也可以', '浏览器没让读剪贴板，请到 Pine 脚本里长按粘贴', 'The browser did not allow reading the clipboard. Open Pine scripts, then press and hold to paste'], ['也可以直接按 Ctrl + V。', '浏览器问能不能读剪贴板时，选允许。', 'Choose Allow when the browser asks to read the clipboard.'],
   ['除了桌面通知，还可以发到下面这些地方', '除了这台手机，还可以发到下面这些地方', ''], ['电脑要开着、OpenMarket 在运行才会发', 'OpenMarket 要开着才会发', ''], ['密码和令牌只存在这台电脑上', '密码和令牌只存在这台手机里', ''],
   ['链接已复制。只能在这台电脑上打开', '链接已复制，发给别人也能打开', 'Link copied. Anyone can open it'], ["'复制链接（本机用）'", "'复制链接'", 'Copy link'],

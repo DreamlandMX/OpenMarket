@@ -4,7 +4,7 @@
 
 A free, open-source market viewer that runs on your own PC. Live charts for US stock perpetuals and crypto. No account and no API keys needed.
 
-**This is 0.1.8, a beta for Windows, Android and iPhone.** It is fine for everyday viewing, but it is new and may have small problems. Alerts sent to email, phone, Telegram and Discord are experimental and have not been tested with a real account on each service, so press "Send a test" before you rely on them. Report problems in [Issues](https://github.com/DreamlandMX/OpenMarket/issues), and check screenshots for personal information before you post them.
+**This is 0.2.0, a beta for Windows, Android and iPhone.** It is fine for everyday viewing, but it is new and may have small problems. Alerts sent to email, phone, Telegram and Discord are experimental and have not been tested with a real account on each service, so press "Send a test" before you rely on them. Report problems in [Issues](https://github.com/DreamlandMX/OpenMarket/issues), and check screenshots for personal information before you post them.
 
 **Please note:** US stock prices here come from perpetual contracts on crypto exchanges. They are not official quotes from US stock exchanges, and the two can differ.
 
@@ -24,7 +24,7 @@ A demo of about 40 seconds. You can also download the [full-quality video](docs/
 ## Download and use
 
 - **Android:** download `OpenMarket-Android-x.y.z.apk` from [Releases](https://github.com/DreamlandMX/OpenMarket/releases) and open it. Needs Android 8.0 or later. Your phone asks you to allow the install because it does not come from an app store. Install new versions over the old one and your data stays.
-- **iPhone:** open the [phone version](https://dreamlandmx.github.io/OpenMarket/) in Safari, tap Share, then “Add to Home Screen”. Needs iOS 16.4 or later.
+- **iPhone:** open the [phone version](https://dreamlandmx.github.io/OpenMarket/?app) in Safari, tap Share, then “Add to Home Screen”. Needs iOS 16.4 or later.
 - **Windows:** follow the steps below.
 
 1. Download `OpenMarket-Setup-x.y.z.exe` from [Releases](https://github.com/DreamlandMX/OpenMarket/releases) and double-click it. You can keep the default folder or choose another drive, and decide whether to add a desktop shortcut. It needs 64-bit Windows 10 or 11.

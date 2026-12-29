@@ -22,6 +22,8 @@ export function grab(a: Coordinate, b: Coordinate, half = 6): OverlayFigure {
 export const label = (x: number, y: number, text: string, color: string, more: object = {}, align = 'left'): OverlayFigure =>
   ({ type: 'text', attrs: { x, y, text, align, baseline: 'middle' }, styles: { color, size: 12, family: '"Segoe UI",sans-serif', backgroundColor: 'transparent', borderSize: 0, paddingLeft: 4, paddingRight: 4, paddingTop: 2, paddingBottom: 2, ...more }, ignoreEvent: true });
 
+/** 价格轴上的标签，四个角圆多少 */
+export const TAG_ROUND = 4;
 /** 图里面贴着价格轴的名字 */
 export const beside = (axis: { position?: string }, width: number, y: number, text: string, color: string, back: string) => { const left = axis.position === 'left'; return label(left ? 0 : width, y, text, color, { backgroundColor: back, borderRadius: 2 }, left ? 'left' : 'right'); };
 /** 括号里的百分比。价差的起点可能是零或负数，那时没有意义 */

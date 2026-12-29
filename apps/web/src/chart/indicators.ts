@@ -1,8 +1,9 @@
+import { columnAt, columnFrom, ratioOf, zeroAt } from './columns.ts';
 import { drawShade, easeOf, hueOf, shade, stepOf, weaker } from './shades.ts';
 import { ownAxis } from './axis.ts';
 import { moveOf, usesPrev } from './look.ts';
 import { registerIndicator, type Chart, type IndicatorCreate, type IndicatorFigure } from 'klinecharts';
-import { canFeed, compute, DATA_INDICATORS, feedLines, feedName, indicatorOf, INDICATORS, isInterval, lineName, mainLine, MAX_CHAIN, paramOk, PRICES, type Feed, type IndicatorDef, type Interval, type Line, type PriceKey, type SymbolId } from '@om/shared';
+import { canFeed, compute, DATA_INDICATORS, feedLines, feedName, indicatorOf, INDICATORS, isInterval, isZeroLine, lineName, mainLine, MAX_CHAIN, paramOk, PRICES, type Feed, type IndicatorDef, type Interval, type Line, type PriceKey, type SymbolId } from '@om/shared';
 import { compact, fixed, intervalLabel } from '../lib/labels.ts';
 import { drawProfile, isProfile, type Tones } from './volumeProfile.ts';
 
@@ -173,11 +174,15 @@ const sign = (l: Line, prev: Row | null | undefined, now: Row | null | undefined
 /** 柱子要知道这根 K 线是阴是阳，算完后附在结果里，键名不会和线重名 */
 export const OPEN = '$open', CLOSE = '$close';
 const barOf = (r: Row) => ({ open: r[OPEN] ?? 0, close: r[CLOSE] ?? 0 });
+/** 正在画的画布的比例。每个指标都先走 draw 再画柱子，在那里更新 */
+let ratio = 1;
 const figure = (code: string) => (l: Line): IndicatorFigure<Row> => ({
   key: l.key, type: l.type === 'bar' ? 'bar' : l.type === 'dot' ? 'circle' : 'line',
-  ...(l.type === 'bar' && { baseValue: 0, styles: ({ data: { prev, current }, defaultStyles, indicator }) => {
+  ...(l.type === 'bar' && { baseValue: 0, attrs: ({ coordinate: { prev, current, next }, yAxis }) => ({ ...columnAt(prev.x, current.x, next.x, ratio), ...columnFrom(yAxis.convertToPixel(0), current[l.key]!, ratio) }), styles: ({ data: { prev, current }, defaultStyles, indicator }) => {
     const v = sign(l, prev, current, () => current ? moveOf(barOf(current), prev && barOf(prev), (defaultStyles!.ohlc as { compareRule?: string }).compareRule === 'previous_close') : 0), b = defaultStyles!.bars[0]!;
-    const own = indicator.extendData as Extra | undefined; const color = v > 0 ? own?.up ?? b.upColor : v < 0 ? own?.down ?? b.downColor : b.noChangeColor;
+    const own = indicator.extendData as Extra | undefined, base = v > 0 ? own?.up ?? b.upColor : v < 0 ? own?.down ?? b.downColor : b.noChangeColor;
+    // 成交量和 K 线叠在一起，要半透明；单独一格的用实色才干净
+    const color = l.tone === 'candle' ? base : shade(base, false);
     return { color: !l.fade || !v || own?.plain ? color : shade(color, weaker(v, stepOf(l.key, prev, current))) };
   } }),
   ...(easeOf(code) === l.key && { styles: ({ data: { prev, current }, indicator }) => { const ease = (indicator.extendData as Extra | undefined)?.ease; return ease && stepOf(l.key, prev, current) < 0 ? { color: ease } : {}; } }),
@@ -195,12 +200,15 @@ for (const d of ALL) registerIndicator<Row, number, Extra>({
     return rows;
   },
   draw: ({ ctx, chart, indicator, bounding, xAxis, yAxis }) => {
+    ratio = ratioOf(ctx);
     if (isProfile(d.code) && indicator.extendData.tones) drawProfile(d.code, ctx, chart, indicator.calcParams, bounding, indicator.extendData.tones, indicator.precision);
     if (!indicator.extendData.plain) { const b = chart.getStyles().indicator.bars[0]!; drawShade(d.code, { ctx, chart, rows: indicator.result, width: bounding.width, height: bounding.height, x: i => xAxis.convertToPixel(i), y: v => yAxis.convertToPixel(v), up: b.upColor, down: b.downColor }); }
     if (!d.levels) return false;
-    ctx.strokeStyle = indicator.extendData.mute; ctx.lineWidth = 1; ctx.setLineDash([4, 4]); ctx.globalAlpha = 0.5;
+    ctx.strokeStyle = indicator.extendData.mute; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
     for (const v of d.levels) {
-      const y = Math.round(yAxis.convertToPixel(v)) + 0.5;
+      // 上下分界的零线画清楚。%B 的 0 是下轨，和别的参考线一样淡
+      ctx.globalAlpha = isZeroLine(d.levels, v) ? 0.95 : 0.5;
+      const at = zeroAt(yAxis.convertToPixel(v), ratio), y = at.top + at.size / 2; ctx.lineWidth = at.size;
       if (y > 0 && y < bounding.height) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(bounding.width, y); ctx.stroke(); }
     }
     return false;

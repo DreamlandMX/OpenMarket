@@ -35,9 +35,13 @@ export function usSession(now: number): { phase: UsPhase; close: number } {
 /** 今天几点开盘，只在盘中用 */
 export const usOpen = (now: number) => nyTime(Math.floor(wall(now) / DAY) * DAY + 9.5 * 36e5);
 /** 现在这个时段到什么时候结束 */
+let ends = { from: 0, to: 0 };
 export function usPhaseEnd(now: number): number {
+  // 页面上好几处一直在问，同一个时段里答案不变
+  if (now >= ends.from && now < ends.to) return ends.to;
   const { phase } = usSession(now), today = Math.floor(wall(now) / DAY) * DAY;
-  for (let d = today; ; d += DAY) for (const h of [0, 4, 9.5, 13, 16, 17, 20]) { const t = nyTime(d + h * 36e5); if (t > now && usSession(t).phase !== phase) return t; }
+  for (let d = today; d < today + 14 * DAY; d += DAY) for (const h of [0, 4, 9.5, 13, 16, 17, 20]) { const t = nyTime(d + h * 36e5); if (t > now && usSession(t).phase !== phase) { ends = { from: now, to: t }; return t; } }
+  return now + DAY;
 }
 
 /** 一段的涨跌：从 from 那一刻的价到 to 那一刻的价。to 空着是到现在 */

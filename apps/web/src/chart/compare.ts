@@ -4,7 +4,7 @@ import type { Compared } from '../lib/compared.ts';
 import { fixed, signed } from '../lib/labels.ts';
 import { alongside } from './axis.ts';
 import { CLOSE, feedOf, foreign, isOff, MAIN, nameOf, OPEN, paneOf, widthOf, type Added, type Rows as Remote } from './indicators.ts';
-import { beside, label, line } from './overlays.ts';
+import { beside, label, line, TAG_ROUND } from './overlays.ts';
 import type { Tag } from './tags.ts';
 
 type Bar = Pick<KLineData, 'timestamp' | 'close'> & Partial<Pick<KLineData, 'high' | 'low'>>;
@@ -149,7 +149,7 @@ export class Compare {
     return out;
   }
   tags(axis: YAxis, { width, height }: { width: number; height: number }): OverlayFigure[] {
-    const text = this.#css('--panel'); return this.#place(axis).filter(t => t.y < height).flatMap(t => [{ type: 'rect', attrs: { x: 0, y: t.y - TAG / 2, width, height: TAG }, styles: { style: 'fill', color: t.color }, ignoreEvent: true }, label(0, t.y, t.text, text)]);
+    const text = this.#css('--panel'); return this.#place(axis).filter(t => t.y < height).flatMap(t => [{ type: 'rect', attrs: { x: 0, y: t.y - TAG / 2, width, height: TAG }, styles: { style: 'fill', color: t.color, borderRadius: TAG_ROUND }, ignoreEvent: true }, label(0, t.y, t.text, text)]);
   }
   /** 还没错开的标签 */
   raw(axis: YAxis): Tag[] {

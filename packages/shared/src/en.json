@@ -1809,7 +1809,7 @@
   "选择图片": "Choose image",
   "也可以按 Ctrl + V 粘贴，或者把图片拖到这里。": "You can also paste with Ctrl + V or drag an image here.",
   "图片文件": "Image file",
-  "图片只存在这台电脑上，不会传到网上。放好以后可以拖动，拉两个角改大小。": "Images stay on this computer and are never uploaded. Once placed, drag to move and pull two corners to resize.",
+  "图片只存在你自己的设备上，拍摄地点会去掉。开了同步，先加密再送到你别的设备。放好以后可以拖动，拉两个角改大小。": "Images stay on your own devices, with the photo location removed. With sync on, they are encrypted before going to your other devices. Once placed, drag to move and pull two corners to resize.",
   "收藏": "Favorites",
   "趋势": "Trend",
   "震荡": "Oscillators",

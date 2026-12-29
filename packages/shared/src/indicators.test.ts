@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { canFeed, compute, ema, feedLines, mainLine, PRICES, type Feed, highest, indicatorOf, INDICATORS, paramOk, rma, sma } from './indicators.ts';
+import { canFeed, compute, ema, feedLines, mainLine, PRICES, type Feed, DATA_INDICATORS, highest, indicatorOf, INDICATORS, isZeroLine, paramOk, rma, sma } from './indicators.ts';
 import { profile, spans, valueArea } from './profile.ts';
 
 const bar = (close: number, high = close, low = close, open = close, volume = 1, timestamp = 0) => ({ timestamp, open, high, low, close, volume });
@@ -159,4 +159,13 @@ it('平均日波幅、滚动 VWAP、回归斜率、布林带趋势：手工核�
   expect(run('LRSLOPE', closes(1, 3, 5, 7), [4]).at(-1)!.v).toBeCloseTo(2); expect(run('BBTREND', closes(...Array.from({ length: 80 }, (_, i) => 100 + i))).at(-1)!.v).toBeTypeOf('number');
   // 波动固定时，止损就是高低点退开一倍波幅
   const flat = Array.from({ length: 40 }, () => bar(10, 11, 9, 10)); expect(run('CKSTOP', flat, [10, 1, 9]).at(-1)).toEqual({ short: 11, long: 9 });
+});
+
+it('会在 0 上下走的都有零线，建提醒先填的数值没变', () => {
+  // 用模拟行情跑一遍：有正有负、又不是累计值的，都要有 0
+  const sums = ['OBV', 'PVT', 'AD'], both = INDICATORS.filter(d => !d.main && !sums.includes(d.code)).filter(d => { const all = compute(d, market, d.params.map(p => p.value)).flatMap(r => Object.values(r)).filter(Number.isFinite), lo = Math.min(...all), hi = Math.max(...all); return lo < 0 && hi > 0 && Math.min(-lo, hi) > (hi - lo) * 0.2; });
+  expect(both.length).toBeGreaterThan(25); expect(both.filter(d => !d.levels?.includes(0)).map(d => d.code)).toEqual([]);
+  for (const code of ['FUNDING', 'FIN', 'EPS']) expect(DATA_INDICATORS.find(d => d.code === code)!.levels).toEqual([0]);
+  expect(['CCI', 'CMO', 'SMI', 'MACD'].map(c => indicatorOf(c)!.levels![0])).toEqual([100, 50, 40, 0]);
+  expect([isZeroLine([0], 0), isZeroLine([100, -100, 0], 0), isZeroLine([1, 0.5, 0], 0), isZeroLine([100, -100, 0], 100)]).toEqual([true, true, false, false]);
 });

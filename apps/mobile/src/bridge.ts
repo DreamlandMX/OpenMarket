@@ -15,7 +15,7 @@ worker.onmessage = ({ data: m }: MessageEvent<Tell>) => {
   if ('note' in m) return hooks.note(m.note); if ('play' in m) return hooks.play(m.play); if ('stop' in m) return hooks.stop();
   const w = waiting.get(m.id); waiting.delete(m.id); if ('answer' in m) w?.done(m.answer); else if (m.error !== undefined) w?.fail(new Error(m.error)); else w?.done(m.value);
 };
-worker.onerror = e => hooks.broken(e.message || '引擎没有加载成功');
+worker.onerror = e => hooks.broken(e.message || '');
 export const stopEngine = () => { worker.terminate(); for (const l of [...lines.values()]) l.close(); };
 const wait = <T,>(send: (id: number) => void) => { const id = ++next; return { id, answer: new Promise<T>((done, fail) => { waiting.set(id, { done, fail }); send(id); }) }; };
 export const engine = new Proxy({} as Calls, { get: (_, call: keyof Calls) => (...args: unknown[]) => wait(id => post({ id, call, args })).answer });

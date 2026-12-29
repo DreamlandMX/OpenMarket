@@ -35,6 +35,7 @@ export function More({ view, set, menu }: ComponentProps<typeof TopBar>) {
   const feeds = Object.entries(providers), down = feeds.filter(([, s]) => s !== 'live'), feedsNow = !feeds.length ? '正在连接' : !down.length ? `${feeds.length} 家正常` : down.length === 1 ? `${PROVIDER_LABEL[down[0]![0]] ?? down[0]![0]} 连不上` : `${down.length} 家连不上`;
   const noticeNow = notice === 'denied' ? '没允许通知' : notice === 'none' ? apple && !standalone() ? '先添加到主屏幕' : '不支持' : notice === 'default' ? '还没允许' : away && !synced ? '同步断开了' : back ? '后台盯盘中' : '已开';
   return <section className="ph-page ph-home" aria-label="更多"><h1 className="ph-sr">更多</h1>
+    {!standalone() && <a className="ph-seek ph-intro" href={savedLang() === 'en' ? 'home/en/' : 'home/'}><img src="icon-192.png" alt="" width={20} height={20} />介绍页</a>}
     <button type="button" className="ph-seek" aria-label="搜功能" onClick={() => run('find')}><Icon name="search" /></button>
     <Mine sync={sync} onSync={own.onSync} />
     {!standalone() && <Warn icon="full" name="添加到主屏幕" note={apple ? '从图标打开才能收到提醒' : '打开更快，也没有地址栏'} onClick={() => setDeep('install')} />}

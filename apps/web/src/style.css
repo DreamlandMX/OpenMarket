@@ -156,6 +156,8 @@ svg.drawn{width:20px;height:20px;stroke-width:1.9;stroke-linejoin:round}.drawn .
 .flags{display:grid;grid-template-columns:repeat(7,1fr);padding:0 2px 4px}.flags button{height:32px;display:grid;place-items:center;border-radius:6px}.flags i{width:16px;height:16px;border-radius:50%}.flags .on{box-shadow:inset 0 0 0 2px var(--ink)}
 .ckb{width:18px;height:18px;flex:none;display:grid;place-items:center;border:1px solid var(--mute);border-radius:4px}.ckb svg{width:14px;height:14px}[aria-checked=true]>.ckb{background:var(--btn);border-color:var(--btn);color:var(--btnink)}
 .menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+/* 分组标题停在顶上，往下滑也能随手收起。--stick 是底色，--stick-h 是停着的那条多高，手机版自己定 */
+.stick{position:sticky;top:0;z-index:2;background:var(--stick,var(--panel))}:is(.watch,.watchpage,.objects) .scroll{/* 收起时由 ui/stick.ts 定位置，浏览器自己再挪会跳回顶上 */overflow-anchor:none}.watch .scroll{scroll-padding-top:var(--stick-h,31px)}.screener.watchpage thead th,.screener.watchpage th button{height:36px}.watchpage .stick{top:36px;z-index:1;background:var(--bg);box-shadow:inset 0 -1px var(--line)}.watchpage .scroll{scroll-padding-top:72px}
 .wrow{position:relative;border-bottom:1px solid var(--grid)}
 .wrow.on{background:var(--raise);box-shadow:inset 0 0 0 1px var(--mute);border-radius:4px}
 .badge{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--line);font:600 12px/1 "Segoe UI",sans-serif;margin-right:6px;flex:none;vertical-align:-4px;overflow:hidden;position:relative}

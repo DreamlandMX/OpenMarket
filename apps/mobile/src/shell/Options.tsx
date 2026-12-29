@@ -18,7 +18,10 @@ const daysTo = (day: string) => Math.max(0, Math.ceil((Date.parse(`${day}T08:00Z
 /** 期权链的手机排法：中间是行权价，左边看涨，右边看跌，点一行看全部数字 */
 export function Options({ first, onClose }: { first: string | undefined; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null), [coin, setCoin] = useState<OptionCoin>(isOptionCoin(first) ? first : 'BTC'), [got, setGot] = useState<{ coin: OptionCoin; b: OptionBoard }>(), [error, setError] = useState(''), [chosen, setChosen] = useState(''), [view, setView] = useState<View>('price'), [open, setOpen] = useState<number>();
-  useEffect(() => { const gone = new AbortController(); let timer = 0; const go = (): void => void getOptions(coin, gone.signal).then(b => { setGot({ coin, b }); setError(''); timer = window.setTimeout(go, 20_000); }, e => { if (gone.signal.aborted) return; setError((e as Error).message); timer = window.setTimeout(go, 10_000); }); go(); return () => { gone.abort(); clearTimeout(timer); }; }, [coin]);
+  useEffect(() => { const gone = new AbortController(); let timer = 0, busy = false;
+    // 切到后台就不取了，回来马上取
+    const go = (): void => { clearTimeout(timer); if (busy || document.hidden) return; busy = true; void getOptions(coin, gone.signal).then(b => { setGot({ coin, b }); setError(''); return 20_000; }, e => { if (!gone.signal.aborted) setError((e as Error).message); return 10_000; }).then(ms => { busy = false; if (!gone.signal.aborted) timer = window.setTimeout(go, ms); }); };
+    go(); document.addEventListener('visibilitychange', go); return () => { gone.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', go); }; }, [coin]);
   const b = got?.coin === coin ? got.b : undefined, dates = useMemo(() => [...new Set(b?.list.map(o => o.expiry))].sort(), [b]), expiry = dates.includes(chosen) ? chosen : dates[0] ?? '', rows = useMemo(() => strikesOf(b?.list ?? [], expiry), [b, expiry]), near = b && nearest(rows, b.spot);
   useLayoutEffect(() => { const el = box.current, row = el?.querySelector<HTMLElement>('.ph-near'); if (el && row) el.scrollTop = row.offsetTop - el.clientHeight / 2; }, [coin, expiry, !b]);
   const sum = (t: 'C' | 'P') => rows.reduce((n, r) => n + (r[t]?.oi ?? 0), 0), calls = sum('C'), puts = sum('P'), v = VIEWS[view], most = v.bar ? Math.max(1e-9, ...rows.flatMap(r => [r.C, r.P]).map(o => o ? v.bar!(o) : 0)) : 1;

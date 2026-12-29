@@ -84,9 +84,10 @@ export const inputStamp = (t: number) => Number.isFinite(t) ? iso(t).slice(0, 16
 const utc = (m: number) => `UTC${m < 0 ? '−' : '+'}${Math.floor(Math.abs(m) / 60)}${m % 60 ? `:${p(Math.abs(m) % 60)}` : ''}`;
 export const offsetName = (t: number) => utc(offset(t) / 6e4);
 /** 列表里的写法，例如“纽约 UTC−5”，夏令时会跟着变 */
+const zones = new Map<string, Intl.DateTimeFormat>(), clockOf = (id: string) => { let f = zones.get(id); if (!f) zones.set(id, f = new Intl.DateTimeFormat('en-US', { timeZone: id, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })); return f; };
 export function zoneName(z: Zone, t = Date.now()): string {
   if (z === 'utc') return 'UTC'; if (z === 'exchange') return `${ZONES[z].name}（${exchange === 'UTC' ? 'UTC' : '纽约'}）`; if (z === 'local') return `${ZONES[z].name} ${utc(-new Date(t).getTimezoneOffset())}`;
-  const v = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: ZONES[z].id, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(t).map(x => [x.type, +x.value]));
+  const v = Object.fromEntries(clockOf(ZONES[z].id!).formatToParts(t).map(x => [x.type, +x.value]));
   return `${ZONES[z].name} ${utc(Math.round((Date.UTC(v.year!, v.month! - 1, v.day!, v.hour!, v.minute!) - Math.floor(t / 6e4) * 6e4) / 6e4))}`;
 }
 /** 读日期输入框。日线以上选了哪天，就包含那天 */

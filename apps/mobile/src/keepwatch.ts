@@ -19,7 +19,7 @@ export function lineOf({ alerts, heard }: Beat, now = Date.now()): string {
   if (!alerts) return '没有开着的提醒'; if (now - heard > QUIET) return `行情断开了，正在重连。${alerts} 条提醒先停着`; return `看着 ${alerts} 条提醒，${clock(heard)} 有新行情`;
 }
 /** 通知上的字由外壳来写，先把跟着语言走的几句交给它 */
-export const nameNotices = () => shell('words', { lang: savedLang(), loud: '提醒', quiet: '提醒，不响', watch: '后台盯盘', watching: '正在盯盘', waiting: '正在连接行情', stop: '停止', endedTitle: '后台盯盘停了', endedText: '点这里打开 OpenMarket，会接着盯' });
+export const nameNotices = () => shell('words', { lang: savedLang(), loud: '提醒', quiet: '提醒，不响', watch: '后台盯盘', watching: '正在盯盘', waiting: '正在连接行情', stop: '停止', endedTitle: '后台盯盘停了', endedText: '点这里打开 OpenMarket，会接着盯', broken: '连续出错，先关掉了。请稍后再打开' });
 export const look = async () => { const i = await shell('info'); allowed.set(i.notice); free.set(i.free); return i; };
 
 let last: Beat | undefined;

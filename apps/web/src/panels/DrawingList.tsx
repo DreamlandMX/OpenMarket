@@ -8,6 +8,7 @@ import { ContextMenu, type ContextItem } from '../ui/ContextMenu.tsx';
 import { Check } from '../ui/Check.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Menu } from '../ui/Menu.tsx';
+import { toStart } from '../ui/stick.ts';
 import { useDrawings } from './DrawBar.tsx';
 import { TOOLS } from './tools.ts';
 
@@ -125,9 +126,9 @@ export function useDrawingRows({ layer, digits, whole, belled, onGo, onAlert }: 
     {nodes.map(n => {
       if (n.kind === 'one') return row(n.d);
       const key = G + n.name, closed = shut.includes(n.name), ids = new Set(n.all.map(d => d.id)), hidden = every(ids, 'hidden'), locked = s.locked || every(ids, 'locked');
-      return <li key={key} className="dgroup"><div className={`drow one head ${hidden || s.hidden ? 'off' : ''} ${mark(key)}`} draggable={naming !== key} {...dragging(key, hand)} onContextMenu={e => { if (naming === key) return; e.preventDefault(); setMenu({ key, x: e.clientX, y: e.clientY }); }}>
+      return <li key={key} className="dgroup"><div className={`drow one head stick ${hidden || s.hidden ? 'off' : ''} ${mark(key)}`} draggable={naming !== key} {...dragging(key, hand)} onContextMenu={e => { if (naming === key) return; e.preventDefault(); setMenu({ key, x: e.clientX, y: e.clientY }); }}>
         {naming === key ? <span className="dmain"><span><Icon name="group" /></span><NameBox value={n.name} label="组的名字" max={MAX_GROUP_NAME} onDone={v => rename(key, v)} /></span>
-          : <button className="dmain" aria-expanded={!closed} title={`${n.name}\n点一下${closed ? '展开' : '收起'}，拖动能排序，右键有更多操作`} onKeyDown={e => { const up = e.key === 'ArrowUp'; if (e.altKey && (up || e.key === 'ArrowDown')) { e.preventDefault(); e.nativeEvent.stopImmediatePropagation(); hand.step(key, up); } if (e.key === 'F2') { e.preventDefault(); setNaming(key); } }} onClick={() => { if (picks) return setPicks(n.all.every(d => chosen.has(d.id)) ? new Set([...chosen].filter(id => !ids.has(id))) : new Set([...chosen, ...ids])); setShut(x => closed ? x.filter(v => v !== n.name) : [...x, n.name]); }}><span><Icon name={closed ? 'right' : 'down'} /></span><span className="dname">{n.name} <small>{n.all.length} 条</small></span></button>}
+          : <button className="dmain" aria-expanded={!closed} title={`${n.name}\n点一下${closed ? '展开' : '收起'}，拖动能排序，右键有更多操作`} onClickCapture={e => { if (!picks) toStart(e.currentTarget); }} onKeyDown={e => { const up = e.key === 'ArrowUp'; if (e.altKey && (up || e.key === 'ArrowDown')) { e.preventDefault(); e.nativeEvent.stopImmediatePropagation(); hand.step(key, up); } if (e.key === 'F2') { e.preventDefault(); setNaming(key); } }} onClick={() => { if (picks) return setPicks(n.all.every(d => chosen.has(d.id)) ? new Set([...chosen].filter(id => !ids.has(id))) : new Set([...chosen, ...ids])); setShut(x => closed ? x.filter(v => v !== n.name) : [...x, n.name]); }}><span><Icon name={closed ? 'right' : 'down'} /></span><span className="dname">{n.name} <small>{n.all.length} 条</small></span></button>}
         <button className={`dact ${hidden ? 'keep' : ''}`} aria-pressed={hidden} aria-label={`隐藏 ${n.name}`} title={hidden ? '显示这一组' : '隐藏这一组'} onClick={() => layer.flag(ids, 'hidden', !hidden)}><Icon name={hidden ? 'eyeoff' : 'eye'} /></button>
         <button className={`dact ${locked ? 'keep' : ''}`} aria-pressed={locked} aria-label={`锁定 ${n.name}`} title={locked ? '解锁这一组' : '锁定这一组'} disabled={s.locked} onClick={() => layer.flag(ids, 'locked', !locked)}><Icon name={locked ? 'lock' : 'unlock'} /></button>
         <button className="dact" aria-label={`删除 ${n.name} 里的画线`} title="删除组里的画线，锁定的留着，可以撤销" disabled={!free(ids)} onClick={() => layer.removeMany(ids)}><Icon name="trash" /></button>

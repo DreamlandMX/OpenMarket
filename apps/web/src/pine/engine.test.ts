@@ -138,6 +138,15 @@ it('纵轴范围：柱子包含 0，K 线图上的水平线不算', () => {
   const r = { ...RESULT, layers: [{ ...line([5, NaN, 7]), style: 'columns' as const }, { ...line([9999, 9999, 9999], true), style: 'hline' as const }] };
   expect([...rangeOf(r, false, 3).low]).toEqual([0, NaN, 0]); expect([...rangeOf(r, false, 3).high]).toEqual([5, NaN, 7]); expect([...rangeOf(r, true, 3).high]).toEqual([NaN, NaN, NaN]);
 });
+it('脚本里的柱子也连排，中间一条细线，columns 和 histogram 都是', () => {
+  for (const style of ['columns', 'histogram']) {
+    const rects: number[][] = [], g = new Proxy({}, { get: (_, k) => k === 'fillRect' ? (...a: number[]) => rects.push(a) : k === 'getTransform' ? () => ({ a: 1.5 }) : () => {}, set: () => true }) as CanvasRenderingContext2D;
+    const none = { lines: [], bands: [], boxes: [], labels: [], polys: [], tables: [] }, n = 8, r = { layers: [{ kind: 'plot', key: 'h', title: 'h', main: false, offset: 0, style, broken: false, width: 1, base: 0, dash: '', hidden: false, values: Array.from({ length: n }, (_, i) => i % 3 + 1), colors: Array(n).fill('#26a69a') }], drawings: { main: none, sub: none } } as unknown as Result;
+    const bars = Array.from({ length: n }, (_, i) => ({ timestamp: i, open: 1, high: 1, low: 1, close: 1 }));
+    paint({ g, width: 100, height: 100, bars, from: 0, to: n, space: 11, shift: 0, x: (i: number) => i * 11, y: (v: number) => 50 - v * 5, theme: {} } as unknown as Frame, r, false);
+    expect(rects).toHaveLength(n); for (let i = 1; i < n; i++) expect(rects[i - 1]![0]! + rects[i - 1]![2]! + 1 / 1.5).toBeCloseTo(rects[i]![0]!, 6);
+  }
+});
 it('往后移的线和填充会画到最后一根右边', () => {
   const xs: number[] = [], g = new Proxy({}, { get: (_, k) => k === 'moveTo' || k === 'lineTo' ? (x: number) => xs.push(x) : () => {}, set: () => true }) as CanvasRenderingContext2D;
   const line = (key: string) => ({ kind: 'plot', key, title: key, main: true, offset: 5, style: 'line', broken: false, width: 1, base: 0, dash: '', hidden: false, values: [1, 2, 3, 4], colors: ['#fff', '#fff', '#fff', '#fff'] });

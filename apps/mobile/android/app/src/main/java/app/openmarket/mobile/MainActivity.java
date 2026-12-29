@@ -1,12 +1,14 @@
 package app.openmarket.mobile;
 
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.View;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -22,6 +24,9 @@ public class MainActivity extends BridgeActivity {
     /** 跑 Pine 脚本的线程用的文件。网页版由离线缓存加上限制，这里由外壳加 */
     private static final Pattern SCRIPTS = Pattern.compile("/pine-worker[^/]*\\.js$");
     private static final String SEAL = "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'none'";
+
+    /** 网页进程最近两次没了的时间。一分钟里第三次就不再重开，免得一直转 */
+    private static final long[] gone = new long[2];
 
     @Override
     protected void onCreate(Bundle state) {
@@ -70,7 +75,13 @@ public class MainActivity extends BridgeActivity {
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             WatchService.lost(MainActivity.this);
-            recreate();
+            long at = SystemClock.elapsedRealtime();
+            boolean again = gone[0] != 0 && at - gone[0] < 60_000;
+            gone[0] = gone[1];
+            gone[1] = at;
+            if (!again) { recreate(); return true; }
+            Toast.makeText(MainActivity.this, Notices.word(MainActivity.this, "broken", "连续出错，先关掉了。请稍后再打开"), Toast.LENGTH_LONG).show();
+            finish();
             return true;
         }
     }

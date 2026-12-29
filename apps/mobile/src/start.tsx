@@ -11,11 +11,13 @@ import { APK, settle } from './apk.ts';
 import { hearBack } from './back.ts';
 import { startWatching } from './keepwatch.ts';
 import { lookDaily } from './newer.ts';
+import { booted, stuck, unloaded } from './boot.ts';
 
 const trouble = new Box(''), moved = new Box(false), Main = new Box<(() => React.JSX.Element) | null>(null);
 /** 第一次在手机上打开时的样子。以后都按自己改过的来 */
 const FIRST = { symbol: 'binance:BTCUSDT', interval: '15m', side: 'list', showDetails: false, version: 3, tools: ['fibext', 'long', 'short', 'path', 'trend', 'rect', 'frvp', 'hline', 'channel', 'prange', 'extended', 'flag', 'brush', 'arrow'], watch: { columns: ['last', 'pct'], label: 'code', logo: true } };
-hooks.broken = why => trouble.set(`行情引擎停了：${why}`);
+/** 引擎的文件没下载下来时没有原因，why 是空的 */
+hooks.broken = why => { if (!Main.get() && (!why || unloaded(why))) return stuck(); trouble.set(`行情引擎停了：${why || '引擎没有加载成功'}`); };
 /* 数据库同一时间只能给一个页面用。后打开的接手，先打开的让开 */
 const pages = new BroadcastChannel('openmarket'); pages.onmessage = () => { stopEngine(); moved.set(true); };
 
@@ -37,6 +39,7 @@ function useFresh() {
 }
 function Phone() {
   const fresh = useFresh(), gone = useBox(moved), bad = useBox(trouble), App = useBox(Main), [swapping, setSwapping] = useState(false);
+  useEffect(() => { if (gone || bad || App) booted(); }, [gone, bad, App]);
   if (gone) return <div className="ph-cover"><p>已经在另一个页面继续</p><button type="button" className="ph-main" onClick={() => location.reload()}>回到这个页面</button></div>;
   if (bad) return <div className="ph-cover" role="alert"><p>{bad}</p><button type="button" className="ph-main" onClick={() => location.reload()}>重新打开</button></div>;
   return <>{App ? <App /> : <div className="ph-cover"><p>正在启动行情</p></div>}{fresh && <div className="ph-fresh"><span>有新版</span><button type="button" className="ph-main" disabled={swapping} onClick={() => { if (!APK) setSwapping(true); fresh(); }}>{APK ? '下载' : swapping ? '正在换' : '刷新'}</button></div>}</>;
@@ -52,4 +55,4 @@ async function begin() {
   const [{ App }, { started, watchAway }] = await Promise.all([import('../../web/src/App.tsx'), import('./checks.ts')]); started.set(s); watchAway(text => trouble.set(text)); listen(); holdMenus(); pullAll(); feelChart(); hearTaps(); void dropWithSync(); Main.set(App); setTimeout(() => void keepPush(), 6000);
   if (APK) void startWatching().catch(e => console.warn('后台盯盘没有开起来', e));
 }
-begin().catch(e => trouble.set((e as Error).message));
+begin().catch(e => { const why = (e as Error).message; if (unloaded(why)) stuck(); else trouble.set(why); });

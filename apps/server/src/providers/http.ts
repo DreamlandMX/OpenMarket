@@ -42,6 +42,8 @@ export async function fetchJson(url: string, init?: RequestInit): Promise<any> {
     }
     await res.body?.cancel();
     if (attempt >= 2 || (res.status !== 429 && res.status < 500)) throw new Error(`${new URL(url).host} 返回 ${res.status}`);
-    await sleep(Number(res.headers.get('retry-after')) * 1000 || 1000 * 2 ** attempt);
+    // 对方要我们等很久时不干等，先报错，由要数据的那边过后再来
+    const wait = Number(res.headers.get('retry-after')) * 1000 || 1000 * 2 ** attempt; if (wait > 15_000) throw new Error(`${new URL(url).host} 返回 ${res.status}`);
+    await sleep(wait);
   }
 }

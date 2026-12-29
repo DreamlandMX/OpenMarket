@@ -258,12 +258,12 @@ export function Chart({ instrument, interval, type, scale, veil, flip, only, loc
           let page = old ? { candles: kept, hasMore: true } : type === 'init' && replay.state().on ? await Promise.resolve(replay.head()) : await getPage(id, interval, type === 'forward' ? bars.first ?? timestamp ?? undefined : undefined, signal, target === null && !timeless(mineBars.made) ? undefined : 2000);
           // 要跳到很早以前时，一次把中间的都取齐
           const full = () => jump.current !== null && mineBars.size + page.candles.length >= MOST;
-          while (target !== null && seeking.current === target && !full() && page.hasMore && page.candles[0] && page.candles[0].time > target && mine === request) { const older = await getPage(id, interval, page.candles[0].time, signal, 2000); page = { ...older, candles: [...older.candles, ...page.candles] }; }
+          while (target !== null && seeking.current === target && !full() && page.hasMore && page.candles[0] && page.candles[0].time > target && mine === request) { const older = await getPage(id, interval, page.candles[0].time, signal, 2000), more = older.candles.filter(c => c.time < page.candles[0]!.time); /* 没有更早的就停，不会一直要 */ page = { hasMore: older.hasMore && more.length > 0, candles: [...more, ...page.candles] }; }
           if (mine !== request) return;
           const far = target !== null && seeking.current === target && page.hasMore && full() && (page.candles[0]?.time ?? 0) > target; older.current = page.hasMore;
           // 动得少的图形一页可能加不了几根，接着取到多出来为止
           const had = mineBars.whole && type === 'forward' ? k.getDataList().length : 0; let shown = mineBars.older(page);
-          while (shown.length <= had && page.hasMore && page.candles.length) { page = await getPage(id, interval, mineBars.first, signal, timeless(mineBars.made) ? 2000 : undefined); if (mine !== request) return; shown = mineBars.older(page); }
+          while (shown.length <= had && page.hasMore && page.candles.length) { const before = mineBars.first; page = await getPage(id, interval, mineBars.first, signal, timeless(mineBars.made) ? 2000 : undefined); if (mine !== request) return; shown = mineBars.older(page); if (mineBars.first === before) break; }
           // 要换掉整张图时，先把旧的拿走。图表库按右边对齐，画面不会跳。升级 klinecharts 时要检查
           if (had) k.getDataList().length = 0; boxes.set(k, mineBars.brick);
           callback(shown.map(toBar), { forward: page.hasMore, backward: false });

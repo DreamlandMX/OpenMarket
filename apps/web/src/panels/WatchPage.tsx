@@ -17,6 +17,7 @@ import { arrangeList, groupList, GROUPS, type GroupBy, type WatchLook } from '..
 import { Badge, Icon } from '../ui/Icon.tsx';
 import { ContextMenu } from '../ui/ContextMenu.tsx';
 import { TickPrice } from '../ui/TickPrice.tsx';
+import { toStart } from '../ui/stick.ts';
 import { NoteDialog, PickBar } from './Watchlist.tsx';
 import { usePicks, WatchMenu, type RowActs } from './WatchMenu.tsx';
 
@@ -69,7 +70,7 @@ export function WatchPage({ list, acts, active, notes, onNotes, look, onLook, on
     {!ids.length ? <p className="note">还没有自选品种。</p> : !lines.some(l => !l.id.startsWith('#')) ? <p className="note">这张表里没有找到“{text.trim()}”。</p> : <div className="scroll stable"><table>
       <thead><tr>{([['name', '品种', ''], ...columns] as typeof COLUMNS).flatMap(([k, name, tip]) => { const on = sort?.by === k, cell = <th key={k} title={tip || undefined} aria-sort={on ? sort.down ? 'descending' : 'ascending' : undefined}><button onClick={() => setSort(on ? sort.down === (k !== 'name') ? { by: k, down: !sort.down } : null : { by: k, down: k !== 'name' })}>{name}{on && <Icon name={sort.down ? 'down' : 'up'} />}</button></th>; return k === 'pct' ? [cell, <th key="ext" className="plain"><Ext /></th>] : [cell]; })}<th className="plain memoed">备注</th><th aria-label="操作" /></tr></thead>
       <tbody>{lines.map(({ id, at }) => {
-        if (id.startsWith('#')) { hidden = shut.includes(id); const { count, avg } = mean(at); return <tr key={id} className="wgroup" onContextMenu={open(id)}><td colSpan={span}><button aria-expanded={!hidden} onClick={() => turn(id)}><Icon name={hidden ? 'right' : 'down'} /><b>{sectionTitle(id)}</b><span className="mute">{count} 个</span>{avg !== undefined && <span className={tone(avg)}>平均 {signed(avg)}%</span>}</button></td></tr>; }
+        if (id.startsWith('#')) { hidden = shut.includes(id); const { count, avg } = mean(at); return <tr key={id} className="wgroup" onContextMenu={open(id)}><td className="stick" colSpan={span}><button aria-expanded={!hidden} onClick={e => { toStart(e.currentTarget); turn(id); }}><Icon name={hidden ? 'right' : 'down'} /><b>{sectionTitle(id)}</b><span className="mute">{count} 个</span>{avg !== undefined && <span className={tone(avg)}>平均 {signed(avg)}%</span>}</button></td></tr>; }
         return hidden ? null : <Row key={id} columns={columns} tech={techs[id]} id={id} instrument={instruments.get(id)} old={board[id]} on={id === active} flag={flags[id]} note={notes[id]} picked={picks.has(id)} onMenu={open(id)} onPick={e => { if (!picks.click(id, e)) go(id); }} onRemove={() => onRemove([id])} />;
       })}</tbody></table></div>}
     {picks.chosen.length > 0 && <PickBar count={picks.chosen.length} onMenu={(x, y) => setMenu({ id: picks.chosen[0]!, x, y, ids: picks.chosen })} onClear={picks.clear} />}

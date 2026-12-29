@@ -310,6 +310,8 @@
   "系统为了省电可能会停掉后台盯盘。点这里，再选“允许”": "The system may stop it to save battery. Tap here, then choose Allow",
   "没有读出来": "Could not be read",
   "有新版 {0}": "Version {0} is available",
+  "介绍页": "Home page",
+  "连续出错，先关掉了。请稍后再打开": "OpenMarket kept crashing, so it closed. Please try again later.",
   "安卓版 ": "Android ",
   "下载新版": "Download update",
   "点“下载新版”会用浏览器下载安装包，下载好后点它安装。直接装在现在的上面，自选、画线和提醒都会保留。不要先卸载，卸载会删掉数据。": "Your browser downloads the installer. Tap it when it is done to install over the current version. Watchlists, drawings and alerts are kept. Do not uninstall first, that deletes your data.",

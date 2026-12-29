@@ -4,7 +4,7 @@
 
 免费、开源的本机看盘软件，看美股合约和加密货币的实时行情。装好就能用，不用注册，也不用填任何密钥。
 
-**现在是 0.1.8 测试版，有 Windows、安卓和 iPhone。** 日常看盘可以用，但功能还很新，可能有小问题。发到邮箱、手机、Telegram 和 Discord 的通知是试验功能（没有逐个用真实账号试过），用之前请先点“发一条试试”。发现问题可以到 [Issues](https://github.com/DreamlandMX/OpenMarket/issues) 告诉我们，发截图前请先检查里面有没有个人信息。
+**现在是 0.2.0 测试版，有 Windows、安卓和 iPhone。** 日常看盘可以用，但功能还很新，可能有小问题。发到邮箱、手机、Telegram 和 Discord 的通知是试验功能（没有逐个用真实账号试过），用之前请先点“发一条试试”。发现问题可以到 [Issues](https://github.com/DreamlandMX/OpenMarket/issues) 告诉我们，发截图前请先检查里面有没有个人信息。
 
 **请注意：** 这里的美股价格来自交易所的永续合约，不是美股交易所的正式报价，两者可能有差别。
 
@@ -24,7 +24,7 @@
 ## 下载和使用
 
 - **安卓：** 到 [Releases](https://github.com/DreamlandMX/OpenMarket/releases) 下载 `OpenMarket-Android-x.y.z.apk`，点开安装，安卓 8.0 以上。手机会问要不要允许安装，因为它不是从应用商店来的。以后装新版直接盖在旧版上，数据还在。
-- **iPhone：** 用 Safari 打开[手机版](https://dreamlandmx.github.io/OpenMarket/)，点“分享”，再点“添加到主屏幕”，iOS 16.4 以上。
+- **iPhone：** 用 Safari 打开[手机版](https://dreamlandmx.github.io/OpenMarket/?app)，点“分享”，再点“添加到主屏幕”，iOS 16.4 以上。
 - **Windows：** 看下面几步。
 
 1. 到 [Releases](https://github.com/DreamlandMX/OpenMarket/releases) 下载 `OpenMarket-Setup-x.y.z.exe`，双击安装。默认装在 C 盘，也可以换成别的盘或文件夹，还能选要不要桌面图标。支持 64 位的 Windows 10 和 11。

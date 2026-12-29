@@ -10,3 +10,4 @@ it('先说还在取，取到后给最近 24 小时的，十五分钟内不再取
 });
 it('一次问很多个，同时只取三个，每个只取一次', async () => { const { s, k } = make(), ids = Array.from({ length: 40 }, (_, i) => `a:${i}`); k.get(ids); k.get(ids); await new Promise(r => setTimeout(r, 400)); expect(s.most).toBe(3); expect(s.calls).toHaveLength(40); });
 it('取不到时隔一分钟才再取，一直问也不会一直取', async () => { const { s, k } = make({ fail: true }); for (let i = 0; i < 20; i++) { expect(k.get(['a:1'])['a:1']).toBeNull(); await wait(); } expect(s.calls).toHaveLength(1); s.now += 61_000; k.get(['a:1']); expect(s.calls).toHaveLength(2); });
+it('刚问的先取：滑到下面时，不用等上面滑过去的', async () => { const { s, k } = make(), ids = Array.from({ length: 30 }, (_, i) => `a:${i}`); k.get(ids); k.get(['a:28', 'a:29']); await new Promise(r => setTimeout(r, 300)); expect(s.calls.slice(3, 5)).toEqual(['a:28', 'a:29']); expect(new Set(s.calls).size).toBe(30); expect(s.calls).toHaveLength(30); });

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.2.0", "date": "2026-12-29",
+    "new": [
+      ["指标的柱子重新画了：一根挨一根，中间只留一条细线，颜色更干净，底边和零线齐平。成交量和 Pine 脚本里的柱子也一样", "Indicator columns are redrawn: side by side with a hairline between them, cleaner colors, and flat on the zero line. Volume and columns in Pine scripts too"],
+      ["在 0 上下变化的指标都有一条清楚的零线，例如 MACD、AO 和 CCI", "Indicators that move around zero, such as MACD, AO and CCI, now have a clear zero line"],
+      ["现价和倒计时合成一个圆角标签", "The current price and its countdown are now one rounded label"],
+      ["自选里的分组标题会留在最上面，往下滑时也能随时收起或展开", "Group headers in the watchlist stay at the top while you scroll, so you can fold or unfold at any time"],
+      ["小走势图出来得更快，下次打开马上就有", "Small trend lines load faster and appear at once the next time you open the app"],
+      ["手机网页版没加载完时会自动重试，不再停在空白页", "The phone web version retries by itself when a file fails to load, instead of staying blank"],
+      ["打开网址先看到介绍页，里面能直接进网页版", "The website opens on an introduction page, with a link straight into the web version"],
+      ["行情网站断线或限制访问时，重试得更稳", "Steadier retries when a data source disconnects or limits access"]
+    ]
+  },
+  {
     "version": "0.1.8", "date": "2026-12-28",
     "new": [
       ["可以给自己起名字、选头像，自带图案或照片都行。电脑和手机用同一个，改一边另一边跟着变", "Give yourself a name and a picture, from the built-in set or a photo. Your computer and phone share it"],

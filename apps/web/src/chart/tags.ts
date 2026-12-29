@@ -1,8 +1,9 @@
 import { registerOverlay, type Chart, type OverlayFigure, type YAxis } from 'klinecharts';
+import { fixed } from '../lib/labels.ts';
 import { arrange } from './arrange.ts';
 import { guestAxes, quietAxes } from './axis.ts';
 import { subPanes } from './indicators.ts';
-import { beside, inkOn, label, line, TAGGED, type Look } from './overlays.ts';
+import { beside, inkOn, label, line, TAGGED, TAG_ROUND, type Look } from './overlays.ts';
 
 /** 价格轴上的一个标签。name 写在图里，线从左画到右 */
 export interface Tag { from: 'own' | 'compare'; y: number; text: string; color: string; ink?: string; name?: string; line?: 'dash' | 'dot'; /** 放不下时最后才去掉 */ keep?: boolean; /** 价格轴上不写价格 */ bare?: boolean; /** 只有线，没有标签 */ only?: boolean; /** 挤在同一个像素时按它排 */ value?: number }
@@ -50,7 +51,7 @@ export class Tags {
     const q = w.quote?.(); add('ask', '卖一', q?.ask, 'dot'); add('bid', '买一', q?.bid, 'dot');
     return out;
   }
-  #price(value: number) { const n = this.#wants.digits(); return value.toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n }); }
+  #price(value: number) { return fixed(value, this.#wants.digits()); }
   /** 百分比和指数坐标的轴上写的不是价格，标签跟着轴走 */
   #text(axis: YAxis, value: number) {
     if (plain(axis)) return this.#price(value);
@@ -70,7 +71,7 @@ export class Tags {
       ...placed.filter(t => t.name).map(t => beside(axis, width, t.y, t.name!, t.ink ?? inkOn(t.color), t.color))];
   }
   boxes(pane: string, axis: YAxis, { width }: { width: number }, home = pane): OverlayFigure[] {
-    return this.placed(pane, axis, home).filter(t => t.from === 'own' && !t.bare).flatMap(t => [{ type: 'rect', attrs: { x: 0, y: t.y - SIZE / 2, width, height: SIZE }, styles: { style: 'fill', color: t.color }, ignoreEvent: true }, label(0, t.y, t.text, t.ink ?? inkOn(t.color))]);
+    return this.placed(pane, axis, home).filter(t => t.from === 'own' && !t.bare).flatMap(t => [{ type: 'rect', attrs: { x: 0, y: t.y - SIZE / 2, width, height: SIZE }, styles: { style: 'fill', color: t.color, borderRadius: TAG_ROUND }, ignoreEvent: true }, label(0, t.y, t.text, t.ink ?? inkOn(t.color))]);
   }
 }
 const plain = (a: YAxis) => a.name !== 'om_percent' && a.name !== 'om_index';

@@ -5,6 +5,7 @@ import { timeless, type Made } from './heikin.ts';
 import { intervalMs, type Interval } from '@om/shared';
 import { WIDE } from './axis.ts';
 import { crossLines } from './cursor.ts';
+import { TAG_ROUND } from './overlays.ts';
 import { colorIn, inkOn, type ChartLook, type LookColor, type Skin } from './look.ts';
 
 export const CHART_TYPES = { candle_solid: '实心 K 线', candle_stroke: '空心 K 线', volume: '成交量 K 线', ohlc: '美国线', line: '折线', markers: '带点折线', stairs: '阶梯线', area: '面积图', hlc: '高低收面积', baseline: '基线', columns: '柱状图', highlow: '高低图', heikin: '平均 K 线', renko: '砖形图', linebreak: '三线反转', range: '等幅图', kagi: '卡吉图', points: '点数图', footprint: '成交量足迹图', tpo: 'TPO 图' } as const;
@@ -29,7 +30,9 @@ export function chartStyles(type: ChartType, { look, theme, cursor }: Skin, css:
   const [bodyUp, bodyDown] = [pick('up'), pick('down')], area = pick('area'), tagInk = inkOn(bodyUp, !!own.up);
   const up = v('up'), down = v('down'), mute = v('mute'), line = v('line'), ink = v('ink'), panel = v('panel'), accent = v('accent');
   const family = '"Segoe UI","Microsoft YaHei UI",sans-serif', axis = { axisLine: { color: pick('axis') }, tickLine: { color: pick('axis') }, tickText: { color: pick('text'), size: look.textSize, family } };
-  const lines = crossLines(cursor), cross = { line: { color: pick('cross'), style: look.crossDash ? 'dashed' as const : 'solid' as const }, text: { color: panel, backgroundColor: ink, borderColor: ink, family } };
+  /** 现价标签上面写代码、下面写倒计时的时候，相接的那边不圆 */
+  const above = look.lastName ? 0 : TAG_ROUND, below = look.countdown ? 0 : TAG_ROUND;
+  const lines = crossLines(cursor), cross = { line: { color: pick('cross'), style: look.crossDash ? 'dashed' as const : 'solid' as const }, text: { color: panel, backgroundColor: ink, borderColor: ink, family, borderRadius: TAG_ROUND } };
   const compareRule = look.prevColor ? 'previous_close' as const : 'current_open' as const;
   return {
     grid: { horizontal: { show: look.hgrid, color: pick('hgrid') }, vertical: { show: look.vgrid, color: pick('vgrid') } },
@@ -41,9 +44,10 @@ export function chartStyles(type: ChartType, { look, theme, cursor }: Skin, css:
       priceMark: { high: { show: look.highLow && type !== 'footprint', color: mute }, low: { show: look.highLow && type !== 'footprint', color: mute }, last: {
           // 不是原样的 K 线，现价由 PriceLine 画
           show: madeOf(type) === 'real',
-          compareRule, upColor: bodyUp, downColor: bodyDown, noChangeColor: mute, line: { show: look.lastLine }, text: { show: look.lastTag, color: tagInk, family },
-          // 本根 K 线的收线倒计时，文字由 Chart.tsx 的 formatExtendText 提供
-          extendTexts: ([[look.lastTag && look.lastName, 'above_price', 60_000], [look.countdown, 'below_price', 1000]] as const).map(([show, position, updateInterval]) => ({ show, position, updateInterval, style: 'fill', color: tagInk, backgroundColor: null, size: 12, family, weight: 'normal', paddingLeft: 4, paddingTop: 2, paddingRight: 4, paddingBottom: 4, borderStyle: 'solid', borderSize: 0, borderColor: 'transparent', borderDashedValue: [2, 2], borderRadius: 2 })),
+          compareRule, upColor: bodyUp, downColor: bodyDown, noChangeColor: mute, line: { show: look.lastLine }, text: { show: look.lastTag, color: tagInk, family, weight: 600, paddingLeft: 6, paddingRight: 6, borderRadius: [above, above, below, below] },
+          // 本根 K 线的收线倒计时，文字由 Chart.tsx 的 formatExtendText 提供。
+          // 图表库一块一块画，这里让相接的边是直角、多盖住 1 像素，只圆外面的角，看起来是一整块
+          extendTexts: ([[look.lastTag && look.lastName, 'above_price', 60_000, 4, 2, [TAG_ROUND, TAG_ROUND, 0, 0]], [look.countdown, 'below_price', 1000, 2, 4, [0, 0, TAG_ROUND, TAG_ROUND]]] as const).map(([show, position, updateInterval, paddingTop, paddingBottom, round]) => ({ show, position, updateInterval, style: 'fill', color: tagInk, backgroundColor: null, size: 12, family, weight: 'normal', paddingLeft: 6, paddingTop, paddingRight: 6, paddingBottom, borderStyle: 'solid', borderSize: 0, borderColor: 'transparent', borderDashedValue: [2, 2], borderRadius: [...round] })),
         } },
       tooltip: { showRule: 'none' },
     },

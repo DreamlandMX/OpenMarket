@@ -1,3 +1,4 @@
+import { columnAt, columnFrom, ratioOf } from '../chart/columns.ts';
 import { fillsOf } from './backtest.ts';
 import { compact, fixed } from '../lib/labels.ts';
 import type { Art } from './looks.ts';
@@ -112,8 +113,8 @@ export function paint(f: Frame, r: Result, main: boolean) {
       g.strokeStyle = c; g.lineWidth = l.width; dash(l.dash); path([{ x: 0, y: Y(v) }, { x: W, y: Y(v) }]); g.stroke(); g.setLineDash([]); continue;
     }
     if (l.style === 'columns' || l.style === 'histogram') {
-      const base = Y(l.base), w = l.style === 'columns' ? Math.max(1, space * 0.7) : Math.min(Math.max(1, l.width), Math.max(1, space));
-      for (let i = a; i < b; i++) { const c = solid(l.colors[i]); if (!c || !has(l.values[i]!)) continue; const y = Y(l.values[i]!); g.fillStyle = c; g.fillRect(xOf(l, i) - w / 2, Math.min(y, base), w, Math.max(1, Math.abs(y - base))); }
+      const base = Y(l.base), ratio = ratioOf(g);
+      for (let i = a; i < b; i++) { const c = solid(l.colors[i]); if (!c || !has(l.values[i]!)) continue; const tall = columnFrom(base, Y(l.values[i]!), ratio), at = columnAt(xOf(l, i - 1), xOf(l, i), xOf(l, i + 1), ratio); g.fillStyle = c; g.fillRect(at.x, tall.y, at.width, tall.height); }
       continue;
     }
     if (l.style === 'circles' || l.style === 'cross') {

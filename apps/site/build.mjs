@@ -33,7 +33,7 @@ function page(lang) {
 <header><div class="wrap bar">
 <a class="brand" href="#top"><img src="${up}img/icon.png" width="28" height="28" alt="">OpenMarket</a>
 <nav>${['features', 'use', 'get', 'faq'].map((id, i) => `<a href="#${id}">${w.nav[i]}</a>`).join('')}</nav>
-<div class="side"><a href="${lang === 'zh' ? 'en/' : '../'}" lang="${lang === 'zh' ? 'en' : 'zh-CN'}">${w.other}</a><a href="${REPO}">${w.source}</a></div>
+<div class="side"><a class="go" href="${up}../?app">${w.web}</a><a href="${lang === 'zh' ? 'en/' : '../'}" lang="${lang === 'zh' ? 'en' : 'zh-CN'}">${w.other}</a><a href="${REPO}">${w.source}</a></div>
 </div></header>
 <main id="top">
 <section class="hero"><div class="wrap">

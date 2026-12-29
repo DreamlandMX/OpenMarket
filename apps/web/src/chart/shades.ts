@@ -1,4 +1,5 @@
 import type { Chart } from 'klinecharts';
+import { columnAt, columnFrom, ratioOf } from './columns.ts';
 
 /** 比前一根多多少。周期比图大的指标占着好几根，要事先算好 */
 export const TURN = '$turn ';
@@ -26,11 +27,11 @@ interface Place { ctx: CanvasRenderingContext2D; chart: Chart; rows: readonly Ro
 /** 画在线的下面。颜色只取前 6 位，深浅用透明度，深色和浅色主题都看得清 */
 export function drawShade(code: string, { ctx, chart, rows, width, height, x, y, up, down }: Place) {
   const zero = ZERO[code], zone = ZONE[code], cloud = code === 'ICHIMOKU'; if (!zero && !zone && !cloud) return;
-  const r = chart.getVisibleRange(), from = Math.max(0, r.from - 1), to = Math.min(rows.length, r.to + 1), { bar, gapBar } = chart.getBarSpace(), solid = (c: string) => shade(c, false);
+  const r = chart.getVisibleRange(), from = Math.max(0, r.from - 1), to = Math.min(rows.length, r.to + 1), { bar } = chart.getBarSpace(), solid = (c: string) => shade(c, false);
   ctx.save(); ctx.setLineDash([]);
   if (zero) {
-    const base = y(0), w = Math.max(1, gapBar);
-    for (let i = from; i < to; i++) { const v = rows[i]?.[zero]; if (!v) continue; const top = y(v); ctx.globalAlpha = weaker(v, stepOf(zero, rows[i - 1], rows[i])) ? 0.22 : 0.6; ctx.fillStyle = solid(v > 0 ? up : down); ctx.fillRect(x(i) - w / 2, Math.min(top, base), w, Math.max(1, Math.abs(top - base))); }
+    const base = y(0), ratio = ratioOf(ctx);
+    for (let i = from; i < to; i++) { const v = rows[i]?.[zero]; if (!v) continue; const at = columnAt(x(i - 1), x(i), x(i + 1), ratio); const tall = columnFrom(base, y(v), ratio); ctx.fillStyle = shade(v > 0 ? up : down, weaker(v, stepOf(zero, rows[i - 1], rows[i]))); ctx.fillRect(at.x, tall.y, at.width, tall.height); }
   }
   if (zone) {
     const [key, top, low] = zone; ctx.globalAlpha = 0.45;

@@ -15,6 +15,7 @@ import type { ImportDone } from './ImportList.tsx';
 import { ListMenu } from './ListMenu.tsx';
 import { FLAG_NAMES, usePicks, WatchMenu, type RowActs } from './WatchMenu.tsx';
 import { Spark, useNear } from '../ui/Spark.tsx';
+import { toStart } from '../ui/stick.ts';
 import { TickPrice } from '../ui/TickPrice.tsx';
 
 /** 列表里以 # 开头的是分组标题，它下面的品种都属于这一组 */
@@ -110,7 +111,7 @@ export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExpo
           const rows = [...e.currentTarget.closest('ul')!.querySelectorAll<HTMLButtonElement>('button.row')], next = rows[rows.indexOf(e.currentTarget as HTMLButtonElement) + d];
           if (next && e.currentTarget.classList.contains('row')) { next.focus(); next.click(); } };
         const remove = () => drop(id); hands.current.set(id, { pick: e => { if (!picks.click(id, e)) onPick(id); }, remove, key });
-        return <li key={id} onContextMenu={open(id)} draggable={editing !== id && !(section && group)} className={drag?.over === n && drag.from !== n ? (drag.from < n ? 'after' : 'before') : ''}
+        return <li key={id} onContextMenu={open(id)} draggable={editing !== id && !(section && group)} className={`${section ? 'stick' : ''} ${drag?.over === n && drag.from !== n ? (drag.from < n ? 'after' : 'before') : ''}`}
           onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); setDrag({ from: n, over: n }); }}
           onDragOver={e => { if (drag) { e.preventDefault(); if (free && drag.over !== n) setDrag({ ...drag, over: n }); } }}
           onDrop={e => { e.preventDefault(); if (drag && free) move(drag.from, n); setDrag(null); }}
@@ -118,7 +119,7 @@ export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExpo
           {section ? <div className="wrow sec">
             {editing === id ? <input autoFocus maxLength={512} defaultValue={sectionTitle(id)} aria-label="分组名称" onFocus={e => e.target.select()} onBlur={e => rename(id, e.target.value)}
               onKeyDown={e => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = sectionTitle(id); e.currentTarget.blur(); } }} />
-              : <button className="secname" aria-expanded={!shut(id)} onKeyDown={key} onClick={() => fold(id)}><Icon name={shut(id) ? 'right' : 'down'} />{sectionTitle(id)}</button>}
+              : <button className="secname" aria-expanded={!shut(id)} onKeyDown={key} onClick={e => { toStart(e.currentTarget); fold(id); }}><Icon name={shut(id) ? 'right' : 'down'} />{sectionTitle(id)}</button>}
             {!group && <span className="acts"><button aria-label={`重命名分组 ${sectionTitle(id)}`} title="重命名" onClick={() => setEditing(id)}><Icon name="edit" /></button><button aria-label={`删除分组标题 ${sectionTitle(id)}，保留品种`} title="删除分组标题，保留品种" onClick={remove}><Icon name="close" /></button></span>}
           </div> : <Row id={id} instrument={instruments.get(id)} look={look} flag={flags[id]} note={notes[id]} on={id === active} picked={picks.has(id)} hands={hands} />}
         </li>;

@@ -69,10 +69,11 @@ export class Stream {
   #set(s: FeedStatus) { if (s !== this.#status) { this.#status = s; this.#onStatus.forEach(f => f(s)); } }
 
   #connect() {
-    const ws = this.#ws = new WebSocket(this.#o.url, { handshakeTimeout: 8000 }), every = this.#o.pingEvery ?? 8000;
-    const seen = () => { this.#lastSeen = Date.now(); this.#attempt = 0; if (ws.readyState === WebSocket.OPEN) this.#set('live'); };
+    const ws = this.#ws = new WebSocket(this.#o.url, { handshakeTimeout: 8000 }), every = this.#o.pingEvery ?? 8000; let opened = Infinity;
+    const seen = () => { this.#lastSeen = Date.now(); /* 连稳了才算好，免得一连上就断时一秒重连一次 */ if (this.#lastSeen - opened > 10_000) this.#attempt = 0; if (ws.readyState === WebSocket.OPEN) this.#set('live'); };
     const ping = () => { if (this.#o.ping) ws.send(this.#o.ping); else ws.ping(); };
     ws.on('open', () => {
+      opened = Date.now();
       // 连上不等于有数据：收到第一条回应才算正常，所以立刻发一次心跳
       this.#pending.clear(); this.#send('subscribe', [...this.#topics.keys()]); this.#lastSeen = Date.now(); ping();
       if (this.#opened) this.#onResync.forEach(f => f());

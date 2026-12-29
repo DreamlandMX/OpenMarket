@@ -20,6 +20,6 @@ export function ImagePicker({ layer }: { layer: DrawingLayer }) {
       <input ref={file} type="file" hidden aria-label="图片文件" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" onChange={e => { take(e.target.files?.[0]); e.target.value = ''; }} />
     </div>
     {error && <p className="note bad" role="alert">{error}</p>}
-    <p className="note">图片只存在这台电脑上，不会传到网上。放好以后可以拖动，拉两个角改大小。</p>
+    <p className="note">图片只存在你自己的设备上，拍摄地点会去掉。开了同步，先加密再送到你别的设备。放好以后可以拖动，拉两个角改大小。</p>
   </dialog>;
 }

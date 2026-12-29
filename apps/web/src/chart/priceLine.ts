@@ -1,5 +1,6 @@
 import { registerOverlay, type Chart } from 'klinecharts';
-import { label, line } from './overlays.ts';
+import { fixed } from '../lib/labels.ts';
+import { label, line, TAG_ROUND } from './overlays.ts';
 
 const NAME = 'om_price', ID = 'om-price', PANE = 'candle_pane';
 interface Look { color: string; ink: string; price: string; /** 写在上面的代码 */ name: string; left: string; line: boolean; tag: boolean }
@@ -9,8 +10,9 @@ registerOverlay<Look>({
   name: NAME, totalStep: 2, needDefaultPointFigure: false, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false, lock: true,
   createPointFigures: ({ overlay, coordinates: [p], bounding }) => p && overlay.extendData.line ? [{ ...line([{ x: 0, y: p.y }, { x: bounding.width, y: p.y }], overlay.extendData.color, { width: 1, dash: true }), ignoreEvent: true }] : [],
   createYAxisFigures: ({ overlay, coordinates: [p], bounding }) => {
-    const { color, ink, price, name, left, tag: shown } = overlay.extendData, tag = (y: number, text: string) => [{ type: 'rect', attrs: { x: 0, y: y - 9, width: bounding.width, height: 18 }, styles: { style: 'fill', color }, ignoreEvent: true }, label(0, y, text, ink)];
-    return p && shown ? [...(name ? tag(p.y - 18, name) : []), ...tag(p.y, price), ...(left ? tag(p.y + 18, left) : [])] : [];
+    const { color, ink, price, name, left, tag: shown } = overlay.extendData, top = name ? 27 : 10, tag = (y: number, text: string, more: object = {}) => label(0, y, text, ink, { paddingLeft: 6, ...more });
+    // 高矮和图表库自带的那种一样，见 styles.ts
+    return p && shown ? [{ type: 'rect', attrs: { x: 0, y: p.y - top, width: bounding.width, height: top + (left ? 27 : 10) }, styles: { style: 'fill', color, borderRadius: TAG_ROUND }, ignoreEvent: true }, ...(name ? [tag(p.y - 17, name)] : []), tag(p.y, price, { weight: 600 }), ...(left ? [tag(p.y + 17, left)] : [])] : [];
   },
 });
 
@@ -28,7 +30,7 @@ export class PriceLine {
   redraw() { this.#draw(); }
   #draw() {
     const k = this.#chart, n = this.#now; if (!k || !n) return;
-    const look = this.#look(n.up()), next = { id: ID, points: [{ value: n.price }], extendData: { ...look, price: n.price.toLocaleString('en-US', { minimumFractionDigits: n.digits, maximumFractionDigits: n.digits }), left: look.left ? this.#left() : '' } };
+    const look = this.#look(n.up()), next = { id: ID, points: [{ value: n.price }], extendData: { ...look, price: fixed(n.price, n.digits), left: look.left ? this.#left() : '' } };
     if (k.getOverlays({ id: ID }).length) k.overrideOverlay(next); else k.createOverlay({ name: NAME, paneId: PANE, groupId: ID, zLevel: -1, ...next });
   }
 }

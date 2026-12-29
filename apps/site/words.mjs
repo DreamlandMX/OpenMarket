@@ -2,7 +2,7 @@
 export const WORDS = {
   zh: {
     lang: 'zh-CN', title: 'OpenMarket：免费的美股合约和加密货币看盘软件', about: '免费、开源的看盘软件，看美股合约和加密货币的实时行情。支持 Windows、iPhone 和安卓，不用注册。',
-    nav: ['功能', '使用方法', '下载', '常见问题'], other: 'English', source: 'GitHub',
+    nav: ['功能', '使用方法', '下载', '常见问题'], web: '网页版看图', other: 'English', source: 'GitHub',
     h1: '免费的美股合约和加密货币看盘软件',
     lead: '实时 K 线、98 个指标、画线和提醒都在里面。不用注册，不用填密钥，源码全部公开。',
     win: '下载 Windows 版', phone: '在手机上打开', ios: '在 iPhone 上打开', android: '下载安卓版',
@@ -24,7 +24,7 @@ export const WORDS = {
   },
   en: {
     lang: 'en', title: 'OpenMarket: free charts for US stock perps and crypto', about: 'A free, open-source charting app for live US stock perps and crypto. Runs on Windows, iPhone and Android with no sign-up.',
-    nav: ['Features', 'How to use', 'Download', 'FAQ'], other: '中文', source: 'GitHub',
+    nav: ['Features', 'How to use', 'Download', 'FAQ'], web: 'Open web app', other: '中文', source: 'GitHub',
     h1: 'Free charts for US stock perps and crypto',
     lead: 'Live candles, 98 indicators, drawing tools and alerts in one app. No sign-up, no API keys, and all the source code is public.',
     win: 'Download for Windows', phone: 'Open on your phone', ios: 'Open on iPhone', android: 'Download for Android',

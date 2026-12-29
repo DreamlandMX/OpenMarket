@@ -45,3 +45,7 @@ it('每一段从什么时候算到什么时候：盘中和前一天收盘比，�
   // 周六休市，两段都走完了
   expect(see('2026-12-19T15:00:00Z')).toEqual(['regular 12-17T21:00 12-18T21:00', 'post 12-18T21:00 12-19T01:00']);
 });
+it('同一个时段里问多少次，结束的时间都一样；换了时段就重新算', () => {
+  const at = (s: string) => usPhaseEnd(Date.parse(s)), end = at('2026-09-14T15:00:00Z');
+  expect(new Date(end).toISOString()).toBe('2026-09-14T20:00:00.000Z'); expect(at('2026-09-14T19:59:59Z')).toBe(end); expect(at('2026-09-14T13:31:00Z')).toBe(end); expect(at('2026-09-14T20:00:00Z')).toBeGreaterThan(end);
+});
