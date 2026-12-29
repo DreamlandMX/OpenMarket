@@ -1,0 +1,1 @@
+import{t as e}from"./react-CcjEkzvw.js";var t=e(),n=class{#e;#t=new Set;constructor(e){this.#e=e}get=()=>this.#e;set(e){e!==this.#e&&(this.#e=e,this.#t.forEach(e=>e()))}on=e=>(this.#t.add(e),()=>{this.#t.delete(e)})},r=e=>t.useSyncExternalStore(e.on,e.get);export{r as n,n as t};
