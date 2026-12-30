@@ -2,7 +2,9 @@
 
 **中文** | [English](README.en.md)
 
-免费、开源的本机看盘软件，看美股合约和加密货币的实时行情。装好就能用，不用注册，也不用填任何密钥。
+免费、开源的看盘软件，看美股合约和加密货币的实时行情，电脑和手机都能用。不用注册，也不用填任何密钥。
+
+[介绍页](https://dreamlandmx.github.io/OpenMarket/) · [网页版看图](https://dreamlandmx.github.io/OpenMarket/?app) · [下载](https://github.com/DreamlandMX/OpenMarket/releases)
 
 **现在是 0.2.0 测试版，有 Windows、安卓和 iPhone。** 日常看盘可以用，但功能还很新，可能有小问题。发到邮箱、手机、Telegram 和 Discord 的通知是试验功能（没有逐个用真实账号试过），用之前请先点“发一条试试”。发现问题可以到 [Issues](https://github.com/DreamlandMX/OpenMarket/issues) 告诉我们，发截图前请先检查里面有没有个人信息。
 
@@ -12,14 +14,18 @@
 
 ![K 线图、指标和自选表](docs/main.zh.webp)
 
-约 40 秒的演示，也可以下载[高清视频](docs/demo.zh.mp4)：
+约 40 秒的演示，录的是较早的版本，和现在的样子略有不同。也可以下载[高清视频](docs/demo.zh.mp4)：
 
 ![OpenMarket](docs/demo.zh.webp)
 
 | | |
 |---|---|
-| ![筛选器和经济日历](docs/screener.zh.webp) | ![一屏四张图](docs/grid.zh.webp) |
-| ![BTC 期权链](docs/options.zh.webp) | ![美国、欧元区和日本的国债收益率曲线](docs/yields.zh.webp) |
+| ![筛选器](docs/screener.zh.webp) | ![一屏四张图](docs/grid.zh.webp) |
+| ![BTC 期权链](docs/options.zh.webp) | ![国债收益率曲线](docs/yields.zh.webp) |
+
+手机版：
+
+<img src="docs/phone.zh.webp" width="480" alt="手机版的自选和看图">
 
 ## 下载和使用
 
@@ -52,6 +58,7 @@
 - 快捷键可以搜索和自己改，按 `Ctrl + /` 打开
 - 每天自动备份设置，可以换回以前的
 - 看过的图马上出来，先画存在本机的，再补最新几根
+- 自选里每一行有最近 24 小时的小走势图，美股写明盘前、盘中、盘后和夜盘各涨跌多少
 - 今日概览：大盘、自选里涨跌最多的、今天的经济数据、快到的财报和响过的提醒
 - 和手机同步以后，手机关着也能收到提醒。电脑要开着，软件要在运行
 - 手机和电脑同步：自选、画线、指标、提醒、脚本和标签页，一边改了另一边马上跟着变。扫码配对，不用注册账号，默认是关的。中转可以用朋友的，也可以免费搭一个自己的，步骤在 [relay](relay/README.md)
@@ -60,7 +67,7 @@
 
 ## 你的数据在哪
 
-自选、画线、提醒、脚本和行情缓存都存在自己电脑的 `%LOCALAPPDATA%\OpenMarket`，没有账号，也不收集任何使用数据。软件只监听 `127.0.0.1`，同一个网络里的其他电脑打不开。
+自选、画线、提醒、脚本和行情缓存都存在自己电脑的 `%LOCALAPPDATA%\OpenMarket`，没有账号，也不收集任何使用数据。用手机版时存在手机里。软件只监听 `127.0.0.1`，同一个网络里的其他电脑打不开。
 
 运行时会直接向下面这些公开来源取行情和资料：Bitget、Hyperliquid、Binance、Bybit、MEXC、Gate、Cboe、OKX、CoinGecko、SEC EDGAR、雅虎财经、Deribit、纽约证券交易所、美国财政部、欧洲央行、日本财务省、美联储、美国经济分析局、美国普查局、圣路易斯联储、Forex Factory，以及几个提供品种图标的网站。它们能看到你的 IP 地址，和你平时上网一样。
 
@@ -90,7 +97,10 @@ npm run typecheck    # 检查类型
 | `apps/web` | 页面 |
 | `apps/server` | 本机服务：取行情、存数据、判断提醒 |
 | `apps/desktop` | 软件窗口、托盘和安装包 |
-| `packages/shared` | 页面和服务共用的部分 |
+| `apps/mobile` | 手机版：网页版和安卓安装包 |
+| `apps/site` | 介绍页 |
+| `relay` | 同步用的中转，见[说明](relay/README.md) |
+| `packages/shared` | 电脑、手机和服务共用的部分 |
 
 ## 说明
 

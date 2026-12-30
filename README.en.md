@@ -2,7 +2,9 @@
 
 [中文](README.md) | **English**
 
-A free, open-source market viewer that runs on your own PC. Live charts for US stock perpetuals and crypto. No account and no API keys needed.
+A free, open-source market viewer for your computer and phone. Live charts for US stock perpetuals and crypto. No account and no API keys needed.
+
+[Website](https://dreamlandmx.github.io/OpenMarket/home/en/) · [Open the web app](https://dreamlandmx.github.io/OpenMarket/?app) · [Download](https://github.com/DreamlandMX/OpenMarket/releases)
 
 **This is 0.2.0, a beta for Windows, Android and iPhone.** It is fine for everyday viewing, but it is new and may have small problems. Alerts sent to email, phone, Telegram and Discord are experimental and have not been tested with a real account on each service, so press "Send a test" before you rely on them. Report problems in [Issues](https://github.com/DreamlandMX/OpenMarket/issues), and check screenshots for personal information before you post them.
 
@@ -12,14 +14,18 @@ A free, open-source market viewer that runs on your own PC. Live charts for US s
 
 ![Chart, indicators and watchlist](docs/main.en.webp)
 
-A demo of about 40 seconds. You can also download the [full-quality video](docs/demo.en.mp4):
+A demo of about 40 seconds. It was recorded on an earlier version, so a few details look different now. You can also download the [full-quality video](docs/demo.en.mp4):
 
 ![OpenMarket](docs/demo.en.webp)
 
 | | |
 |---|---|
-| ![Screener and economic calendar](docs/screener.en.webp) | ![Four charts on one screen](docs/grid.en.webp) |
-| ![BTC options chain](docs/options.en.webp) | ![US, euro area and Japanese government bond yield curves](docs/yields.en.webp) |
+| ![Screener](docs/screener.en.webp) | ![Four charts on one screen](docs/grid.en.webp) |
+| ![BTC options chain](docs/options.en.webp) | ![Government bond yield curves](docs/yields.en.webp) |
+
+On a phone:
+
+<img src="docs/phone.en.webp" width="480" alt="Watchlist and chart on a phone">
 
 ## Download and use
 
@@ -51,6 +57,7 @@ When a new version is out, a pop-up and a button in the bottom bar offer the upd
 - Shortcuts you can search and change, with `Ctrl + /`
 - Settings are backed up every day, and you can restore an earlier copy
 - Charts you have seen appear at once: stored bars first, then the latest ones
+- Each watchlist row has a small trend line for the last 24 hours, and US stocks show how much they moved in pre-market, regular, after-hours and overnight trading
 - A Today page with the market, top movers in your list, economic data, upcoming earnings and triggered alerts
 - Once synced with a phone, alerts reach it even when the phone app is closed. The computer must be on, with the app running
 - Sync between phone and computer: watchlists, drawings, indicators, alerts, scripts and tabs follow each other right away. Pair by scanning a code, with no account. It is off by default and needs a relay: use a friend's, or set up your own for free, see [relay](relay/README.md) (in Chinese)
@@ -59,7 +66,7 @@ It is for viewing only. It places no orders, connects to no exchange or broker a
 
 ## Where your data is kept
 
-Watchlists, drawings, alerts, scripts and cached prices stay on your PC in `%LOCALAPPDATA%\OpenMarket`. There is no account, and no usage data is collected. The app listens only on `127.0.0.1`, so other computers on your network cannot open it.
+Watchlists, drawings, alerts, scripts and cached prices stay on your PC in `%LOCALAPPDATA%\OpenMarket`. There is no account, and no usage data is collected. On a phone, it is kept on the phone. The app listens only on `127.0.0.1`, so other computers on your network cannot open it.
 
 While running, it gets data directly from these public sources: Bitget, Hyperliquid, Binance, Bybit, MEXC, Gate, Cboe, OKX, CoinGecko, SEC EDGAR, Yahoo Finance, Deribit, the New York Stock Exchange, the US Treasury, the European Central Bank, Japan's Ministry of Finance, the Federal Reserve, the Bureau of Economic Analysis, the Census Bureau, the St. Louis Fed, Forex Factory, and a few sites that provide symbol icons. They can see your IP address, as with any website you visit.
 
@@ -89,7 +96,10 @@ npm run typecheck    # check types
 | `apps/web` | The page |
 | `apps/server` | The local service: gets prices, stores data, checks alerts |
 | `apps/desktop` | The app window, tray and installer |
-| `packages/shared` | Code used by both the page and the service |
+| `apps/mobile` | The phone version: web app and Android package |
+| `apps/site` | The website |
+| `relay` | The relay used for sync, see its [notes](relay/README.md) (in Chinese) |
+| `packages/shared` | Code shared by the computer, phone and service |
 
 ## Disclaimer
 
