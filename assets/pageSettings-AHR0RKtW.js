@@ -1,1 +1,0 @@
-export{s as takeSettings}from"./pageSettings-Be2ghmJu.js";
