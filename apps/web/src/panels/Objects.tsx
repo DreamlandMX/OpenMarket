@@ -1,5 +1,6 @@
+import { titleOf } from '../pine/library.ts';
 import { Fragment, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
-import { indicatorOf, scriptName, type Drawing, type Instrument, type Interval, type Script, type SymbolId } from '@om/shared';
+import { indicatorOf, type Drawing, type Instrument, type Interval, type Script, type SymbolId } from '@om/shared';
 import { guestsOf, inkOf } from '../lib/compared.ts';
 import type { DrawingLayer } from '../chart/drawings.ts';
 import type { ScriptActions } from '../chart/IndicatorLegend.tsx';
@@ -24,7 +25,7 @@ interface Props { pane: Pane; instrument: Instrument; instruments: Map<SymbolId,
 const PAGES = ['tree', 'data'] as const;
 /** 主图的指标，加上对比品种上单独一格的 */
 const allOf = (pane: Pane, instruments: Map<SymbolId, Instrument>) => [...pane.items, ...guestsOf(pane.compare, id => ({ code: instruments.get(id)?.code ?? id, digits: instruments.get(id)?.pricePrecision ?? 2 }))];
-const titleOf = (a: Added, items: readonly Added[]) => a.from ? nameOf(a, items) : `${nameOf(a, items)} · ${indicatorOf(a.code)!.name}`;
+const fullOf = (a: Added, items: readonly Added[]) => a.from ? nameOf(a, items) : `${nameOf(a, items)} · ${indicatorOf(a.code)!.name}`;
 
 /** 选中的那张图上有什么，以及光标那根 K 线的全部数值 */
 export function ObjectPanel(p: Props) {
@@ -48,14 +49,14 @@ function Tree({ pane, instrument: i, instruments, layer, engine, scripts, readou
   const lines = useDrawingRows({ layer, digits: i.pricePrecision, whole: isWhole(pane.interval), belled, onGo, onAlert });
   const items = allOf(pane, instruments), menu = useMenuAt(), { chart } = useSyncExternalStore(readout.subscribe, readout.state), off = (id: string) => !inFrame(pane.frames?.[id], pane.interval), away = new Set(quietOf(items, off)), quiet = (id: string) => away.has(id) || off(id), rest = (id: string) => quiet(id) && <small className="mute" title="点右键可以改成在这个周期也显示">这个周期不显示</small>;
   const held = (a: Added) => { const f = pineOf(a, items), why = f && pineWait(f, scripts); return why && <small className="mute">{why}</small>; };
-  const own = (a: Added) => <Row key={a.id} icon="indicator" name={titleOf(a, items)} hidden={a.hidden || quiet(a.id)} note={rest(a.id) || held(a)} onMenu={menu.open(a.id)} onOpen={() => actions.legend.edit(a.id)} onHide={() => actions.legend.hide(a.id)} onRemove={() => actions.legend.remove(a.id)} />;
-  const pine = (s: Script) => <Row key={s.id} icon="code" name={scriptName(s.source)} hidden={s.hidden || quiet(s.id)} onMenu={menu.open(s.id)} onOpen={() => script.inputs(s.id)} onHide={() => engine.put({ ...s, hidden: !s.hidden })} onRemove={() => actions.legend.dropScript(s.id)} remove="从图表移除"
+  const own = (a: Added) => <Row key={a.id} icon="indicator" name={fullOf(a, items)} hidden={a.hidden || quiet(a.id)} note={rest(a.id) || held(a)} onMenu={menu.open(a.id)} onOpen={() => actions.legend.edit(a.id)} onHide={() => actions.legend.hide(a.id)} onRemove={() => actions.legend.remove(a.id)} />;
+  const pine = (s: Script) => <Row key={s.id} icon="code" name={titleOf(s.source)} hidden={s.hidden || quiet(s.id)} onMenu={menu.open(s.id)} onOpen={() => script.inputs(s.id)} onHide={() => engine.put({ ...s, hidden: !s.hidden })} onRemove={() => actions.legend.dropScript(s.id)} remove="从图表移除"
     note={!scripts.runs[s.id]?.error ? rest(s.id) : <button className="ierr" title={scripts.runs[s.id]!.error!.text} onClick={() => script.code(s.id)}>运行出错</button>} />;
   const on = scripts.scripts.filter(s => s.on), below = (s: Script) => !!scripts.runs[s.id]?.pane, subs = items.filter(isSub), low = on.filter(below);
   const under = [...subs.map(a => ({ id: paneOf(a, items), node: <Fragment key={a.id}>{own(a)}{items.filter(x => x !== a && paneOf(x, items) === paneOf(a, items)).map(own)}</Fragment> })), ...low.map(s => ({ id: paneId(s.id), node: <Fragment key={s.id}>{pine(s)}{items.filter(a => paneOf(a, items) === paneId(s.id)).map(own)}</Fragment> }))], homes = homesOf(tucked(pane.stack, pane.items), id => under.some(u => u.id === id)), order = arranged([MAIN, ...under.map(u => u.id).filter(id => !homes.has(id))], pane.stack?.order ?? []), at = order.indexOf(MAIN), guests = (home: string) => under.filter(u => homes.get(u.id) === home), list = (ids: readonly string[]) => ids.flatMap(x => [...under.filter(u => u.id === x), ...guests(x)].map(u => u.node));
   const mine = items.find(a => a.id === menu.at?.id), code = on.find(s => s.id === menu.at?.id), id = mine?.id ?? code?.id, box = mine ? isSub(mine) ? paneOf(mine, items) : undefined : code && below(code) ? paneId(code.id) : undefined;
   return <>{lines.bar}<div className="scroll">
-    {lines.tail}{menu.at && id && <IndicatorMenu x={menu.at.x} y={menu.at.y} id={id} name={mine ? nameOf(mine, items) : scriptName(code!.source)} hidden={(mine ?? code)!.hidden} legend={actions.legend} chart={chart} stack={tucked(pane.stack, pane.items)} tree={false} frames={pane.frames?.[id]} code={mine?.code} twin={!!mine} onEdit={() => mine ? actions.legend.edit(id) : script.inputs(id)} onHide={() => mine ? actions.legend.hide(id) : engine.put({ ...code!, hidden: !code!.hidden })} host={mine ? canHost(mine, items) : linesOf([code!], scripts.runs).length > 0} bell={!(mine && !canBell(mine)) && !(mine && i.legs && !mine.of && usesVolume(mine, items)) && !(mine && lostPine(mine, items, scripts))} onCode={code && (() => script.code(id))} onRemove={() => mine ? actions.legend.remove(id) : actions.legend.dropScript(id)} remove={mine ? '删除' : '从图表移除'} spot={box && chart ? { pane: box, all: lineup(chart), name: paneName(items, scripts.scripts), stack: tucked(pane.stack, pane.items), onStack: actions.legend.stack } : undefined} tables={code && tablesOf(code.id, paneId(code.id), scripts.runs[code.id], tucked(pane.stack, pane.items), actions.legend)} onClose={menu.close} />}
+    {lines.tail}{menu.at && id && <IndicatorMenu x={menu.at.x} y={menu.at.y} id={id} name={mine ? nameOf(mine, items) : titleOf(code!.source)} hidden={(mine ?? code)!.hidden} legend={actions.legend} chart={chart} stack={tucked(pane.stack, pane.items)} tree={false} frames={pane.frames?.[id]} code={mine?.code} twin={!!mine} onEdit={() => mine ? actions.legend.edit(id) : script.inputs(id)} onHide={() => mine ? actions.legend.hide(id) : engine.put({ ...code!, hidden: !code!.hidden })} host={mine ? canHost(mine, items) : linesOf([code!], scripts.runs).length > 0} bell={!(mine && !canBell(mine)) && !(mine && i.legs && !mine.of && usesVolume(mine, items)) && !(mine && lostPine(mine, items, scripts))} onCode={code && (() => script.code(id))} onRemove={() => mine ? actions.legend.remove(id) : actions.legend.dropScript(id)} remove={mine ? '删除' : '从图表移除'} spot={box && chart ? { pane: box, all: lineup(chart), name: paneName(items, scripts.scripts), stack: tucked(pane.stack, pane.items), onStack: actions.legend.stack } : undefined} tables={code && tablesOf(code.id, paneId(code.id), scripts.runs[code.id], tucked(pane.stack, pane.items), actions.legend)} onClose={menu.close} />}
     {order.slice(0, at).map(id => <ul key={id} aria-label="上方的格子">{list([id])}</ul>)}
     <ul aria-label="K 线图上">
       <Row icon="candle_solid" name={`${i.code} · ${sourceOf(i.id)}，${intervalLabel(pane.interval)}`} />
@@ -80,7 +81,7 @@ function DataWindow({ pane, instrument: i, instruments, engine, scripts, readout
       ...(change === undefined ? [] : [{ key: 'c', label: '涨跌', text: changeText(i, change, prev!.close), tone: tone(change) }]),
       ...(i.legs ? [{ key: 'v', label: '成交量', text: `${KIND_LABEL[i.kind]}没有` }] : b.volume === undefined ? [] : [{ key: 'v', label: '成交量', text: b.volume >= 1e4 ? compact(b.volume) : fixed(b.volume, Math.min(2, i.volumePrecision)), tone: up }])])}
     {group('cmp', 'compare', '对比，从画面最左边算起', rows.map(r => ({ key: r.item.id, label: nameIn(instruments, r.item.id), text: r.text || '—', tone: tone(r.value ?? 0) })))}
-    {items.filter(a => !a.hidden && !away.has(a.id) && !isOverlay(a, items)).map(a => group(a.id, 'indicator', titleOf(a, items), readings(chart, a, at, digits, items).map(v => ({ ...v, label: v.label || '数值' }))))}
-    {scripts.scripts.filter(s => s.on && !s.hidden && inFrame(pane.frames?.[s.id], pane.interval)).map(s => group(s.id, 'code', scriptName(s.source), engine.readings(s.id, at, digits).map(v => ({ ...v, label: v.label || '数值' }))))}
+    {items.filter(a => !a.hidden && !away.has(a.id) && !isOverlay(a, items)).map(a => group(a.id, 'indicator', fullOf(a, items), readings(chart, a, at, digits, items).map(v => ({ ...v, label: v.label || '数值' }))))}
+    {scripts.scripts.filter(s => s.on && !s.hidden && inFrame(pane.frames?.[s.id], pane.interval)).map(s => group(s.id, 'code', titleOf(s.source), engine.readings(s.id, at, digits).map(v => ({ ...v, label: v.label || '数值' }))))}
   </div>;
 }

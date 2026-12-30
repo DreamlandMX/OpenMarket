@@ -1,5 +1,8 @@
-import { alertLines, canAlert, canOwn, type Interval, CROSS_LABEL, drawCrosses, feedPath, fitsList, isFlat, isTimeless, isZone, indicatorOf, INDICATORS, isChannel, isMove, isSpread, lineName, MAX_MOVE_BARS, paramOk, PRICE_LINE, isOrders, ORDER_SIGNALS, scriptName, signalsOf, SOURCE_LINE, type AlertRule, type Cross, type Drawing, type Feed, type Instrument, type Script } from '@om/shared';
-import { pineOf, type Added } from '../chart/indicators.ts';
+import { alertLines, comma, CROSS_ABOUT, canAlert, canOwn, type Interval, CROSS_LABEL, drawCrosses, feedPath, fitsList, isFlat, isTimeless, isZone, indicatorOf, INDICATORS, isChannel, isMove, isSpread, lineName, MAX_MOVE_BARS, paramOk, PRICE_LINE, isOrders, ORDER_SIGNALS, scriptName, signalsOf, SOURCE_LINE, type AlertRule, type Cross, type Drawing, type Feed, type Instrument, type Script } from '@om/shared';
+import { useRef, useState } from 'react';
+import { pineOf, score, type Added } from '../chart/indicators.ts';
+import { Icon } from '../ui/Icon.tsx';
+import { Menu } from '../ui/Menu.tsx';
 import { alertFeed, type PineLines } from '../pine/looks.ts';
 import { describe } from '../chart/drawingText.ts';
 import { TOOLS } from './tools.ts';
@@ -13,7 +16,7 @@ export interface Draft {
   /** 自己看哪个周期，空的跟着提醒 */ every?: Interval | undefined;
 }
 type DrawnRule = AlertRule & { kind: 'drawing' };
-export interface Source { indicators: Added[]; scripts: Script[]; /** 图上的脚本画了哪些线 */ lines: readonly PineLines[]; price: number | undefined; digits: number; /** 图上能建提醒的画线，新的在前 */ drawings?: readonly Drawing[]; /** 图用的是对数坐标 */ log?: boolean }
+export interface Source { indicators: Added[]; scripts: Script[]; /** 图上的脚本画了哪些线 */ lines: readonly PineLines[]; /** 填进去的价格，没有就空着 */ price: number | undefined; /** 现价，只写在旁边 */ now?: number | undefined; digits: number; /** 图上能建提醒的画线，新的在前 */ drawings?: readonly Drawing[]; /** 图用的是对数坐标 */ log?: boolean }
 const num = (s: string) => s.trim() === '' ? NaN : Number(s), text = (v: number | string | undefined) => typeof v === 'number' ? String(v) : '';
 const firstLine = (code: string, feed?: Feed) => { const d = indicatorOf(code)!; return d.main ? typeof feed === 'object' ? SOURCE_LINE : PRICE_LINE : d.lines[0]!.key; };
 const firstTarget = (code: string) => { const d = indicatorOf(code)!; return d.main ? d.lines[0]!.key : ''; };
@@ -93,7 +96,7 @@ function targetsOf(d: Draft, cross: Cross, line: string): { value: number | stri
   return !isChannel(cross) ? { value } : low === value || typeof low === 'number' && typeof value === 'number' && low > value ? '上边要比下边高' : { value, low };
 }
 
-const COMMON: Cross[] = ['any', 'up', 'down'], MORE = (Object.keys(CROSS_LABEL) as Cross[]).filter(c => !COMMON.includes(c)), RATES: Cross[] = ['riseP', 'fallP'];
+const COMMON: Cross[] = ['any', 'up', 'down'], MORE = (Object.keys(CROSS_LABEL) as Cross[]).filter(c => !COMMON.includes(c)), RATES: Cross[] = ['moveP', 'riseP', 'fallP'];
 const ZONE_LABEL: Partial<Record<Cross, string>> = { enter: '进入里面', exit: '离开', inside: '在里面', outside: '在外面' };
 export function Condition({ draft: d, symbol, instrument, source, only, wide = false, onChange }: { /** 盯整张自选表 */ wide?: boolean; draft: Draft; symbol: string; instrument: Instrument | undefined; source: Source; /** 一起满足的条件不能是脚本里写好的提醒 */ only: boolean; onChange: (d: Draft) => void }) {
   const put = (v: Partial<Draft>) => onChange({ ...d, ...v }), def = indicatorOf(d.code)!, { scripts } = source, script = d.kind === 'script' ? scriptOf(d, source, only) : undefined;
@@ -110,7 +113,7 @@ export function Condition({ draft: d, symbol, instrument, source, only, wide = f
     <label className="field"><span>条件</span><select aria-label="条件" value={d.kind} onChange={e => { const kind = e.target.value as Draft['kind']; put({ kind, ...(d.kind === 'drawing' && { cross: 'any' }), ...(wide && kind === 'price' && { cross: 'riseP', amount: '5' }) }); }}><option value="price">{wide ? '涨跌百分比' : '价格'}</option><option value="indicator">指标</option>{!wide && <><option value="drawing">画线</option><option value="script">Pine 脚本</option></>}</select></label>
     {d.kind === 'drawing' && <DrawingFields draft={d} source={source} digits={instrument?.pricePrecision ?? source.digits} put={put} />}
     {d.kind === 'indicator' && <>
-      <label className="field"><span>指标</span><select aria-label="指标" value={chosen} onChange={e => pick(e.target.value)}>{(nested.length > 0 || d.feed) && <optgroup label="图上套着的指标">{d.feed && !now && <option value="#">{fedName(d.code, d.params, d.feed)}</option>}{nested.map(a => <option key={a.id} value={`#${a.id}`}>{fedName(a.code, a.params, alertFeed(a, source)!)}</option>)}</optgroup>}{[...new Set(INDICATORS.map(x => x.group))].map(g => <optgroup key={g} label={g}>{INDICATORS.filter(x => x.group === g && x.lines.length).map(x => <option key={x.code} value={x.code}>{x.code} {x.name}</option>)}</optgroup>)}</select></label>
+      <div className="field"><span>指标</span><PickIndicator name={d.feed ? now ? fedName(now.code, now.params, alertFeed(now, source)!) : fedName(d.code, d.params, d.feed) : `${d.code} ${def.name}`} at={chosen} nested={nested.map(a => ({ key: `#${a.id}`, name: fedName(a.code, a.params, alertFeed(a, source)!) }))} onPick={pick} /></div>
       {def.params.map((p, i) => <label key={`${d.code} ${i}`} className="field"><span>{p.label}</span><input type="number" min={p.min} max={p.max} step={p.step} value={d.params[i] ?? ''} onChange={e => put({ params: d.params.map((x, j) => j === i ? e.target.value : x) })} /></label>)}
       <label className="field"><span>哪条线</span><select aria-label="哪条线" value={d.line} onChange={e => put({ line: e.target.value })}>{options}</select></label>
       {d.feed && <p className="note flush">按现在的参数和来源提醒，以后改图上的指标不影响它。</p>}
@@ -124,12 +127,28 @@ export function Condition({ draft: d, symbol, instrument, source, only, wide = f
       <p className="note flush">按现在的代码和参数提醒，以后改脚本不影响它。每根 K 线收盘后判断。{!script.plot && isOrders(script.signal) && '只通知，不会下单。信号是按最近 4000 根 K 线算的，和回测的起点不同，少数策略会有出入。'}</p>
     </>}
     {d.kind !== 'drawing' && (!script || script.plot) && <>
-      <label className="field"><span>方式</span><select aria-label="方式" value={d.cross} onChange={e => turn(e.target.value as Cross)}>{(wide && d.kind === 'price' ? RATES : COMMON).map(c => <option key={c} value={c}>{CROSS_LABEL[c]}</option>)}{!(wide && d.kind === 'price') && <optgroup label="更多">{MORE.map(c => <option key={c} value={c}>{CROSS_LABEL[c]}</option>)}</optgroup>}</select></label>
+      <label className="field"><span>方式</span><select aria-label="方式" value={d.cross} onChange={e => turn(e.target.value as Cross)}>{(wide && d.kind === 'price' ? RATES : COMMON).map(c => <option key={c} value={c}>{CROSS_LABEL[c]}</option>)}{!(wide && d.kind === 'price') && <optgroup label="更多">{MORE.map(c => <option key={c} value={c}>{CROSS_LABEL[c]}</option>)}</optgroup>}</select></label><p className="note flush">{CROSS_ABOUT[d.cross]}</p>
       {isMove(d.cross) ? <div className="field"><span>幅度</span><div className="moves">{input('涨跌多少', d.amount, amount => put({ amount }), true)}<span>{d.cross.endsWith('P') ? '%，' : '，'}在</span><input type="number" min={1} max={MAX_MOVE_BARS} step={1} aria-label="几根 K 线内" value={d.bars} onChange={e => put({ bars: e.target.value })} /><span>根 K 线内</span></div></div>
-        : d.kind === 'price' ? channel ? <><div className="field"><span>上边</span>{input('上边', d.value, value => put({ value }), true)}</div><div className="field"><span>下边</span>{input('下边', d.low, low => put({ low }))}</div></> : <label className="field"><span>价格</span>{input('价格', d.value, value => put({ value }), true)}</label>
+        : d.kind === 'price' ? channel ? <><div className="field"><span>上边</span>{input('上边', d.value, value => put({ value }), true)}</div><div className="field"><span>下边</span>{input('下边', d.low, low => put({ low }))}</div></> : <><label className="field"><span>价格</span>{input('价格', d.value, value => put({ value }), true)}</label><NowNote value={num(d.value)} now={source.now} onUse={v => put({ value: v })} digits={instrument?.pricePrecision ?? source.digits} /></>
         : <>{beside(channel ? '上边' : '目标', d.target, target => put({ target }), d.level, level => put({ level }))}{channel && beside('下边', d.lowTarget, lowTarget => put({ lowTarget }), d.lowLevel, lowLevel => put({ lowLevel }))}</>}
     </>}
   </>;
+}
+/** 填的价和现价差多少。空着时写现价，点一下填进去 */
+function NowNote({ value, now, digits, onUse }: { value: number; now: number | undefined; digits: number; onUse: (v: string) => void }) {
+  if (now === undefined) return null; const text = comma(+now.toFixed(digits)); if (!Number.isFinite(value)) return <p className="note flush">现在是 {text}<button type="button" className="textlink" onClick={() => onUse(String(+now.toFixed(digits)))}>填这个价</button></p>;
+  const d = now > 0 ? (value / now - 1) * 100 : NaN; if (Math.abs(value - now) < 10 ** -digits / 2) return <p className="note flush bad">这就是现在的价格，建好几乎马上就会响。</p>;
+  return <p className="note flush">现在是 {text}{Number.isFinite(d) && `，这个价要再${d > 0 ? '涨' : '跌'} ${Math.abs(d) < 0.01 ? '不到 0.01' : comma(+Math.abs(d).toPrecision(3))}%`}</p>;
+}
+/** 选指标，能搜 */
+function PickIndicator({ name, at, nested, onPick }: { name: string; at: string; nested: { key: string; name: string }[]; onPick: (key: string) => void }) {
+  const [q, setQ] = useState(''), input = useRef<HTMLInputElement>(null), all = INDICATORS.filter(x => x.lines.length && !x.needs).map(x => ({ x, s: score(x, q) })).filter(x => x.s >= 0).sort((a, b) => a.s - b.s).map(x => x.x);
+  return <Menu label={`指标：${name}`} width={300} className="totell pickind" onOpen={() => { setQ(''); setTimeout(() => input.current?.focus()); }} trigger={<><span>{name}</span><Icon name="down" /></>}>{close => <>
+    <input ref={input} type="search" aria-label="搜指标" placeholder="搜名称或代码" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (all[0]) { onPick(all[0].code); close(); } } }} />
+    <div className="pinds">{!q && nested.length > 0 && <><h4>图上套着的指标</h4>{nested.map(n => <div key={n.key} className={`item slim ${n.key === at ? 'on' : ''}`}><button type="button" onClick={() => { onPick(n.key); close(); }}>{n.name}</button></div>)}</>}
+      {all.map((x, i) => <div key={x.code} className={`item slim ${x.code === at ? 'on' : ''}`}>{!q && x.group !== all[i - 1]?.group && <h4>{x.group}</h4>}<button type="button" onClick={() => { onPick(x.code); close(); }}><span>{x.name}</span><small>{x.code}</small></button></div>)}
+      {!all.length && <p className="note">没有找到</p>}</div>
+  </>}</Menu>;
 }
 /** 选哪条画线，碰到、穿过还是进出 */
 function DrawingFields({ draft: d, source, digits, put }: { draft: Draft; source: Source; digits: number; put: (v: Partial<Draft>) => void }) {

@@ -1,5 +1,6 @@
 import { intervalMs, isValidCandle, OrderBook, perEight, type Book, type Candle, type FeedStatus, type Instrument, type Interval, type Level, type Point, type PointPage, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
+import { Sizes } from './sizes.ts';
 import { fetchJson, WeightLimiter, type FetchOpts } from './http.ts';
 import { LazyStream } from './lazy.ts';
 import { cnName } from './names.ts';
@@ -18,7 +19,7 @@ export class Okx implements MarketProvider {
   // 官方上限是 K 线 2 秒 40 次、历史 K 线 2 秒 20 次，别的各算各的
   readonly #limit = new WeightLimiter(900, 20);
   /** 合约的数量按张算，一张是多少 */
-  readonly #size = new Map<string, number>(); readonly #now: () => number;
+  readonly #size = new Sizes('OKX', () => this.listInstruments()); readonly #now: () => number;
 
   constructor(/* 官方给程序用的地址 */ rest = 'https://openapi.okx.com/api/v5', ws = 'wss://ws.okx.com/ws/v5', now: () => number = Date.now) {
     this.#rest = rest; this.#now = now;
@@ -46,7 +47,8 @@ export class Okx implements MarketProvider {
     const order = byQuote('USDT');
     return [...perps, ...spots.filter(s => s.state === 'live' && s.instCategory === '1').sort((a, b) => order(a.quoteCcy, b.quoteCcy)).map((s): Instrument => ({ id: `okx:${s.instId}`, code: `${s.baseCcy}/${s.quoteCcy}`, name: cnName(s.baseCcy, false), kind: 'crypto-spot', underlying: s.baseCcy, priceTick: +s.tickSz, pricePrecision: digitsOf(s.tickSz), volumePrecision: Math.min(8, digitsOf(s.lotSz)), session: '24x7' }))];
   }
-  async #ready(symbol: string) { if (isSwap(symbol) && !this.#size.has(symbol)) await this.listInstruments(); }
+  /** 现货直接是币的数量 */
+  #when(symbol: string, f: (size: number) => () => void) { return isSwap(symbol) ? this.#size.when(symbol, f) : f(1); }
 
   earliest() { return Date.UTC(2018, 0, 1); }
 
@@ -94,20 +96,20 @@ export class Okx implements MarketProvider {
 
   /** 前 400 档。每条的 prevSeqId 要等于上一条的 seqId */
   subscribeBook(symbol: string, _step: number, on: (b: Book | null) => void) {
-    const book = new OrderBook(), topic = `books ${symbol}`; let last: number | undefined, stop = () => {}, over = false;
-    const levels = (x: string[][]): Level[] => { const size = this.#size.get(symbol) ?? 1; return x.map(l => [+l[0]!, Number((+l[1]! * size).toPrecision(12))]); };
-    void this.#ready(symbol).catch(e => console.warn('OKX 合约大小没有取到', symbol, (e as Error).message)).then(() => {
-      if (over) return; stop = this.#public.subscribe(topic, ({ action, data: [d] }) => {
+    const book = new OrderBook(), topic = `books ${symbol}`; let last: number | undefined;
+    const stop = this.#when(symbol, size => {
+      const levels = (x: string[][]): Level[] => x.map(l => [+l[0]!, Number((+l[1]! * size).toPrecision(12))]);
+      return this.#public.subscribe(topic, ({ action, data: [d] }) => {
         if (action === 'snapshot') book.reset(levels(d.bids), levels(d.asks));
         else { if (last === undefined) return; if (d.prevSeqId !== last) { last = undefined; on(null); this.#public.refresh(topic); return; } for (const [p, s] of levels(d.bids)) book.set('bids', p, s); for (const [p, s] of levels(d.asks)) book.set('asks', p, s); }
         last = d.seqId; if (book.crossed) { last = undefined; on(null); this.#public.refresh(topic); return; } on(book);
       });
     });
-    const timer = setInterval(() => { if (last === undefined) this.#public.refresh(topic); }, 4000); return () => { over = true; clearInterval(timer); stop(); };
+    const timer = setInterval(() => { if (last === undefined) this.#public.refresh(topic); }, 4000); return () => { clearInterval(timer); stop(); };
   }
-  #trades(symbol: string, rows: any[]): Trade[] { const size = this.#size.get(symbol) ?? 1; return rows.map((t): Trade => ({ id: String(t.tradeId), time: +t.ts, price: +t.px, size: Number((+t.sz * size).toPrecision(12)), buy: t.side === 'buy' })); }
-  subscribeTrades(symbol: string, on: (t: Trade[]) => void) { return this.#public.subscribe(`trades ${symbol}`, ({ data }) => { if (!isSwap(symbol) || this.#size.has(symbol)) on(this.#trades(symbol, data)); }); }
-  async recentTrades(symbol: string) { await this.#ready(symbol); return this.#trades(symbol, await this.#get('market/trades', { instId: symbol, limit: '500' })).reverse(); }
+  #trades(size: number, rows: any[]): Trade[] { return rows.map((t): Trade => ({ id: String(t.tradeId), time: +t.ts, price: +t.px, size: Number((+t.sz * size).toPrecision(12)), buy: t.side === 'buy' })); }
+  subscribeTrades(symbol: string, on: (t: Trade[]) => void) { return this.#when(symbol, size => this.#public.subscribe(`trades ${symbol}`, ({ data }) => on(this.#trades(size, data)))); }
+  async recentTrades(symbol: string) { return this.#trades(isSwap(symbol) ? await this.#size.need(symbol) : 1, await this.#get('market/trades', { instId: symbol, limit: '500' })).reverse(); }
 
   get idle() { return this.#public.idle && this.#business.idle; }
   status(): FeedStatus { return this.#public.idle ? this.#business.status : this.#public.status; }

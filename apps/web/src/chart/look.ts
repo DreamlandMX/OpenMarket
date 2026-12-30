@@ -26,7 +26,7 @@ export interface FlowLook { footRow: number; footShow: FootShow; tpoSpan: Span |
 export const USUAL_FLOW: FlowLook = { footRow: 0, footShow: 'split', tpoSpan: null, tpoBlock: 0, tpoRows: 24, tpoArea: 70 };
 export const SWITCHES = { footPeak: true, footSum: true, prevColor: false, bidAsk: false, hour12: false, weekday: false, body: true, border: true, wick: true, gradient: false, hgrid: true, vgrid: true, crossDash: true, lastLine: true, lastTag: true, lastName: false, countdown: true, highLow: true, /* 每样分线和标签两个开关 */ prevClose: false, prevTag: false, usLine: false, usTag: false, edgeLines: false, edgeTags: false, bidAskTags: false, valueTags: false, valueNames: false, /** 标签挤在一起时错开 */ spreadTags: true, /** 价格轴下边的自动和对数按钮 */ axisBtns: true, plus: true, mark: true, axisLeft: false, keepLeft: false, phases: true, dayLines: false, reports: true, /** 除息日和拆股日 */ payouts: true, /** 美国的重要经济数据 */ econ: true,
   // 图上的提醒线，角上的提醒卡片，图上的按钮
-  alertLines: true, alertOff: false, popHide: false, paneBtns: true, navBtns: true, navStay: false, toolNotes: true, tabs: true, shades: true,
+  alertLines: true, alertOff: false, popStay: false, paneBtns: true, navBtns: true, navStay: false, toolNotes: true, tabs: true, shades: true,
   // 左上角的文字
   legPhase: true, legIcon: true, legName: true, legKind: true, legOhlc: true, legChange: true, legVolume: false, legDay: false, indName: true, indParams: true, indValues: true } as const;
 export type Switch = keyof typeof SWITCHES;

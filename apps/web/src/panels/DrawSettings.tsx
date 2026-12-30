@@ -7,6 +7,7 @@ import { defaultColor, type DrawingChange, type DrawingLayer } from '../chart/dr
 import { day, inputStamp } from '../lib/dates.ts';
 import { Swatches } from '../ui/ColorMenu.tsx';
 import { Check } from '../ui/Check.tsx';
+import { DatePick } from '../ui/DatePick.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { useAside } from '../ui/aside.ts';
 import { askPrice, askTime, pointName, readPoints } from './DrawPoints.ts';
@@ -35,7 +36,7 @@ export function DrawSettings({ layer, d, digits, whole, onClose }: { layer: Draw
           <DrawOptions d={d} v={own} plain={v.color !== null} prices={isSized(d.tool) ? readPoints(d, texts, first, whole).map(p => p.value) : []} onPut={(n, tinted) => { setError(''); setOwn(o => ({ ...o, ...n })); if (tinted) put({ color: null }); }} />
           {!isFree(d.tool) && <section><h3>位置</h3><div className="prows">{d.points.map((_, i) => { const name = pointName(d, i); return <div key={i} className="prow"><span>{name}</span>
             {askPrice(d.tool) ? <input type="number" step="any" aria-label={`${name}的价格`} value={texts[i]!.price} onChange={e => fill(i, { price: e.target.value })} /> : <span />}
-            {askTime(d.tool, i) ? <input type={whole ? 'date' : 'datetime-local'} aria-label={`${name}的时间`} value={texts[i]!.time} onChange={e => fill(i, { time: e.target.value })} /> : <span />}</div>; })}</div>
+            {askTime(d.tool, i) ? <DatePick whole={whole} label={`${name}的时间`} value={texts[i]!.time} onChange={time => fill(i, { time })} /> : <span />}</div>; })}</div>
             {d.tool === 'regress' && <p className="note">回归线的价格是按这段时间的 K 线算出来的，只要填时间。</p>}</section>}
           {special && <div className="always"><Check on={always} name={`以后新画的${isSized(d.tool) ? '做多、做空' : tool}也这样`} onClick={() => setAlways(!always)} /></div>}
         </fieldset>

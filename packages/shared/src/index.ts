@@ -1,6 +1,7 @@
 export * from './types.ts';
 export * from './time.ts';
 export * from './assets.ts';
+export * from './aliases.ts';
 export * from './updates.ts';
 export * from './formula.ts';
 export * from './caps.ts';

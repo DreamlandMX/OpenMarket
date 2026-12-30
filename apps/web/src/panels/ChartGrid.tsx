@@ -44,6 +44,6 @@ export const PaneChart = memo(function PaneChart({ pane, engine, actions, warnin
     {warning && <div className="warn" role="status">{warning}</div>}
     {playing.following && playing.error && <div className="warn" role="status">这张图没有跟着回放：{playing.error}。显示的还是实时行情。</div>}
     <Chart {...rest} interval={pane.interval} type={pane.type} scale={isSpread(rest.instrument.id) ? 'normal' : pane.compare.length ? 'percent' : pane.scale} compared={pane.compare} comparing={actions.compare} veil={pane.veil === true} flip={pane.flip} only={pane.only} lock={pane.compare.length ? null : pane.lock} onAxis={actions.axis} onSwap={actions.swap} indicators={pane.items} frames={pane.frames} stack={tucked(pane.stack, pane.items)} folded={pane.folded} legend={actions.legend} engine={engine} scripts={scripts} />
-    {!playing.following && (playing.on || playing.picking || playing.loading) && <ReplayBar replay={rest.replay} state={playing} interval={pane.interval} />}
+    {!playing.following && (playing.on || playing.picking || playing.loading) && <ReplayBar replay={rest.replay} state={playing} interval={pane.interval} digits={rest.instrument.pricePrecision} />}
   </>;
 });

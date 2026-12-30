@@ -8,11 +8,11 @@ import type { SymbolId } from './types.ts';
 import { usSession } from './usmarket.ts';
 import { isListId } from './watchlists.ts';
 
-export type Cross = 'any' | 'up' | 'down' | 'above' | 'below' | 'enter' | 'exit' | 'inside' | 'outside' | 'rise' | 'fall' | 'riseP' | 'fallP';
+export type Cross = 'any' | 'up' | 'down' | 'above' | 'below' | 'enter' | 'exit' | 'inside' | 'outside' | 'rise' | 'fall' | 'riseP' | 'fallP' | 'moveP';
 /** 通道，要填上下两个边 */
 export const isChannel = (c: Cross) => c === 'enter' || c === 'exit' || c === 'inside' || c === 'outside';
-/** 几根 K 线内涨跌了多少，P 是百分比 */
-export const isMove = (c: Cross) => c === 'rise' || c === 'fall' || c === 'riseP' || c === 'fallP';
+/** 几根 K 线内涨跌了多少，P 是百分比。moveP 是涨或者跌都算 */
+export const isMove = (c: Cross) => c === 'rise' || c === 'fall' || c === 'riseP' || c === 'fallP' || c === 'moveP';
 /** 要和前一根比，看有没有穿过。别的只看现在 */
 export const isEvent = (c: Cross) => c === 'any' || c === 'up' || c === 'down' || c === 'enter' || c === 'exit';
 /** once 只一次；bar 每根 K 线最多一次；close 收盘后才判断；minute 一分钟最多一次 */
@@ -56,7 +56,9 @@ export function shortest(interval: Interval, rules: readonly AlertRule[]): { int
   const own = rules.filter(canOwn), stuck = rules.some(r => !canOwn(r) && !isTimeless(r)), main = stuck || !own.length ? interval : own.map(r => r.every ?? interval).reduce((a, b) => intervalMs(b) < intervalMs(a) ? b : a);
   return { interval: main, rules: rules.map(r => { const { every, ...rest } = r, e = every ?? interval; return (canOwn(r) && e !== main ? { ...rest, every: e } : rest) as AlertRule; }) };
 }
-export const CROSS_LABEL: Record<Cross, string> = { any: '穿过', up: '上穿', down: '下穿', above: '大于', below: '小于', enter: '进入通道', exit: '离开通道', inside: '在通道内', outside: '在通道外', rise: '上涨', fall: '下跌', riseP: '上涨 %', fallP: '下跌 %' };
+export const CROSS_LABEL: Record<Cross, string> = { any: '穿过', up: '上穿', down: '下穿', above: '大于', below: '小于', enter: '进入通道', exit: '离开通道', inside: '在通道内', outside: '在通道外', rise: '上涨', fall: '下跌', riseP: '上涨 %', fallP: '下跌 %', moveP: '涨跌 %' };
+/** 每种方式是什么意思，选的时候写在下面 */
+export const CROSS_ABOUT: Record<Cross, string> = { any: '从下面涨过去，或者从上面跌下来，都会提醒', up: '从下面涨到这个数时提醒', down: '从上面跌到这个数时提醒', above: '只要比它大就提醒，现在就大的话马上会响', below: '只要比它小就提醒，现在就小的话马上会响', enter: '从外面走进上边和下边之间时提醒', exit: '从上边和下边之间走出去时提醒', inside: '只要在上边和下边之间就提醒', outside: '只要不在上边和下边之间就提醒', rise: '几根 K 线里涨了这么多就提醒', fall: '几根 K 线里跌了这么多就提醒', riseP: '几根 K 线里涨了百分之几就提醒', fallP: '几根 K 线里跌了百分之几就提醒', moveP: '几根 K 线里涨或跌了百分之几，都会提醒' };
 export const WHEN_LABEL: Record<AlertWhen, string> = { once: '只一次', bar: '每根 K 线一次', close: 'K 线收盘时', minute: '每分钟一次' };
 
 /** 从一边到了另一边。碰到就算穿过；一开始就在线上的不算 */
@@ -69,7 +71,7 @@ export function meets(r: Exclude<AlertRule, { kind: 'script' }>, at: (k: number 
   const drawn = r.kind === 'drawing', { line, value, low: bottom, bars: count = 1 } = drawn ? { line: PRICE_LINE, value: TOP_LINE, low: LOW_LINE } : r.kind === 'price' ? { ...r, line: PRICE_LINE } : r, c = r.cross, now = at(line, 0), was = at(line, 1);
   if (isMove(c)) {
     const up = c === 'rise' || c === 'riseP', size = value as number;
-    for (let i = 1; i <= count; i++) { const from = at(line, i), d = (up ? now - from : from - now) / (c === 'riseP' || c === 'fallP' ? Math.abs(from) / 100 : 1); if (Number.isFinite(d) && d >= size) return true; }
+    for (let i = 1; i <= count; i++) { const from = at(line, i), d = (c === 'moveP' ? Math.abs(now - from) : up ? now - from : from - now) / (c.endsWith('P') ? Math.abs(from) / 100 : 1); if (Number.isFinite(d) && d >= size) return true; }
     return false;
   }
   const top = at(value, 0); if (c === 'above') return now > top; if (c === 'below') return now < top;
@@ -125,6 +127,10 @@ export function isAlertInput(v: unknown): v is AlertInput {
     && Object.hasOwn(WHEN_LABEL, a.when) && (a.until === undefined || finite(a.until)) && typeof a.note === 'string' && a.note.length <= MAX_MESSAGE && (a.name === undefined || typeof a.name === 'string' && a.name.length <= 100) && (a.also === undefined || Array.isArray(a.also) && a.also.length < MAX_CONDITIONS && a.rule?.kind !== 'script' && a.also.every(r => r?.kind !== 'script' && isRule(r, isSpread(a.symbol)))) && typeof a.sound === 'boolean' && (a.tone === undefined || isTone(a.tone)) && (a.seconds === undefined || [...TONE_SECONDS, 1, 2].includes(a.seconds)) && [a.desktop, a.popup, a.away].every(v => v === undefined || typeof v === 'boolean') && (a.hours === undefined || Object.hasOwn(HOURS_LABEL, a.hours)) && typeof a.on === 'boolean' && isRule(a.rule, isSpread(a.symbol)) && (a.list === undefined || isListId(a.list) && rulesOf(a).every(fitsList));
 }
 
+/** 数字加上千位逗号，小数位照原样 */
+export const comma = (v: number) => { const [whole, rest] = (Math.abs(v) >= 1e21 ? String(v) : v.toLocaleString('en-US', { maximumFractionDigits: 12, useGrouping: false })).split('.'); return whole!.replace(/\B(?=(\d{3})+$)/g, ',') + (rest ? `.${rest}` : ''); };
+/** 固定小数位，加千位逗号 */
+export const priceText = (v: number, digits: number) => { const [whole, rest] = v.toFixed(digits).split('.'); return whole!.replace(/\B(?=(\d{3})+$)/g, ',') + (rest ? `.${rest}` : ''); };
 /** 条件写成一句话 */
 export const ruleText = (r: AlertRule) => [r.every, ...sentence(r)].filter(Boolean).join(' ');
 /** 看的是哪条线，比如 RSI 14 */
@@ -133,7 +139,7 @@ function sentence(r: AlertRule): [who: string, how: string] {
   if (r.kind === 'script') return [isOrders(r.signal) ? `${r.name}：策略${ORDER_SIGNALS[r.signal]}` : r.signal ? `${r.name}：${r.signal}` : `${r.name}：脚本里的 alert()`, ''];
   if (r.kind === 'drawing') return ['价格', { enter: `进入“${r.name}”`, exit: `离开“${r.name}”`, inside: `在“${r.name}”里面`, outside: `在“${r.name}”外面` }[r.cross as string] ?? `${CROSS_LABEL[r.cross]}“${r.name}”${isFlat(r.tool) ? `（${r.points[0]!.value}）` : ''}`];
   const how = (value: string, low: string) => isMove(r.cross) ? `${r.bars} 根 K 线内${CROSS_LABEL[r.cross].replace(' %', '')} ${value}${r.cross.endsWith('P') ? '%' : ''}` : isChannel(r.cross) ? `${CROSS_LABEL[r.cross]} ${low} 到 ${value}` : `${CROSS_LABEL[r.cross]} ${value}`;
-  if (r.kind === 'price') return ['价格', how(String(r.value), String(r.low))];
+  if (r.kind === 'price') return ['价格', how(comma(r.value), comma(r.low ?? 0))];
   if (r.kind === 'plot') { const own = (k: number | string) => typeof k === 'number' ? String(k) : k === PRICE_LINE ? '价格' : r.names[k] ?? k; return [own(r.line), how(own(r.value), r.low === undefined ? '' : own(r.low))]; }
   const d = indicatorOf(r.code)!, line = (k: number | string) => {
     if (typeof k === 'number') return String(k);

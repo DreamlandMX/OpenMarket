@@ -1,6 +1,7 @@
+import { titleOf } from '../pine/library.ts';
 import { useAside } from '../ui/aside.ts';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { INTERVALS, scriptName, TEXT_SIZES, type Interval, type PlotLook, type Script, type TextSize } from '@om/shared';
+import { INTERVALS, TEXT_SIZES, type Interval, type PlotLook, type Script, type TextSize } from '@om/shared';
 import { currentZone, inputStamp, isWhole, parseStamp, stamp } from '../lib/dates.ts';
 import { intervalLabel } from '../lib/labels.ts';
 import { useHold, type ScriptEngine } from '../pine/engine.ts';
@@ -12,6 +13,7 @@ import { ColorMenu } from '../ui/ColorMenu.tsx';
 import { Menu } from '../ui/Menu.tsx';
 import { Tabs, useTab } from '../ui/Tabs.tsx';
 import { FramePick } from '../chart/IndicatorMenu.tsx';
+import { DatePick } from '../ui/DatePick.tsx';
 import { Icon } from '../ui/Icon.tsx';
 
 type Value = string | number | boolean;
@@ -28,7 +30,7 @@ export function PineInputs({ engine, id, frames, onFrames, onArt, nameOf, onClos
     const { [i.key]: _, ...rest } = script.inputs;
     engine.put({ ...script, inputs: v === i.defval ? rest : { ...rest, [i.key]: v } });
   };
-  const groups = [...new Set(inputs.map(i => i.group))], name = script ? scriptName(script.source) : '';
+  const groups = [...new Set(inputs.map(i => i.group))], name = script ? titleOf(script.source) : '';
   return <dialog ref={dialog} className="small" aria-label={`${name}设置`} onClose={onClose} onClick={e => { if (e.target === dialog.current) dialog.current!.close(); }}>
     <div className="dh"><h2>{name}</h2><button className="b ic" aria-label="关闭" onClick={() => dialog.current!.close()}><Icon name="close" /></button></div>
     <div className="form">
@@ -101,7 +103,7 @@ function Field({ input: i, value, onChange }: { input: Input; value: Value; onCh
   const control = choice ? <select value={String(value)} onChange={e => onChange(choice.find(([v]) => String(v) === e.target.value)![0])}>{choice.map(([v, t]) => <option key={String(v)} value={String(v)}>{t}</option>)}</select>
     : i.type === 'bool' ? <input type="checkbox" checked={value === true} onChange={e => onChange(e.target.checked)} />
     : i.type === 'color' ? <ColorField value={typeof value === 'string' ? value : ''} onChange={onChange} />
-    : i.type === 'time' ? <input type="datetime-local" key={currentZone()} defaultValue={inputStamp(Number(value))} onChange={e => { const t = parseStamp(e.target.value, false); if (Number.isFinite(t)) onChange(t); }} />
+    : i.type === 'time' ? <DatePick key={currentZone()} whole={false} label={i.title || '时间'} value={inputStamp(Number(value))} onChange={v => { const t = parseStamp(v, false); if (Number.isFinite(t)) onChange(t); }} />
     : ['int', 'float', 'price'].includes(i.type) ? <NumberField input={i} value={Number(value)} onChange={onChange} />
     : i.type === 'text_area' ? <textarea rows={3} value={String(value ?? '')} onChange={e => onChange(e.target.value)} />
     : <input type="text" value={String(value ?? '')} onChange={e => onChange(e.target.value)} />;

@@ -9,7 +9,7 @@ const URL0 = 'https://github.com/DreamlandMX/OpenMarket/releases/download/', rel
 test('版本比大小，不是按字母比', () => { expect(isNewer('0.10.0', '0.9.9')).toBe(true); expect(isNewer('0.1.0', '0.1.0')).toBe(false); expect(isNewer('0.1.0', '0.2.0')).toBe(false); expect(isNewer('1.0.0', '0.9.9')).toBe(true); });
 test('只认自己仓库里的安卓安装包，取最新的', () => {
   const all = [rel('OpenMarket-Setup-9.0.0.exe'), rel('OpenMarket-Android-0.1.1.apk'), rel('OpenMarket-Android-0.3.0.apk'), rel('OpenMarket-Android-0.2.0.apk'), rel('OpenMarket-Android-0.9.0.apk', { prerelease: true }), rel('OpenMarket-Android-0.8.0.apk', { draft: true }), rel('OpenMarket-Android-0.7.0.apk', {}, 'https://example.com/')];
-  expect(newestOf(all, '0.1.0')).toEqual({ version: '0.3.0', url: `${URL0}x/OpenMarket-Android-0.3.0.apk` }); expect(newestOf(all, '0.3.0')).toBeUndefined(); expect(newestOf([], '0.1.0')).toBeUndefined();
+  expect(newestOf(all, '0.1.0')).toEqual({ version: '0.3.0', url: `${URL0}x/OpenMarket-Android-0.3.0.apk`, body: '' }); expect(newestOf(all, '0.3.0')).toBeUndefined(); expect(newestOf([], '0.1.0')).toBeUndefined();
 });
 test('安卓版另外换的句子，原文都还在', () => {
   const code = globSync(['../../web/src/panels/*.tsx', '../../web/src/App.tsx'], { cwd: new URL('.', import.meta.url) }).map(f => change(readFileSync(new URL(f.replaceAll('\\', '/'), import.meta.url), 'utf8'))).join('\n');

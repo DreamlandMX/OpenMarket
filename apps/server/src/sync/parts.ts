@@ -1,4 +1,4 @@
-import { freeName, isAlertInput, isDrawing, isFlags, isListId, isListName, isMePatch, isNotes, isScript, isTemplate, MAX_DRAWINGS, MAX_LISTS, MAX_SCRIPTS, MAX_TEMPLATES, patchDrawings, type AlertInput, type Drawing, type Shared, type SymbolId, type WatchList } from '@om/shared';
+import { freeName, isAlertInput, isDrawing, isFlags, isListId, isListName, isMePatch, isNotes, isScript, isTemplate, MAX_DRAWINGS, MAX_LIST_ITEMS, MAX_LISTS, MAX_SCRIPTS, MAX_TEMPLATES, patchDrawings, type AlertInput, type Drawing, type Shared, type SymbolId, type WatchList } from '@om/shared';
 import type { Alerts } from '../alerts/watch.ts';
 import { DEFAULT_WATCHLIST, type Store } from '../db/store.ts';
 
@@ -17,7 +17,7 @@ const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted) : v && 
 const text = (v: unknown) => JSON.stringify(sorted(v));
 /** 页面设置里要同步的：收藏的指标、置顶的品种、存好的筛选条件 */
 const PAGE = ['om.indicators', 'om.pins', 'om.screens'], TABS = 'om.tabs', SPLIT = ['layout', 'x', 'y', 'xs', 'ys'] as const, MAX_TABS = 20;
-interface Tab { id: string; layout: string | null; grid: Json & { panes: Json[] } }
+interface Tab { id: string; name?: string; layout: string | null; grid: Json & { panes: Json[] } }
 interface Tabs { at: string; all: Tab[] }
 function tabsOf(raw: string | undefined): Tabs | null { try { const v = JSON.parse(raw ?? 'null') as Tabs; return v && Array.isArray(v.all) && v.all.length && v.all.every(t => typeof t?.id === 'string' && Array.isArray(t.grid?.panes)) ? v : null; } catch { return null; } }
 const ALERT = ['id', 'symbol', 'list', 'interval', 'rule', 'also', 'name', 'when', 'until', 'note', 'sound', 'tone', 'seconds', 'desktop', 'popup', 'away', 'hours', 'on'] as const satisfies readonly (keyof AlertInput)[];
@@ -55,6 +55,17 @@ export function meet(key: string, mine: string, theirs: string): string {
   if (partOf(key)[0] !== 'list') return theirs;
   const a = JSON.parse(mine) as WatchList, b = JSON.parse(theirs) as WatchList; if (a.items.join() === DEFAULT_WATCHLIST.join()) return theirs;
   const had = new Set(b.items), more = a.items.filter(x => !had.has(x)); return more.some(x => !x.startsWith('#')) ? text({ name: b.name, items: [...b.items, ...more] }) : theirs;
+}
+
+/** 两边断网时都改过同一张自选表：一个一个品种合起来。base 是上次两边一样时的样子，newer 是这边改得更晚 */
+export function mergeList(base: string | null, mine: string, theirs: string, newer: boolean): string {
+  const a = JSON.parse(mine) as WatchList, b = JSON.parse(theirs) as WatchList, o = base === null ? null : JSON.parse(base) as WatchList, was = new Set(o?.items ?? []), here = new Set(a.items);
+  const name = o && a.name === o.name ? b.name : o && b.name === o.name ? a.name : newer ? a.name : b.name;
+  if (o && a.items.join() === o.items.join()) return text({ name, items: b.items }); if (o && b.items.join() === o.items.join()) return text({ name, items: a.items });
+  // 这边删掉的去掉，这边新加的放在它原来那个邻居的下面
+  const items = b.items.filter(x => here.has(x) || !was.has(x));
+  a.items.forEach((x, i) => { if (was.has(x) || items.includes(x)) return; let at = 0; for (let k = i - 1; k >= 0; k--) { const p = items.indexOf(a.items[k]!); if (p >= 0) { at = p + 1; break; } } items.splice(at, 0, x); });
+  return text({ name, items: items.slice(0, MAX_LIST_ITEMS) });
 }
 
 const RANK = ['img', 'list', 'script', 'tpl', 'draw', 'ord', 'alert', 'flag', 'note', 'me', 'push', 'feed', 'page', 'tabs', 'tab', 'lay'];
@@ -117,7 +128,7 @@ function applyTabs(store: Store, kind: Kind, list: readonly Change[], held: Set<
   for (const { key, value } of list) {
     const [k, id] = partOf(key); if (k !== 'tab') continue; if (value === null) { gone.push(id); continue; }
     const v = JSON.parse(value) as { layout: string | null; panes: Json[]; sync: unknown }, i = all.findIndex(t => t.id === id), old = all[i]; if (!Array.isArray(v.panes) || !v.panes.length || !old && all.length >= MAX_TABS) { held.add(key); continue; }
-    const panes = !first && old && id === now.at ? v.panes.map((p, n) => old.grid.panes[n] ? { ...p, ...pick(old.grid.panes[n], ['symbol', 'interval']) } : p) : v.panes, tab: Tab = { id, layout: v.layout ?? null, grid: { ...(old?.grid ?? { layout: 'one', active: 0, x: 0.5, y: 0.5 }), panes, sync: v.sync } };
+    const panes = !first && old && id === now.at ? v.panes.map((p, n) => old.grid.panes[n] ? { ...p, ...pick(old.grid.panes[n], ['symbol', 'interval']) } : p) : v.panes, tab: Tab = { id, layout: v.layout ?? null, ...(old?.name && { name: old.name }), grid: { ...(old?.grid ?? { layout: 'one', active: 0, x: 0.5, y: 0.5 }), panes, sync: v.sync } };
     if (old) all[i] = tab; else all.push(tab);
   }
   // 至少留一个。删掉的正好是最后一个，就留着，下次会重新送出去

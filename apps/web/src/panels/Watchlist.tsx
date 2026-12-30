@@ -1,4 +1,5 @@
 import { sectionTitle, isExternalRow } from '@om/shared';
+import { useGone } from '../lib/reach.ts';
 import { shownRows } from '../lib/watchStep.ts';
 import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 import { FLAG_COLORS, isUsStock, MAX_LIST_ITEMS, MAX_NOTE, PHASE_LABEL, type FlagColor, type Instrument, type Notes, type SymbolId, type WatchList } from '@om/shared';
@@ -19,10 +20,10 @@ import { toStart } from '../ui/stick.ts';
 import { TickPrice } from '../ui/TickPrice.tsx';
 
 /** 列表里以 # 开头的是分组标题，它下面的品种都属于这一组 */
-interface Props { acts: RowActs; lists: WatchList[]; /** 打开着的那张，还没取到时没有 */ current: WatchList | undefined; onOpen: (id: string) => void; onSave: (l: WatchList) => void; onDrop: (id: string) => void; onExport: () => void; onImport: (file: File | import('../lib/listFile.ts').LinkPreview) => Promise<ImportDone | string>; /** 给整张表建提醒 */ onAlertAll: (id: string) => void; active: SymbolId; onPick: (id: SymbolId) => void; onChange: (list: SymbolId[]) => void; /** 打开窗口加品种。给了分组或品种，就放进那一组或放在它下面 */ onAdd: (spot?: string) => void; /** 放大成整页看 */ onWide: () => void; /** 下面显示着品种详情 */ details: boolean; onDetails: () => void;
+interface Props { acts: RowActs; lists: WatchList[]; /** 打开着的那张，还没取到时没有 */ current: WatchList | undefined; onOpen: (id: string) => void; onSave: (l: WatchList) => void; onDrop: (id: string) => void; onExport: () => void; onForeign?: () => void; onImport: (file: File | import('../lib/listFile.ts').LinkPreview) => Promise<ImportDone | string>; /** 给整张表建提醒 */ onAlertAll: (id: string) => void; active: SymbolId; onPick: (id: SymbolId) => void; onChange: (list: SymbolId[]) => void; /** 打开窗口加品种。给了分组或品种，就放进那一组或放在它下面 */ onAdd: (spot?: string) => void; /** 放大成整页看 */ onWide: () => void; /** 下面显示着品种详情 */ details: boolean; onDetails: () => void;
   notes: Notes; onNotes: (notes: Notes) => void; look: WatchLook; onLook: (look: WatchLook) => void }
 
-export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExport, onImport, onAlertAll, active, onPick, onChange, onAdd, onWide, details, onDetails, notes, onNotes, look, onLook }: Props) {
+export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExport, onForeign, onImport, onAlertAll, active, onPick, onChange, onAdd, onWide, details, onDetails, notes, onNotes, look, onLook }: Props) {
   const { instruments, flags, onMove } = acts;
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null), [editing, setEditing] = useState<string | null>(null);
   const list = current?.items ?? [], at = current?.id ?? '';
@@ -73,14 +74,16 @@ export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExpo
       { icon: 'section', label: '在上方添加分组', off: !!group, run: () => addSection(list.indexOf(id)) },
       { icon: 'edit', label: '重命名', off: !!group, run: () => setEditing(id) }, shut(id) ? { icon: 'down', label: '展开', run: () => fold(id) } : { icon: 'right', label: '收起', run: () => fold(id) },
       { icon: 'trash', label: '删除标题，保留品种', off: !!group, run: () => drop(id) }]}><h3>{sectionTitle(id)}</h3>{group && <p className="note">这是自动分的组，标题不能改</p>}</ContextMenu>;
-    return <WatchMenu key={key} ids={ids ?? [id]} x={x} y={y} acts={acts} noted={!!notes[id]} onNote={setNoting} onAdd={() => onAdd(id)} onSection={group ? null : () => addSection(list.indexOf(id))} onClose={end} />;
+    return <WatchMenu key={key} ids={ids ?? [id]} x={x} y={y} acts={acts} noted={!!notes[id]} fixed={!!sort || !!group} onNote={setNoting} onAdd={() => onAdd(id)} onSection={group ? null : () => addSection(list.indexOf(id))} onClose={end} />;
   };
+  /** 几家都有同一个代码时，写上是哪一家的 */
+  const seen = new Map<string, number>(); for (const id of list) { const i = instruments.get(id); if (i) { const k = look.label === 'name' ? i.name : i.code; seen.set(k, (seen.get(k) ?? 0) + 1); } } const twin = (i: Instrument | undefined) => !!i && (seen.get(look.label === 'name' ? i.name : i.code) ?? 0) > 1;
   const { phase } = useSession(); let hidden = false;
   return <section className={`panel watch ${picks.chosen.length ? 'picking' : ''}`} aria-label="自选列表" style={{ '--cols': gridOf(look.columns, look.spark, showsPhases(look)) } as CSSProperties} onKeyDown={e => { if (e.key === 'Escape' && picks.chosen.length && !(e.target as Element).closest('input,.menu')) { e.stopPropagation(); picks.clear(); } }}>
-    <div className="ph"><ListMenu market={instruments} lists={lists} current={current} onOpen={onOpen} onSave={onSave} onDrop={id => { setClosed(c => c.filter(x => !x.startsWith(`${id}/`))); onDrop(id); }} onExport={onExport} onImport={onImport} onAlert={onAlertAll} onSection={group ? null : () => addSection()} />
+    <div className="ph"><ListMenu market={instruments} lists={lists} current={current} onOpen={onOpen} onSave={onSave} onDrop={id => { setClosed(c => c.filter(x => !x.startsWith(`${id}/`))); onDrop(id); }} onExport={onExport} onForeign={onForeign} onImport={onImport} onAlert={onAlertAll} onSection={group ? null : () => addSection()} />
       <button className="b ic" onClick={() => onAdd()} aria-label="添加品种" title="添加品种"><Icon name="plus" /></button>
       <button className="b ic" onClick={onWide} aria-label="放大成整页" title="放大成整页，看更多列"><Icon name="grow" /></button>
-      <Menu label="自选列表设置" width={208} className="ic" trigger={<Icon name="dots" />}>{close => <>
+      <Menu label="自选列表设置" width={276} className="ic" trigger={<Icon name="dots" />}>{close => <>
         <h4>显示哪几列</h4>
         {COLUMN_IDS.map(c => <Check key={c} on={look.columns.includes(c)} name={c === 'turnover' ? '24 小时成交额' : c === 'ext' ? '盘外涨跌（盘前、盘后、夜盘）' : COLUMNS[c]} onClick={() => onLook({ ...look, columns: toggleColumn(look.columns, c) })} />)}
         <hr /><h4>只看一种颜色</h4>
@@ -89,11 +92,12 @@ export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExpo
         <div className="choice">{([['code', '代码'], ['name', '名称']] as const).map(([v, t]) => <button key={v} className={v === look.label ? 'on' : ''} aria-pressed={v === look.label} onClick={() => onLook({ ...look, label: v })}>{t}</button>)}</div>
         <Check on={look.logo} name="图标" onClick={() => onLook({ ...look, logo: !look.logo })} />
         <Check on={look.spark} name="小走势图（最近 24 小时）" onClick={() => onLook({ ...look, spark: !look.spark })} />
-        <Check on={showsPhases(look)} off={!look.columns.includes('pct')} why="先把“涨跌幅”那一列打开" name="写明是盘前、盘中、盘后还是夜盘" onClick={() => onLook({ ...look, phases: !showsPhases(look) })} />
+        <Check on={showsPhases(look)} off={!look.columns.includes('pct')} why="先把“涨跌幅”那一列打开" name="股票按上次收盘算涨跌，写明是哪一段" onClick={() => onLook({ ...look, phases: !showsPhases(look) })} />
         <Check on={details} name="下方显示品种详情" onClick={onDetails} />
         <hr /><h4>分组</h4>
         {([undefined, ...Object.keys(GROUPS)] as (GroupBy | undefined)[]).map(g => <div key={g ?? ''} className={`item ${g === group ? 'on' : ''}`}><button aria-pressed={g === group} onClick={() => { const { group: _, ...rest } = look; onLook(g ? { ...rest, group: g } : rest); close(); }}><Icon name={g ? 'group' : 'section'} /><span>{g ? `按${GROUPS[g]}` : '自己分的组'}</span></button></div>)}
         <hr /><div className="item"><button disabled={!!group} title={group ? '现在是自动分组，换回自己分的组才能加' : undefined} onClick={() => { close(); addSection(); }}><Icon name="section" /><span>添加分组</span></button></div>
+        <p className="note">按住 Ctrl 点几行，或者按住 Shift 点一段，能一起移动、标颜色和删除。</p>
       </>}</Menu>
     </div>
     {filter && <p className="note filtering" role="status"><i className="dotc" style={{ background: `var(--flag-${filter})` }} />只看{FLAG_NAMES[filter]}色，{found} 个<button className="b text" onClick={() => setFilter(null)}>看全部</button></p>}
@@ -121,7 +125,7 @@ export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExpo
               onKeyDown={e => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = sectionTitle(id); e.currentTarget.blur(); } }} />
               : <button className="secname" aria-expanded={!shut(id)} onKeyDown={key} onClick={e => { toStart(e.currentTarget); fold(id); }}><Icon name={shut(id) ? 'right' : 'down'} />{sectionTitle(id)}</button>}
             {!group && <span className="acts"><button aria-label={`重命名分组 ${sectionTitle(id)}`} title="重命名" onClick={() => setEditing(id)}><Icon name="edit" /></button><button aria-label={`删除分组标题 ${sectionTitle(id)}，保留品种`} title="删除分组标题，保留品种" onClick={remove}><Icon name="close" /></button></span>}
-          </div> : <Row id={id} instrument={instruments.get(id)} look={look} flag={flags[id]} note={notes[id]} on={id === active} picked={picks.has(id)} hands={hands} />}
+          </div> : <Row id={id} instrument={instruments.get(id)} twin={twin(instruments.get(id))} look={look} flag={flags[id]} note={notes[id]} on={id === active} picked={picks.has(id)} hands={hands} />}
         </li>;
       })}</ul>
     </div>
@@ -133,7 +137,7 @@ export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExpo
 }
 
 /** 选中几个时，下面说选了多少，也能从这里打开菜单 */
-export const PickBar = ({ count, onMenu, onClear }: { count: number; onMenu: (x: number, y: number) => void; onClear: () => void }) => <div className="pickbar" role="status"><span>选中 {count} 个</span><button className="b" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); onMenu(r.left, r.top); }}>一起处理</button><button className="b ic" aria-label="取消选中" title="取消选中" onClick={onClear}><Icon name="close" /></button></div>;
+export const PickBar = ({ count, onMenu, onClear }: { count: number; onMenu: (x: number, y: number) => void; onClear: () => void }) => <div className="pickbar" role="status"><span>选中 {count} 个</span><button className="b" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); onMenu(r.left, r.top); }} title="移动、复制、标颜色、对比、删除，对选中的一起做">批量操作</button><button className="b ic" aria-label="取消选中" title="取消选中" onClick={onClear}><Icon name="close" /></button></div>;
 
 export function NoteDialog({ code, value, onSave, onClose }: { code: string; value: string; onSave: (v: string) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null), [text, setText] = useState(value), end = () => dialog.current!.close(), save = () => { if (text.trim() !== value) onSave(text.trim()); end(); };
@@ -154,14 +158,17 @@ function Phase() {
 /** 行首的颜色条 */
 const Flag = ({ color }: { color: FlagColor | undefined }) => color ? <i className="flag" role="img" aria-label={`${FLAG_NAMES[color]}色标记`} style={{ background: `var(--flag-${color})` }} /> : null;
 
-interface RowProps { look: WatchLook; flag: FlagColor | undefined; note: string | undefined; on: boolean; /** 多选时选中了 */ picked: boolean; /** 每行点了做什么。放在外面取，这样换品种时只重画变了的行 */ hands: RefObject<Hands> }
+interface RowProps { /** 表里还有一个同名的 */ twin: boolean; look: WatchLook; flag: FlagColor | undefined; note: string | undefined; on: boolean; /** 多选时选中了 */ picked: boolean; /** 每行点了做什么。放在外面取，这样换品种时只重画变了的行 */ hands: RefObject<Hands> }
 type Hands = Map<SymbolId, { pick: (e: MouseEvent) => void; remove: () => void; key: (e: KeyboardEvent) => void }>;
 const Row = memo(function Row({ id, instrument, ...p }: RowProps & { id: SymbolId; instrument: Instrument | undefined }) {
   if (instrument) return <LiveRow instrument={instrument} {...p} />;
-  const code = codeOf(id);
-  return <div className={`wrow ${p.picked ? 'picked' : ''}`}><Flag color={p.flag} /><div className="row w gone" title={p.note ? `备注：${p.note}` : undefined}><span><Badge code={code} />{code}</span><small>{isExternalRow(id) ? '暂无独立行情' : '已下架或暂时不可用'}</small></div><span className="acts"><button aria-label={`从自选移除 ${code}`} onClick={() => p.hands.current.get(id)?.remove()}><Icon name="close" /></button></span></div>;
+  return <Gone id={id} {...p} />;
 });
-function LiveRow({ instrument: i, look, flag, note, on, picked, hands }: RowProps & { instrument: Instrument }) {
+function Gone({ id, ...p }: RowProps & { id: SymbolId }) {
+  const code = codeOf(id), why = useGone(id);
+  return <div className={`wrow ${p.picked ? 'picked' : ''}`}><Flag color={p.flag} /><div className="row w gone" title={p.note ? `备注：${p.note}` : undefined}><span><Badge code={code} />{code}</span><small>{isExternalRow(id) ? '暂无独立行情' : why}</small></div><span className="acts"><button aria-label={`从自选移除 ${code}`} onClick={() => p.hands.current.get(id)?.remove()}><Icon name="close" /></button></span></div>;
+}
+function LiveRow({ instrument: i, twin, look, flag, note, on, picked, hands }: RowProps & { instrument: Instrument }) {
   const hand = () => hands.current.get(i.id);
   const [box, near] = useNear<HTMLDivElement>(), q = useQuote(i.id, near), diff = dayMove(i, q), t = tone(diff ?? 0), ext = useExt(i, q?.last, near && look.columns.includes('ext')), { phase } = useSession(), over = phase === 'regular', split = showsPhases(look), moved = useMoved(i, q?.last, split && near, true), now = moved.find(m => m.to === undefined) ?? (phase === 'closed' ? moved.at(-1) : undefined), before = moved.find(m => m !== now);
   // 和 TradingView 一样，涨的不写加号，看颜色
@@ -169,7 +176,7 @@ function LiveRow({ instrument: i, look, flag, note, on, picked, hands }: RowProp
   return <div ref={box} className={`wrow ${on ? 'on' : ''} ${picked ? 'picked' : ''} ${split ? 'parted' : ''}`} title={`${i.name}，${KIND_LABEL[i.kind]}，${sourceOf(i.id)}${q && !i.legs ? `\n24 小时成交额 ${compact(q.turnover)}` : ''}${note ? `\n备注：${note}` : ''}\n上下键换品种，拖动或按 Alt + 上下键排序，右键有更多操作，按住 Ctrl 点几个可以一起处理`}>
     <Flag color={flag} />
     <button className="row w" aria-current={on || undefined} aria-pressed={picked || undefined} onClick={e => hand()?.pick(e)} onKeyDown={e => hand()?.key(e)}>
-      <span>{look.logo && <Badge code={i.code} id={i.id} />}<b className="wname">{look.label === 'name' ? i.name : i.code}</b>{note && <i className="hasnote" role="img" aria-label={`备注：${note}`}><Icon name="memo" /></i>}</span>
+      <span>{look.logo && <Badge code={i.code} id={i.id} />}<b className="wname">{look.label === 'name' ? i.name : i.code}{twin && <small className="from">{sourceOf(i.id)}</small>}</b>{note && <i className="hasnote" role="img" aria-label={`备注：${note}`}><Icon name="memo" /></i>}</span>
       {look.spark && <Spark id={i.id} last={q?.last} tone={t} />}
       {look.columns.map(c => c === 'last' ? <span key={c}>{q ? <TickPrice value={q.last} digits={i.pricePrecision} /> : '—'}{before && <small className="part">{PHASE_LABEL[before.phase]} <i className={tone(before.pct)}>{signed(before.pct)}%</i></small>}</span>
         : c === 'pct' && now ? <span key={c} className={tone(now.pct)}>{plain(signed(now.pct))}%<small className="part">{PHASE_LABEL[now.phase]}</small></span>

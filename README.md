@@ -6,7 +6,7 @@
 
 [介绍页](https://dreamlandmx.github.io/OpenMarket/) · [网页版看图](https://dreamlandmx.github.io/OpenMarket/?app) · [下载](https://github.com/DreamlandMX/OpenMarket/releases)
 
-**现在是 0.2.1，有 Windows、安卓和 iPhone。** 功能还比较新，可能有小问题。发到邮箱、手机、Telegram 和 Discord 的通知是试验功能（没有逐个用真实账号试过），用之前请先点“发一条试试”。发现问题可以到 [Issues](https://github.com/DreamlandMX/OpenMarket/issues) 告诉我们，发截图前请先检查里面有没有个人信息。
+**现在是 0.2.2，有 Windows、安卓和 iPhone。** 功能还比较新，可能有小问题。发到邮箱、手机、Telegram 和 Discord 的通知是试验功能（没有逐个用真实账号试过），用之前请先点“发一条试试”。发现问题可以到 [Issues](https://github.com/DreamlandMX/OpenMarket/issues) 告诉我们，发截图前请先检查里面有没有个人信息。
 
 **请注意：** 这里的美股价格来自交易所的永续合约，不是美股交易所的正式报价，两者可能有差别。
 

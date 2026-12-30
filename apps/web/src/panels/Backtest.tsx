@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import { scriptName, type Script } from '@om/shared';
 import { allWhole, showDay, stamp } from '../lib/dates.ts';
+import { termOf } from '../lib/terms.ts';
 import { fixed, tone } from '../lib/labels.ts';
+import { ownQty, tinyBet, WHOLE } from '../pine/backtest.ts';
 import { useHold, type ScriptEngine } from '../pine/engine.ts';
 import { amount, money } from '../pine/paint.ts';
 import type { Backtest, Deal } from '../pine/result.ts';
@@ -17,7 +19,7 @@ interface Props { engine: ScriptEngine; id: string; /** 图上的全部策略 */
 export function BacktestPanel({ engine, id, all, digits, ratio, onPick, onInputs, onSeek, onClose }: Props) {
   const { runs, deals, paused } = useSyncExternalStore(engine.subscribe, engine.state), run = runs[id], test = run?.result?.backtest; useHold(engine, [id]);
   const [tab, setTab] = useState<Tab>(() => { const t = localStorage.getItem(TAB); return t === 'list' || t === 'try' ? t : 'sum'; }), [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT)) || 340), panel = useRef<HTMLElement>(null);
-  const script = all.find(s => s.id === id), pick = (t: Tab) => { localStorage.setItem(TAB, t); setTab(t); };
+  const [said, setSaid] = useState(''), bet = test && tinyBet(test), script = all.find(s => s.id === id), pick = (t: Tab) => { localStorage.setItem(TAB, t); setTab(t); };
   // 换了参数重新算的那一会儿，试过的结果还要留着
   const kept = useRef<typeof run>(undefined); if (test) kept.current = run;
   const resize = (v: number) => { const h = Math.round(Math.max(160, Math.min(v, innerHeight * 0.7))); localStorage.setItem(HEIGHT, String(h)); setHeight(h); };
@@ -40,6 +42,7 @@ export function BacktestPanel({ engine, id, all, digits, ratio, onPick, onInputs
     </div>
     <div className="scroll">
       {ratio && <p className="note caution">图上是两个品种的比值，不能直接买卖，下面的结果只供参考。</p>}
+      {bet && !run?.error && !paused && tab !== 'try' && <div className="note caution bet"><p>每次只买 {amount(bet.size)} 份，大约占本金 {fixed(bet.share, 2)}%，所以盈亏看着很小，不能和“一直持有”直接比。</p>{script && !ownQty(script.source) ? <button className="b text" onClick={() => setSaid(engine.put({ ...script, inputs: { ...script.inputs, ...WHOLE } }))}>每次用全部本金</button> : <p>数量是脚本里写的，要改代码。</p>}{said && <p className="bad" role="alert">{said}</p>}</div>}
       {run?.error ? <p className="note bad" role="alert">{run.error.text}</p>
         : paused ? <p className="note" role="status">砖形图上不算回测。换回别的图形就会接着算。</p>
         : !test ? <p className="note" role="status">正在计算{run?.done ? ` ${Math.floor(run.done * 100)}%` : ''}</p>
@@ -60,10 +63,10 @@ function Summary({ test: b, warnings }: { test: Backtest; warnings: string[] }) 
     ['已平仓', `${done} 笔`, open ? `还有 ${open} 笔没平，${money(b.open)}` : ''],
     ['平均每笔', done ? money(b.net / done) : '没有平仓', '', done ? tone(b.net) : ''],
     ['手续费', plain(b.fees), b.fees && b.gross ? `占总盈利 ${fixed(b.fees / b.gross * 100, 1)}%` : ''],
-    ['一直持有', b.hold === undefined ? '算不出' : money(b.hold), b.holdPercent === undefined ? '' : percent(b.holdPercent), tone(b.hold ?? 0)],
+    ['一直持有', b.hold === undefined ? '算不出' : money(b.hold), b.holdPercent === undefined ? '' : `${percent(b.holdPercent)}，从第一次开仓那天算`, tone(b.hold ?? 0)],
   ];
   return <>
-    <dl className="stats">{all.map(([k, v, more, c]) => <div key={k}><dt>{k}</dt><dd className={c}>{v}</dd><dd className="mute">{more}</dd></div>)}</dl>
+    <dl className="stats">{all.map(([k, v, more, c]) => <div key={k} title={termOf(k)}><dt>{k}</dt><dd className={c}>{v}</dd><dd className="mute">{more}</dd></div>)}</dl>
     <Curve test={b} />
     <Notes test={b} warnings={warnings} />
   </>;
@@ -110,11 +113,15 @@ function List({ test: b, digits, onSeek }: { test: Backtest; digits: number; onS
     {rows.length > shown && <button className="b more" onClick={() => setShown(n => n + PAGE)}>再显示 {Math.min(PAGE, rows.length - shown)} 笔，还有 {rows.length - shown} 笔</button>}
   </>;
 }
+/** 引擎给的平仓说明是英文，换成看得懂的 */
+export function exitText(s = ''): string {
+  const m = /^Close (?:entry\(s\) order|position order|entry order)\s*(.*)$/i.exec(s); if (m) return m[1] ? `平掉 ${m[1]}` : '平仓'; if (/^Close (all|position)/i.test(s)) return '全部平仓'; if (/^Margin call$/i.test(s)) return '本金不够，强制平仓'; return s;
+}
 const Row = ({ d, no, digits, whole, onSeek }: { d: Deal; no: number; digits: number; whole: boolean; onSeek: (time: number) => void }) => <tr onClick={() => onSeek(d.entryTime)}>
   <td><button aria-label={`在图上看第 ${no} 笔`} title="在图上看这一笔">{no}</button></td>
   <td className={d.buy ? 'up' : 'down'}>{d.buy ? '做多' : '做空'}</td>
   <td>{fixed(d.entry, digits)}<small>{stamp(d.entryTime, whole)} {d.name}</small></td>
-  <td>{d.exit === undefined ? <span className="mute">还没平仓</span> : <>{fixed(d.exit, digits)}<small>{stamp(d.exitTime!, whole)} {d.exitName}</small></>}</td>
+  <td>{d.exit === undefined ? <span className="mute">还没平仓</span> : <>{fixed(d.exit, digits)}<small>{stamp(d.exitTime!, whole)} {exitText(d.exitName)}</small></>}</td>
   <td>{amount(d.size)}</td>
   <td className={tone(d.profit)}>{money(d.profit)}<small>{percent(d.percent)}</small></td>
 </tr>;

@@ -37,9 +37,9 @@ function useMoves(k: Chart, f: () => void) {
 }
 const xOf = (k: Chart, dataIndex: number) => (k.convertToPixel({ dataIndex }, { paneId: 'candle_pane' }) as { x?: number }).x;
 
-interface Props { chart: Chart; /** 一根多长，毫秒 */ span: number; left: number; width: number; height: number; /** 标盘前、盘后和夜盘 */ tint: boolean; lines: boolean; /** 分隔线的颜色 */ ink: string; css: (name: string) => string }
+interface Props { chart: Chart; /** 一根多长，毫秒 */ span: number; left: number; width: number; height: number; /** 时段的名字写在哪个高度上面 */ foot: number; /** 标盘前、盘后和夜盘 */ tint: boolean; lines: boolean; /** 分隔线的颜色 */ ink: string; css: (name: string) => string }
 /** K 线后面的底色和每天的分隔线，从上到下穿过所有格子 */
-export function SessionBack({ chart: k, span, left, width, height, tint, lines, ink, css }: Props) {
+export function SessionBack({ chart: k, span, left, width, height, foot, tint, lines, ink, css }: Props) {
   const box = useRef<HTMLCanvasElement>(null);
   const draw = () => {
     const el = box.current, g = el?.getContext('2d'); if (!el || !g) return; const dpr = devicePixelRatio, W = Math.round(width * dpr), H = Math.round(height * dpr);
@@ -47,7 +47,7 @@ export function SessionBack({ chart: k, span, left, width, height, tint, lines, 
     const r = k.getVisibleRange(), from = Math.max(0, r.from - 1), times = k.getDataList().slice(from, r.to + 1).map(b => b.timestamp), first = xOf(k, from), { bar } = k.getBarSpace(); if (!times.length || first === undefined) return;
     const edge = (i: number) => Math.round(first + (i - 0.5) * bar);
     // 缩得很小时一天只剩几个像素，会糊成一片
-    if (tint && span <= LONGEST && bar * 864e5 / span >= 8) for (const b of span <= HOUR ? bands(times, span).map(b => ({ ...b, to: b.to + 1 })) : slices(times, span)) { g.globalAlpha = b.phase === 'pre' ? 0.09 : b.phase === 'post' ? 0.11 : 0.07; g.fillStyle = css(b.phase === 'pre' ? '--accent' : b.phase === 'post' ? '--line2' : '--mute'); g.fillRect(edge(b.from), 0, edge(b.to) - edge(b.from), height); }
+    if (tint && span <= LONGEST && bar * 864e5 / span >= 8) for (const b of span <= HOUR ? bands(times, span).map(b => ({ ...b, to: b.to + 1 })) : slices(times, span)) { g.globalAlpha = b.phase === 'pre' ? 0.09 : b.phase === 'post' ? 0.11 : 0.07; g.fillStyle = css(b.phase === 'pre' ? '--accent' : b.phase === 'post' ? '--line2' : '--mute'); const x = edge(b.from), w = edge(b.to) - x; g.fillRect(x, 0, w, height); /* 底色是什么意思，写在最下面。太窄就不写 */ const name = PHASE_LABEL[b.phase]; g.font = '11px "Segoe UI","Microsoft YaHei UI",sans-serif'; if (g.measureText(name).width + 6 < w) { g.globalAlpha = 0.75; g.fillStyle = css('--mute'); g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillText(name, x + w / 2, foot); } }
     // 太密时线会连成一片
     if (lines) { const at = dayStarts(times); if (at.length < width / 12) { g.globalAlpha = 0.55; g.strokeStyle = ink; g.setLineDash([4, 4]); g.beginPath(); for (const i of at) { const x = edge(i) + 0.5; g.moveTo(x, 0); g.lineTo(x, height); } g.stroke(); g.setLineDash([]); } }
     g.globalAlpha = 1;

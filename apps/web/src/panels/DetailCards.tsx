@@ -3,10 +3,13 @@ import { dividendOf, GRADE_LABEL, industryOf, isSpread, nextReport, lastYear, ra
 import { getCompany } from '../lib/api.ts';
 import { compact, fixed, signed } from '../lib/labels.ts';
 import { seasons } from '../lib/season.ts';
+import { useTerm } from '../ui/Term.tsx';
 import type { Card as CardId } from '../lib/view.ts';
 
 const Card = ({ title, children }: { title: string; children: ReactNode }) => <><h3>{title}</h3><div className="d-card">{children}</div></>;
-export const Facts = ({ items }: { items: [string, string][] }) => <dl>{items.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+/** key 是解释里用的词，名字会变的时候才写 */
+export const Facts = ({ items }: { items: [string, string, string?][] }) => <dl>{items.map(([k, v, key]) => <Fact key={k} name={k} value={v} term={key} />)}</dl>;
+function Fact({ name, value, term }: { name: string; value: string; term?: string | undefined }) { const { label, note } = useTerm(name, term); return <><div><dt>{label}</dt><dd>{value}</dd></div>{note}</>; }
 const Key = ({ color, children }: { color: string; children: ReactNode }) => <span><i style={{ background: color }} />{children}</span>;
 
 export function useCompany(id: string, want: boolean) {
@@ -20,11 +23,11 @@ export function useCompany(id: string, want: boolean) {
   return state.id === id ? state : { id };
 }
 /** 市值、市盈率、股息率。用合约价算，和美股原价会差一点 */
-export function companyFacts(c: Company, price: number | undefined): [string, string][] {
-  const eps = lastYear(c, 'eps'), pay = dividendOf(c), out: [string, string][] = []; if (!price) return out;
-  if (c.shares) out.push(['市值', compact(c.shares * price)]);
-  if (eps !== undefined) out.push(['市盈率（近一年）', eps > 0 ? fixed(price / eps, 2) : '亏损']);
-  if (pay) out.push(['股息率（近一年）', `${fixed(pay / price * 100, 2)}%`]);
+export function companyFacts(c: Company, price: number | undefined): [string, string, string?][] {
+  const eps = lastYear(c, 'eps'), pay = dividendOf(c), out: [string, string, string?][] = []; if (!price) return out;
+  if (c.shares) out.push(['市值', compact(c.shares * price), '市值']);
+  if (eps !== undefined) out.push(['市盈率（近一年）', eps > 0 ? fixed(price / eps, 2) : '亏损', '市盈率']);
+  if (pay) out.push(['股息率（近一年）', `${fixed(pay / price * 100, 2)}%`, '股息率']);
   return out;
 }
 const quarter = (end: string) => `${end.slice(2, 4)}年${+end.slice(5, 7)}月`;
@@ -94,7 +97,7 @@ export function Technicals({ bars }: { bars: Candle[] }) {
   return <Card title="技术评级（日线）">
     <svg className="d-gauge" viewBox="0 0 200 100" role="img" aria-label={GRADE_LABEL[r.all.grade]}>{colors.map((c, n) => <path key={n} d={arc(n)} style={{ stroke: c }} />)}<path className="needle" d="M96 92L100 34L104 92A4 4 0 0 1 96 92Z" transform={`rotate(${turn} 100 92)`} /></svg>
     <p className="d-grade">{GRADE_LABEL[r.all.grade]}</p>
-    <Facts items={[[`均线：${GRADE_LABEL[r.averages.grade]}`, count(r.averages)], [`震荡指标：${GRADE_LABEL[r.swings.grade]}`, count(r.swings)]]} />
+    <Facts items={[[`均线：${GRADE_LABEL[r.averages.grade]}`, count(r.averages), '均线'], [`震荡指标：${GRADE_LABEL[r.swings.grade]}`, count(r.swings), '震荡指标']]} />
     <p className="note flush">按常见指标投票统计，不是买卖建议。</p>
   </Card>;
 }

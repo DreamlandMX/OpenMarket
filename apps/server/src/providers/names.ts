@@ -1,3 +1,5 @@
+import { assetName } from '@om/shared';
+
 /** 常见标的的中文名，用来显示和搜索。没有收录的显示代码本身。 */
 const parse = (s: string) => new Map(s.trim().split(/\s+/).map(x => x.split(':') as [string, string]));
 
@@ -18,4 +20,4 @@ US30:道琼斯30 KOSPI:韩国综合指数 US2000:罗素2000 GER40:德国DAX40 UK
 NICKEL:镍 LEAD:铅 ZINC:锌 ALUMINUM:铝 AUD:澳元 CHF:瑞士法郎 TRY:土耳其里拉 BRL:巴西雷亚尔 GLD:黄金ETF USO:原油ETF SLV:白银ETF IAU:黄金ETF EEM:新兴市场ETF ARKK:ARK创新ETF
 10Y:美债10年收益率 2Y:美债2年收益率 30Y:美债30年收益率 TOYOTA:丰田 NINTENDO:任天堂 HITACHI:日立 PANASONIC:松下 MITSUBISHI:三菱 KEYENCE:基恩士 FANUC:发那科 TAKEDA:武田制药 LENOVO:联想 FOXCONN:鸿海 MOUTAI:贵州茅台 MIDEA:美的 GEELY:吉利 ANTA:安踏`);
 
-export const cnName = (code: string, tradfi: boolean) => (tradfi ? TRADFI : CRYPTO).get(code) ?? code;
+export const cnName = (code: string, tradfi: boolean) => (tradfi ? TRADFI : CRYPTO).get(code) ?? assetName(code, !tradfi)?.zh ?? code;

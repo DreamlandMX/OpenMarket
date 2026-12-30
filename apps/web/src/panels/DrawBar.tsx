@@ -24,16 +24,18 @@ import { controls, GROUPS, TOOLS, widthName, widthText } from './tools.ts';
 const ARROWS: Record<string, [right: number, up: number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 export const useDrawings = (layer: DrawingLayer) => useSyncExternalStore(layer.subscribe, layer.state);
 
+/** 每一组上次用的工具，刷新后还在 */
+const LAST = 'om.lasttools', readLast = (): DrawingTool[] => { let own: unknown[] = []; try { const v = JSON.parse(localStorage.getItem(LAST) ?? '[]'); if (Array.isArray(v)) own = v; } catch { /* 坏了就用第一个 */ } return GROUPS.map((g, i) => g.sections.flatMap(s => s[1]).find(t => t === own[i]) ?? g.sections[0]![1][0]!); };
 interface Favorites { tools: DrawingTool[]; onTools: (tools: DrawingTool[]) => void; shown: boolean; onShown: (on: boolean) => void }
 /** 图上的指标和脚本：有几个、是不是全部隐藏着 */
 export interface Extras { count: number; veiled: boolean; onVeil: (on: boolean) => void; /** lines 是画线也一起删 */ onClear: (lines?: boolean) => void }
 export function DrawBar({ notes, layer, tools: stars, onTools, shown, onShown, extras, cursor, onCursor, replaying }: { /** 菜单里和鼠标停上去时，写出每个工具的用途 */ notes: boolean; layer: DrawingLayer; extras: Extras; cursor: Cursor; onCursor: (c: Cursor) => void; /** 回放时方向键是往后走一根 */ replaying: boolean } & Favorites) {
   const bar = useRef<HTMLElement>(null);
-  useKeys(); const s = useDrawings(layer), [last, setLast] = useState(() => GROUPS.map(g => g.sections[0]![1][0]!));
+  useKeys(); const s = useDrawings(layer), [last, setLast] = useState(readLast);
   const box = useSyncExternalStore(zoom.subscribe, zoom.state); useEffect(() => { if (s.tool) zoom.turn(false); }, [s.tool]);
   // 用快捷键选的也算上次用过
   const group = GROUPS.findIndex(g => g.sections.some(([, tools]) => tools.some(t => t === (s.choosing ? 'image' : s.tool)))), used = s.choosing ? 'image' : s.tool, still = useRef(replaying); still.current = replaying;
-  if (group >= 0 && used && used !== 'ruler' && used !== 'eraser' && last[group] !== used) setLast(last.map((t, i) => i === group ? used : t));
+  if (group >= 0 && used && used !== 'ruler' && used !== 'eraser' && last[group] !== used) setLast(last.map((t, i) => i === group ? used : t)); useEffect(() => localStorage.setItem(LAST, JSON.stringify(last)), [last]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.isComposing || (e.target as HTMLElement).closest('input,select,textarea,dialog,[popover]')) return;
@@ -99,7 +101,10 @@ export function DrawingToolbar({ layer, digits, whole, onAlert }: { layer: Drawi
   const shelf = useContext(Shelf);
   const { selected, picked, pen, tool, error, editing, setting, choosing, keep, locked } = useDrawings(layer), many = picked.size;
   // 画笔边画边改样式，其他工具画完选中了再改
-  const d = pen ?? (tool || editing ? null : selected), text = d?.tool === 'text', words = hasText(d?.tool), own = d ? `var(${defaultColor(d.tool)})` : '', fixed = !pen && selected !== null && layer.fixed(selected), can = d && (fixed ? { color: false, width: false, dash: false } : controls(d.tool));
+  const [, look] = useState(0); useEffect(() => { if (!selected) return; const t = setInterval(() => look(n => n + 1), 300); return () => clearInterval(t); }, [selected?.id]);
+  /** 整条线都在画面外时，它的工具条也收起来 */
+  const gone = !pen && !!selected && layer.unseen(selected);
+  const d = pen ?? (tool || editing || gone ? null : selected), text = d?.tool === 'text', words = hasText(d?.tool), own = d ? `var(${defaultColor(d.tool)})` : '', fixed = !pen && selected !== null && layer.fixed(selected), can = d && (fixed ? { color: false, width: false, dash: false } : controls(d.tool));
   return <>
     {error && <div className="hint bad" role="alert">{error}</div>}
     {!error && tool && <div className="hint" role="status">{TOOLS[tool].hint}。按 Esc {pen || keep && tool !== 'ruler' || tool === 'eraser' ? '结束' : '取消'}。</div>}

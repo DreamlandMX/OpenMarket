@@ -17,6 +17,16 @@ CREATE TABLE IF NOT EXISTS coverage (
   symbol TEXT NOT NULL, interval TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
   PRIMARY KEY (symbol, interval, start)
 ) WITHOUT ROWID;
+-- 上面那些里，按现在的规则核对过、不会缺也没有存错的。以前存的都不在这里，看到时重新取一次
+CREATE TABLE IF NOT EXISTS checked (
+  symbol TEXT NOT NULL, interval TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
+  PRIMARY KEY (symbol, interval, start)
+) WITHOUT ROWID;
+-- 像是没给全的空缺，at 是第一次发现的时间。隔一会儿再问还是空的才算核对过，关掉软件也接着算
+CREATE TABLE IF NOT EXISTS doubts (
+  symbol TEXT NOT NULL, interval TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY (symbol, interval, start, end)
+) WITHOUT ROWID;
 -- 只有一张自选表时用的，已经搬到 watchlists，留着以防要退回旧版
 CREATE TABLE IF NOT EXISTS watchlist (symbol TEXT PRIMARY KEY, position INTEGER NOT NULL);
 -- 自选表，items 是 SymbolId[]，按新建的先后排列
@@ -38,7 +48,7 @@ CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 PRAGMA user_version = 1;
 `;
 
-export const DEFAULT_WATCHLIST = ['#股票', 'bitget:NVDAUSDT', 'bitget:AAPLUSDT', 'bitget:TSLAUSDT', 'bitget:GOOGLUSDT', '#指数和商品', 'bitget:SP500USDT', 'bitget:XAUUSDT', '#加密货币', 'hl:BTC', 'hl:ETH', 'binance:BTCUSDT', 'binance:ETHUSDT'];
+export const DEFAULT_WATCHLIST = ['#股票', 'bitget:NVDAUSDT', 'bitget:AAPLUSDT', 'bitget:TSLAUSDT', 'bitget:GOOGLUSDT', '#指数和商品', 'hl:xyz:SP500', 'bitget:XAUUSDT', '#加密货币', 'hl:BTC', 'hl:ETH', 'binance:BTCUSDT', 'binance:ETHUSDT'];
 /** 以前的默认列表：第 1 版没有分组，第 2 版的股票来自 Hyperliquid */
 const V2 = ['#股票', 'hl:xyz:NVDA', 'hl:xyz:AAPL', 'hl:xyz:TSLA', 'hl:xyz:GOOGL', '#指数和商品', 'hl:xyz:SP500', 'hl:xyz:GOLD', '#加密货币', 'hl:BTC', 'hl:ETH', 'binance:BTCUSDT', 'binance:ETHUSDT'];
 const OLD_DEFAULTS: Record<string, string[]> = { 1: V2.filter(s => !s.startsWith('#')), 2: V2 };
@@ -48,6 +58,8 @@ export interface Dump { watchlists: { id: string; name: string; items: string }[
 interface Item { id: string; item: string }
 /** 同步时每一项上次对上的样子。value 是 null 表示删掉了，wait 是收到了但还放不进来的 */
 export interface SyncRow { key: string; value: string | null; at: number; dirty: boolean; wait: string | null }
+/** 像是没给全的空缺，和第一次发现的时间 */
+export interface Doubt { span: Range; at: number }
 export interface Series { symbol: SymbolId; interval: Interval }
 /** 一根 K 线在数据库里大约占多少字节，实际量出来的 */
 const ROW = 80;
@@ -58,6 +70,10 @@ export class Store {
   constructor(path: string) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
     this.#db = new DatabaseSync(path);
+    // 坏的也要放开，不然挪不走
+    try { this.#open(); } catch (e) { this.#db.close(); throw e; }
+  }
+  #open() {
     this.#db.exec(SCHEMA);
     // 删掉的内容在文件里也抹掉。里面有同步的密钥
     this.#db.exec('PRAGMA secure_delete = ON');
@@ -79,18 +95,26 @@ export class Store {
     return this.#db.prepare('SELECT time, open, high, low, close, volume FROM candles WHERE symbol = ? AND interval = ? AND time >= ? AND time < ? ORDER BY time')
       .all(symbol, interval, from, to).map(r => ({ ...r }) as unknown as Candle);
   }
-  coverage(symbol: SymbolId, interval: Interval): Range[] {
-    return this.#db.prepare('SELECT start, end FROM coverage WHERE symbol = ? AND interval = ? ORDER BY start').all(symbol, interval).map(r => [r.start as number, r.end as number]);
+  #ranges(table: 'coverage' | 'checked', symbol: SymbolId, interval: Interval): Range[] { return this.#db.prepare(`SELECT start, end FROM ${table} WHERE symbol = ? AND interval = ? ORDER BY start`).all(symbol, interval).map(r => [r.start as number, r.end as number]); }
+  #setRanges(table: 'coverage' | 'checked', symbol: SymbolId, interval: Interval, list: Range[]) {
+    this.#db.prepare(`DELETE FROM ${table} WHERE symbol = ? AND interval = ?`).run(symbol, interval);
+    const add = this.#db.prepare(`INSERT INTO ${table} VALUES (?, ?, ?, ?)`); for (const [a, b] of list) add.run(symbol, interval, a, b);
   }
+  /** 取过的时间段，算占多少地方用 */
+  coverage(symbol: SymbolId, interval: Interval) { return this.#ranges('coverage', symbol, interval); }
+  doubts(symbol: SymbolId, interval: Interval): Doubt[] { return this.#db.prepare('SELECT start, end, at FROM doubts WHERE symbol = ? AND interval = ? ORDER BY at').all(symbol, interval).map(r => ({ span: [r.start as number, r.end as number], at: r.at as number })); }
+  setDoubts(symbol: SymbolId, interval: Interval, list: Doubt[]) {
+    this.#tx(() => { this.#db.prepare('DELETE FROM doubts WHERE symbol = ? AND interval = ?').run(symbol, interval); const add = this.#db.prepare('INSERT OR REPLACE INTO doubts VALUES (?, ?, ?, ?, ?)'); for (const { span: [a, b], at } of list) add.run(symbol, interval, a, b, at); });
+  }
+  /** 核对过、不用再取的时间段 */
+  checked(symbol: SymbolId, interval: Interval) { return this.#ranges('checked', symbol, interval); }
   /** K 线和覆盖范围在同一个事务里写入，中途失败不会留下“看起来完整”的缺口 */
-  saveCandles(symbol: SymbolId, interval: Interval, candles: Candle[], covered: Range) {
+  saveCandles(symbol: SymbolId, interval: Interval, candles: Candle[], covered: Range, /** 里面确定没有缺的 */ sure: Range[] = [covered]) {
     this.#tx(() => {
       const put = this.#db.prepare('INSERT OR REPLACE INTO candles VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
       for (const c of candles) put.run(symbol, interval, c.time, c.open, c.high, c.low, c.close, c.volume);
-      const ranges = mergeRanges([...this.coverage(symbol, interval), covered]);
-      this.#db.prepare('DELETE FROM coverage WHERE symbol = ? AND interval = ?').run(symbol, interval);
-      const add = this.#db.prepare('INSERT INTO coverage VALUES (?, ?, ?, ?)');
-      for (const [a, b] of ranges) add.run(symbol, interval, a, b);
+      this.#setRanges('coverage', symbol, interval, mergeRanges([...this.coverage(symbol, interval), covered]));
+      if (sure.length) this.#setRanges('checked', symbol, interval, mergeRanges([...this.checked(symbol, interval), ...sure]));
     });
   }
 
@@ -105,9 +129,8 @@ export class Store {
   dropBars({ symbol, interval }: Series, before: number, most = 50_000): boolean {
     const next = this.#db.prepare('SELECT time FROM candles WHERE symbol = ? AND interval = ? AND time < ? ORDER BY time LIMIT 1 OFFSET ?').get(symbol, interval, before, most)?.time as number | undefined, to = next ?? before;
     this.#tx(() => {
-      this.#db.prepare('DELETE FROM candles WHERE symbol = ? AND interval = ? AND time < ?').run(symbol, interval, to); const left = this.coverage(symbol, interval).filter(r => r[1] > to);
-      this.#db.prepare('DELETE FROM coverage WHERE symbol = ? AND interval = ?').run(symbol, interval);
-      const add = this.#db.prepare('INSERT INTO coverage VALUES (?, ?, ?, ?)'); for (const [a, b] of left) add.run(symbol, interval, Math.max(a, to), b);
+      this.#db.prepare('DELETE FROM candles WHERE symbol = ? AND interval = ? AND time < ?').run(symbol, interval, to);
+      for (const table of ['coverage', 'checked'] as const) this.#setRanges(table, symbol, interval, this.#ranges(table, symbol, interval).filter(r => r[1] > to).map(([a, b]) => [Math.max(a, to), b]));
     });
     return next !== undefined;
   }
@@ -193,7 +216,10 @@ export class Store {
 
   /** 经济数据公布前提不提醒 */
   remind(): EconRemind { try { const v: unknown = JSON.parse(this.#get(REMIND) ?? 'null'); return isEconRemind(v) ? v : USUAL_REMIND; } catch { return USUAL_REMIND; } }
-  setRemind({ on, minutes, impact, us, away }: EconRemind) { this.#set(REMIND, JSON.stringify({ on, minutes, impact, us, away })); }
+  setRemind({ on, minutes, impact, us, away, earn }: EconRemind) { this.#set(REMIND, JSON.stringify({ on, minutes, impact, us, away, ...(earn && { earn }) })); }
+  /** 哪几家的哪一次财报已经提醒过 */
+  reportsTold(): string[] { try { const v: unknown = JSON.parse(this.#get('reportsTold') ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } }
+  tellReports(all: string[]) { this.#set('reportsTold', JSON.stringify(all.slice(-400))); }
   /** 提醒声音多大，0 到 100 */
   volume() { return Number(this.#get(VOLUME) ?? 100); }
   setVolume(v: number) { this.#set(VOLUME, String(v)); }

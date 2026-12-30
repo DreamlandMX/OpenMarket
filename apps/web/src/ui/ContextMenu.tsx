@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { zoomOf } from '../lib/uiSize.ts';
 import { Icon, type IconName } from './Icon.tsx';
 import { OPEN } from './popover.ts';
 
@@ -19,7 +20,7 @@ export function ContextMenu({ x, y, label, items, children, onClose }: Props) {
   const pop = useRef<HTMLDivElement>(null), close = useRef(onClose); close.current = onClose;
   useLayoutEffect(() => {
     const el = pop.current!; el.showPopover();
-    const r = el.getBoundingClientRect(); el.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`; el.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
+    const r = el.getBoundingClientRect(), z = zoomOf(el); el.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4)) / z}px`; el.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4)) / z}px`;
     el.focus({ preventScroll: true });
   }, [x, y]);
   useEffect(() => { const el = pop.current!, end = (e: Event) => { if ((e as ToggleEvent).newState === 'closed') close.current(); }; el.addEventListener('toggle', end); return () => el.removeEventListener('toggle', end); }, []);

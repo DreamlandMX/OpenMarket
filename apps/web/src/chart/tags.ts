@@ -15,6 +15,8 @@ export interface Wants {
   /** 现价标签：没有价格或不显示时是 null */ price: () => { value: number; left: boolean } | null; compared: (axis: YAxis) => Tag[];
   /** 买一价和卖一价，不显示时没有 */ quote?: () => { bid?: number | undefined; ask?: number | undefined } | null;
 }
+/** 画面里超过这么多条提醒，就不一条条写名字 */
+const MANY = 4;
 const NAME = 'om_tags', GROUP = 'om-tags', MAIN = 'candle_pane', SIZE = 18, owners = new WeakMap<Chart, Tags>();
 /** pane 是谁的标签，home 是画在哪一格。并进别处又有自己坐标轴的，这两个不一样 */
 registerOverlay<{ pane: string; home: string; version: number }>({
@@ -40,11 +42,15 @@ export class Tags {
     // 并进来的指标没有自己的轴，标签写在这一格的轴上，高低按它自己的刻度
     for (const a of quietAxes(this.#chart!, pane)) for (const m of marks) if (m.pane === a.id && m.value !== undefined && Number.isFinite(m.value)) out.push({ from: 'own', y: a.convertToPixel(m.value), text: m.text, color: hex(m.color, w.css), ...more(m) });
     if (pane !== MAIN) return out;
-    // 直接从图上读，拖动时也是最新的
+    // 直接从图上读，拖动时也是最新的。提醒多了只写价格，名字会盖住最新的 K 线，合成一条
+    const bells: Tag[] = [];
     for (const o of this.#chart!.getOverlays()) {
       const value = o.points[0]?.value; if (!TAGGED.has(o.name) || !o.visible || value === undefined) continue; const { color, text } = o.extendData as Look;
-      out.push({ ...tag(value, color, { keep: true, ...(o.name === 'om_alert' ? { name: text } : {}) }), text: this.#price(value) });
+      const made: Tag = { ...tag(value, color, { keep: true, ...(o.name === 'om_alert' ? { name: text } : {}) }), text: this.#text(axis, value) }; if (o.name === 'om_alert') bells.push(made); else out.push(made);
     }
+    const height = this.#chart!.getSize(pane)?.height ?? Infinity, shown = bells.filter(b => b.y >= 0 && b.y <= height);
+    if (shown.length > MANY) { const now = w.price(), at = now ? axis.convertToPixel(now.value) : height / 2, far = shown.reduce((m, b) => Math.abs(b.y - at) > Math.abs(m.y - at) ? b : m); for (const b of shown) { if (b === far) b.name = `${shown.length} 条提醒`; else delete b.name; } }
+    out.push(...bells);
     const add = (kind: Kind, name: string, value: number | undefined, line: 'dash' | 'dot') => { const s = w.show(kind); if (value !== undefined && (s.line || s.tag)) out.push(tag(value, s.color, { name, ink: s.ink, ...(s.line && { line }), ...(!s.tag && { only: true }) })); };
     add('prev', '昨收', w.prev(), 'dash'); add('usClose', '美股收盘', w.usClose(), 'dash');
     const e = w.show('edge'), ends = e.line || e.tag ? edges(this.#chart!) : null; add('edge', '最高', ends?.high, 'dot'); add('edge', '最低', ends?.low, 'dot');

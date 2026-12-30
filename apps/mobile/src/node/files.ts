@@ -9,6 +9,7 @@ type Coding = string | { encoding?: string; withFileTypes?: boolean } | undefine
 export function readFileSync(path: string, how?: Coding): any { const row = need().prepare('SELECT body FROM files WHERE path = ?').get(path); if (!row) throw gone(path); const b = Buffer.from(row.body as Uint8Array); return how ? b.toString('utf8') : b; }
 export function writeFileSync(path: string, body: string | Uint8Array) { need().prepare('INSERT INTO files VALUES (?, ?) ON CONFLICT(path) DO UPDATE SET body = excluded.body').run(path, typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(body)); }
 export const existsSync = (path: string) => !!db?.prepare('SELECT 1 x FROM files WHERE path = ?').get(path);
+export const statSync = (path: string) => { const row = need().prepare('SELECT length(body) n FROM files WHERE path = ?').get(path); if (!row) throw gone(path); return { size: Number(row.n) }; };
 export const mkdirSync = (_path?: string, _o?: unknown) => undefined;
 export function renameSync(from: string, to: string) { const b = readFileSync(from); writeFileSync(to, b); rmSync(from); }
 export const rmSync = (path: string, _o?: unknown) => { need().prepare('DELETE FROM files WHERE path = ?').run(path); };

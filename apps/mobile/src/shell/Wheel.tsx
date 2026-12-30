@@ -59,9 +59,10 @@ export function Wheel<T extends string>({ label, all, value, show, set, children
   // 换好以后，胶囊里的字也从滑动的方向滚进来
   const was = useRef(value); useLayoutEffect(() => { if (was.current === value) return; const way = g.dir || all.indexOf(value) - all.indexOf(was.current); was.current = value; g.dir = 0; if (!calm()) face.current?.animate([{ transform: `translateY(${way >= 0 ? 70 : -70}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }); }, [value]);
 
+  // 手指和手写笔都会发触摸事件，在上面处理过了，这里只管鼠标
   const mouse = (on: 'cap' | 'drum') => ({
-    onPointerDown: (e: React.PointerEvent) => { if (e.pointerType === 'touch' || disabled) return; e.currentTarget.setPointerCapture(e.pointerId); down(e.clientY, on, e.timeStamp); }, onPointerMove: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') move(e.clientY, on, e.timeStamp); },
-    onPointerUp: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') up(on, e.timeStamp, e.clientY); }, onPointerCancel: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') up(on, e.timeStamp); },
+    onPointerDown: (e: React.PointerEvent) => { if (e.pointerType !== 'mouse' || disabled) return; e.currentTarget.setPointerCapture(e.pointerId); down(e.clientY, on, e.timeStamp); }, onPointerMove: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') move(e.clientY, on, e.timeStamp); },
+    onPointerUp: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') up(on, e.timeStamp, e.clientY); }, onPointerCancel: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') up(on, e.timeStamp); },
     onWheel: (e: React.WheelEvent) => { if (on !== 'drum') return; halt(); g.pos = loops(kept.current.length) ? g.pos + e.deltaY / 100 : Math.max(0, Math.min(kept.current.length - 1, g.pos + e.deltaY / 100)); paint(); g.bye = window.setTimeout(() => glide(Math.round(g.pos), SLOW, take), 120); },
   });
   const rows = Array.from({ length: SHOWN * 2 + 3 }, (_, i) => mid - SHOWN - 1 + i).filter(i => loops(list.length) || i >= 0 && i < list.length);

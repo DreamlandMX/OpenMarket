@@ -3,8 +3,9 @@ import { dayMove } from './labels.ts';
 
 /** 大盘看这几样，各家的叫法不一样，按顺序找第一个有的 */
 const BIG: [name: string, codes: string[]][] = [['标普 500', ['SP500', 'SPX', 'US500', 'SPY']], ['纳斯达克 100', ['NAS100', 'NDX', 'US100', 'XYZ100', 'QQQ']], ['恐慌指数', ['VIX']], ['黄金', ['XAU', 'GOLD', 'XAUT']], ['原油', ['CL', 'WTI', 'USOIL', 'OIL']], ['比特币', ['BTC']], ['以太坊', ['ETH']]];
-export function bigOnes(all: readonly Instrument[]): { name: string; i: Instrument }[] {
-  const by = new Map<string, Instrument>(); for (const i of all) for (const c of [i.underlying, i.code]) { const k = c.toUpperCase().replace(/USDT?$/, ''); if (!i.legs && !by.has(k)) by.set(k, i); }
+/** 自选里有的，就用自选里那一家的，免得上下两个数对不上 */
+export function bigOnes(every: readonly Instrument[], ids: readonly SymbolId[] = []): { name: string; i: Instrument }[] {
+  const mine = new Set(ids), all = mine.size ? [...every.filter(i => mine.has(i.id)), ...every] : every, by = new Map<string, Instrument>(); for (const i of all) for (const c of [i.underlying, i.code]) { const k = c.toUpperCase().replace(/USDT?$/, ''); if (!i.legs && !by.has(k)) by.set(k, i); }
   return BIG.flatMap(([name, codes]) => { const i = codes.map(c => by.get(c)).find(x => x); return i ? [{ name, i }] : []; });
 }
 export interface Mover { i: Instrument; pct: number }

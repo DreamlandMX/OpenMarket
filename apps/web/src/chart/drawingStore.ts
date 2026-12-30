@@ -15,7 +15,10 @@ export const styleKind = (tool: Tool) => tool === 'text' || tool === 'marker' ||
 export type Style = Partial<Pick<Drawing, 'color' | 'width' | 'dash'>>;
 const PLAIN: Required<Style> = { color: null, width: 1, dash: false };
 
-export const usualStyle = (tool: Tool): Required<Style> => styleKind(tool) === 'pen' ? { ...PLAIN, width: 2 } : { ...PLAIN };
+/** 没改过颜色时，不同种类用不同的颜色，一眼分得清。深浅两套背景上都看得清 */
+const HUES: [string, readonly string[]][] = [['#3f9bd8', ['channel', 'regress', 'flat', 'disjoint', 'pitchfork', 'schiff', 'mschiff']], ['#3aa58a', ['xabcd', 'butterfly', 'cypher', 'hs', 'abcd', 'tri', 'drives', 'cyclic', 'tcycle', 'sine']], ['#d9703a', ['ew5', 'ew3', 'ewt', 'ewx', 'ewz']], ['#c9648f', ['rect', 'rrect', 'path', 'circle', 'ellipse', 'poly', 'triangle', 'arc', 'curve', 'dcurve']], ['#3f9bd8', ['brush', 'marker', 'arrow', 'arrowm']]];
+const hueOf = (tool: Tool) => HUES.find(([, all]) => all.includes(tool as string))?.[0] ?? null;
+export const usualStyle = (tool: Tool): Required<Style> => ({ ...PLAIN, color: hueOf(tool), ...(styleKind(tool) === 'pen' && { width: 2 }) });
 export const emptyBook = (): Book => ({ items: [], undo: [], redo: [], ready: false, loading: Promise.resolve(), readers: new Set() });
 
 /** 画线的数据：读取、撤销重做、保存。每格的显示在 DrawingLayer */

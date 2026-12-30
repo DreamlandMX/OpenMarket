@@ -41,7 +41,7 @@ const events = () => alerts.state().events;
 describe('后台提醒', () => {
   it('价格上穿一次就停，写进历史，通知一次', async () => {
     await add(price({ note: '注意' })); push(bar(0, 900)); push(bar(0, 1001)); push(bar(0, 900)); push(bar(0, 1002));
-    expect(events()).toHaveLength(1); expect(events()[0]).toMatchObject({ symbol: 'hl:BTC', price: 1001, title: 'BTC 1m 价格 上穿 1000', text: '注意' });
+    expect(events()).toHaveLength(1); expect(events()[0]).toMatchObject({ symbol: 'hl:BTC', price: 1001, title: 'BTC 1m 价格 上穿 1,000', text: '注意' });
     expect(alerts.state().alerts[0]).toMatchObject({ on: false, bar: t0 }); expect(notes).toHaveLength(1); expect(fake.bars.size).toBe(0);
   });
   it('触发时也交给外部通知，说明这条勾没勾；安静时段不交', async () => {
@@ -63,7 +63,7 @@ describe('后台提醒', () => {
   });
   it('大于、小于和通道只看现在，已经满足就马上提醒；进入通道要真的进去', async () => {
     await add(price({ rule: { kind: 'price', cross: 'above', value: 1000 } })); push(bar(0, 900)); alerts.tick(); expect(events()).toHaveLength(0); push(bar(0, 1001)); alerts.tick(); expect(events()).toHaveLength(1);
-    await add(price({ id: 'q', rule: { kind: 'price', cross: 'inside', value: 1100, low: 1000 } })); push(bar(0, 1002)); alerts.tick(); expect(events()[0]!.title).toBe('BTC 1m 价格 在通道内 1000 到 1100');
+    await add(price({ id: 'q', rule: { kind: 'price', cross: 'inside', value: 1100, low: 1000 } })); push(bar(0, 1002)); alerts.tick(); expect(events()[0]!.title).toBe('BTC 1m 价格 在通道内 1,000 到 1,100');
     await add(price({ id: 'e', rule: { kind: 'price', cross: 'enter', value: 3000, low: 2000 } })); push(bar(0, 1500)); alerts.tick(); push(bar(1, 1600)); alerts.tick(); expect(events()).toHaveLength(2); push(bar(1, 2500)); alerts.tick(); expect(events()).toHaveLength(3);
   });
   it('几根内涨了多少；收盘时才判断的也行', async () => {
@@ -75,7 +75,7 @@ describe('后台提醒', () => {
     const also = [{ kind: 'price' as const, cross: 'below' as const, value: 1100 }];
     await add(price({ when: 'bar', also, name: '突破', note: '{{ticker}} 到 {{close}} {{nope}}' })); push(bar(0, 900)); alerts.tick(); push(bar(1, 1200)); alerts.tick(); expect(events()).toHaveLength(0);
     push(bar(1, 1050)); alerts.tick(); push(bar(1, 1051)); alerts.tick(); expect(events()).toHaveLength(1); expect(events()[0]).toMatchObject({ title: 'BTC 1m 突破', text: 'BTC 到 1050 {{nope}}' });
-    await add(price({ id: 'n', name: '只有名称', rule: { kind: 'price', cross: 'above', value: 1 }, also })); push(bar(1, 1052)); alerts.tick(); expect(events()[0]!.text).toBe('价格 大于 1，并且 价格 小于 1100');
+    await add(price({ id: 'n', name: '只有名称', rule: { kind: 'price', cross: 'above', value: 1 }, also })); push(bar(1, 1052)); alerts.tick(); expect(events()[0]!.text).toBe('价格 大于 1，并且 价格 小于 1,100');
     alerts.stop(); await make(); expect(alerts.state().alerts.find(a => a.id === 'p')).toMatchObject({ also, name: '突破' });
   });
   it('收盘时才判断，中途穿过又回来不算', async () => {

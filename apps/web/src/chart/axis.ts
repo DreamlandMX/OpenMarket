@@ -83,8 +83,8 @@ registerYAxis({
 } as unknown as Parameters<typeof registerYAxis>[0]);
 
 /** 同一张图上的对比线。range 是它们的最低和最高，已经换成主图的价格 */
-export const alongside = new WeakMap<Chart, { on: () => boolean; range: () => [number, number] | null }>();
-const leftClose = (k: Chart) => k.getDataList()[k.getVisibleRange().from]?.close;
+export const alongside = new WeakMap<Chart, { on: () => boolean; range: () => [number, number] | null; /** 从共同起点算时，0% 是主图的哪个价 */ base?: () => number | undefined }>();
+const leftClose = (k: Chart) => alongside.get(k)?.base?.() ?? k.getDataList()[k.getVisibleRange().from]?.close;
 /** 屏幕最左边那根是 0%，指数坐标是 100。和图表库自带的一样，只多了给对比线留地方 */
 export const percentRange = (d: Pick<AxisRange, 'from' | 'to'>, base: number, more: [number, number] | null, start = 0): AxisRange => {
   const from = Math.min(d.from, more?.[0] ?? Infinity), to = Math.max(d.to, more?.[1] ?? -Infinity), realFrom = (from / base - 1) * 100 + start, realTo = (to / base - 1) * 100 + start;
@@ -157,13 +157,15 @@ export const resetScale = (k: Chart) => { inner(k).forEach(a => { a._autoCalcTic
 export function resetView(k: Chart, bar = 10) { k.setBarSpace(bar); resetScale(k); toLatest(k); }
 /** 最新一根右边留几根的空。null 是自动，固定 80 像素 */
 const rights = new WeakMap<Chart, number | null>(), AUTO_RIGHT = 80;
-export const rightOf = (k: Chart) => { const n = rights.get(k) ?? null; return n === null ? AUTO_RIGHT : n * k.getBarSpace().bar; };
+/** 图窄时少留一点，不然没剩几根 K 线 */
+const autoRight = (k: Chart) => { const w = (k as Partial<Chart>).getSize?.(PANE, 'main')?.width; return w ? Math.min(AUTO_RIGHT, Math.max(16, Math.round(w * 0.09))) : AUTO_RIGHT; };
+export const rightOf = (k: Chart) => { const n = rights.get(k) ?? null; return n === null ? autoRight(k) : n * k.getBarSpace().bar; };
 export const setRight = (k: Chart, bars: number | null) => { rights.set(k, bars); keepRight(k); };
 /** 图表库记的是像素，缩放以后要重新算。只记下来，不动画面 */
 export function keepRight(k: Chart) { const s = (k as unknown as { getChartStore?(): { _offsetRightDistance: number } }).getChartStore?.(); if (s) s._offsetRightDistance = rightOf(k); }
 export function toLatest(k: Chart, ms?: number) { keepRight(k); k.scrollToRealTime(ms); }
 /** 画面里正好放下 n 根，算上右边的留白 */
-export const barFor = (k: Chart, width: number, n: number) => { const r = rights.get(k) ?? null; return r === null ? (width - AUTO_RIGHT) / n : width / (n + r); };
+export const barFor = (k: Chart, width: number, n: number) => { const r = rights.get(k) ?? null; return r === null ? (width - autoRight(k)) / n : width / (n + r); };
 /** 点数图一列至少多宽 */
 export const WIDE = 18;
 /** 现在的比例，拿来锁定 */

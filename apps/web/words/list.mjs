@@ -11,6 +11,7 @@ export function allKeys() {
   for (const f of globSync(['apps/web/src/**/*.{ts,tsx}', 'packages/shared/src/*.ts', 'apps/server/src/**/*.ts'], { cwd: root }).map(f => f.replaceAll('\\', '/')).sort()) {
     if (/\.test\.|\/words\.ts$/.test(f)) continue; const { code } = transformSync(readFileSync(new URL(f, root), 'utf8'), { loader: f.endsWith('x') ? 'tsx' : 'ts', jsx: 'automatic', charset: 'utf8' });
     for (const key of scan(parseAst(code)).keys) {
+      /* 繁体换简体的对照表，不是界面文字 */ if (key.startsWith('蘋苹 ')) continue; if (f.endsWith('/aliases.ts') && /^\s*[^\s:]+:[^\s:]+:/.test(key)) { for (const x of key.trim().split(/\s+/)) { const zh = x.split(':')[1]?.replaceAll('_', ' '); if (zh && /[\u4e00-\u9fff]/.test(zh)) keys.set(zh, f); } continue; }
       // 数据库语句、通知脚本和名字表不是给人看的句子。名字表按名字拆开
       if (f.startsWith('apps/server/') && key.includes('\n')) { if (f.endsWith('/names.ts')) for (const m of key.matchAll(/:(\S+)/g)) if (/[\u4e00-\u9fff]/.test(m[1])) keys.set(m[1], f); continue; }
       for (const k of codeParts(key) ?? [key]) if (!keys.has(k)) keys.set(k, f);

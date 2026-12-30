@@ -53,7 +53,7 @@ function Form({ c, state, onState }: { c: Channel; state: OutsideState['channels
   const run = (job: () => Promise<{ text: string; bad?: boolean } | undefined>) => { setBusy(true); setNote(undefined); void job().then(setNote, e => setNote({ text: (e as Error).message, bad: true })).finally(() => setBusy(false)); };
   // 没改过的秘密不送，后台照旧用原来的
   const values = () => Object.fromEntries(Object.entries(v).filter(([k, x]) => x || !OUTSIDE_FIELDS[c][k]?.secret)), save = async (on: boolean) => { const s = await putOutside(c, on, values()); onState(s); return s; };
-  return <form className="oform" autoComplete="off" onSubmit={e => { e.preventDefault(); run(async () => { await save(true); return { text: '已保存并打开。可以点“发一条试试”' }; }); }}>
+  return <form className="oform" autoComplete="off" onSubmit={e => { e.preventDefault(); run(async () => { const s = await save(true); return { text: s.all ? '已保存并打开，以后所有提醒都会发到这里。可以点“发一条试试”' : '已保存并打开。现在只发自己勾了“外部通知”的提醒，要全部都发，在下面打开“所有提醒都发”' }; }); }}>
     <p className="note">{HOW[c]}</p>
     {c === 'mail' && <label><span>邮箱</span><select value={Object.keys(MAILS).find(k => MAILS[k]![0] === v.host) ?? ''} onChange={e => { const m = MAILS[e.target.value]; setV(o => ({ ...o, host: m?.[0] ?? '', port: m?.[1] ?? '465' })); }}><option value="">其他</option>{Object.keys(MAILS).map(k => <option key={k} value={k}>{k}</option>)}</select></label>}
     {fields.map(([k, f]) => <label key={k}><span>{f.name}{f.optional && <small>可以不填</small>}</span>{f.options ? <select value={v[k] || f.usual} onChange={e => put(k, e.target.value)}>{Object.entries(f.options).map(([o, n]) => <option key={o} value={o}>{n}</option>)}</select>

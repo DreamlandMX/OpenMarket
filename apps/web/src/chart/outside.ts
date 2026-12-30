@@ -1,6 +1,6 @@
 import { TURN, turning } from './shades.ts';
 import type { Chart, IndicatorCreate } from 'klinecharts';
-import { compute, floorTime, indicatorOf, isPair, nextTime, type Candle, type Instrument, type Interval, type OiPeriod, type Past, type PointPage, type SymbolId } from '@om/shared';
+import { compute, isUsStock, floorTime, indicatorOf, isPair, nextTime, type Candle, type Instrument, type Interval, type OiPeriod, type Past, type PointPage, type SymbolId } from '@om/shared';
 import type { Source } from './compare.ts';
 import { CLOSE, everyOf, feedOf, foreign, isOutside, MOVE, OPEN, type Added, type Rows as Remote } from './indicators.ts';
 
@@ -13,8 +13,8 @@ export const endsOf = (bars: readonly { timestamp: number }[], interval: Interva
 export function latest(ends: readonly number[], times: readonly number[]): number[] { let j = -1; return ends.map(end => { while (j + 1 < times.length && times[j + 1]! <= end) j++; return j; }); }
 
 /** 用别的周期算好，再放到图上。只用已经收盘的，所以画出来以后不会再变，回放时也不会提前露出来 */
-export function stretched(a: Added, all: readonly Added[], every: Interval, own: readonly Candle[], ends: readonly number[], now: number): Row[] {
-  const d = indicatorOf(a.code)!, made = compute(d, own.map(b => ({ ...b, timestamp: b.time })), a.params, feedOf(a, all)), closes = own.map(b => nextTime(every, b.time)), cap = Math.max(now, own.at(-1)?.time ?? 0);
+export function stretched(a: Added, all: readonly Added[], every: Interval, own: readonly Candle[], ends: readonly number[], now: number, us = false): Row[] {
+  const d = indicatorOf(a.code)!, made = compute(d, own.map(b => ({ ...b, timestamp: b.time })), a.params, feedOf(a, all), us), closes = own.map(b => nextTime(every, b.time)), cap = Math.max(now, own.at(-1)?.time ?? 0);
   const turns = [...d.lines.filter(l => l.fade).map(l => l.key), ...turning(a.code)], rows = made.map((r, i): Row => { const b = own[i]!, out: Row = { ...r, [OPEN]: b.open, [CLOSE]: b.close }; for (const l of d.lines) if (l.tone === 'move') out[MOVE + l.key] = (r[l.key] ?? 0) - (made[i - 1]?.[l.key] ?? 0); else if (l.tone === 'candle') out[MOVE + l.key] = b.close - b.open; for (const k of turns) if (r[k] !== undefined) out[TURN + k] = r[k] - (made[i - 1]?.[k] ?? 0); return out; });
   return latest(ends.map(e => Math.min(e, cap)), closes).map(j => rows[j] ?? {});
 }
@@ -120,7 +120,7 @@ export class Outside {
     if (d.needs === 'company') { const past = list[0]!.reports, at = latest(ends, past.map(p => Date.parse(`${p.at}T21:00:00Z`))); rows = at.map((j): Row => { const p = past[j]; return !p ? {} : a.code === 'EPS' ? p.eps === undefined ? {} : { v: p.eps } : { ...(p.revenue !== undefined && { rev: p.revenue }), ...(p.income !== undefined && { net: p.income }) }; }); }
     else if (d.needs === 'funding') rows = one(settled([...list[0]!.points].sort((x, y) => x[0] - y[0]), ends));
     else if (d.needs === 'oi') { const near = [...list[0]!.points].sort((x, y) => x[0] - y[0]), from = near[0]?.[0] ?? Infinity, all = [...[...list[1]!.points].filter(p => p[0] < from).sort((x, y) => x[0] - y[0]), ...near]; rows = one(latest(ends, all.map(p => p[0])).map(j => all[j]?.[1])); }
-    else rows = stretched(a, this.#items, everyOf(a, this.#items)!, sorted(list[0]!), ends, this.#now());
+    else rows = stretched(a, this.#items, everyOf(a, this.#items)!, sorted(list[0]!), ends, this.#now(), !!this.#symbol && isUsStock(this.#symbol));
     this.#made.set(id, { key, rows }); return rows;
   }
   /** 给图表库的取数口。用图上的 K 线就能算的没有 */

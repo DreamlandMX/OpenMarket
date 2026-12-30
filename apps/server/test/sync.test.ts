@@ -184,3 +184,10 @@ it('断开同步以后，本机的文件里也找不到配对密钥', async () =
   const dir = mkdtempSync(join(tmpdir(), 'om-gone-')), path = join(dir, 'a.db'), { a } = await pair(device('pc', { path })), code = a.sync.pair!, secret = readPair(code)!.secret, left = () => readdirSync(dir).filter(f => readFileSync(join(dir, f)).includes(secret));
   a.store.flush(); expect(left()).not.toEqual([]); a.sync.leave(); expect(left()).toEqual([]);
 });
+
+it('两边断网时都改过同一张自选表，一个一个品种合起来', async () => {
+  const { mergeList } = await import('../src/sync/parts.ts'), l = (name: string, ...items: string[]) => JSON.stringify({ name, items }), base = l('自选', '#股票', 'a', 'b', '#币', 'c');
+  expect(JSON.parse(mergeList(base, l('自选', '#股票', 'a', 'x', 'b', '#币', 'c'), l('自选', '#股票', 'a', 'b', '#币', 'c', 'y'), true))).toEqual({ name: '自选', items: ['#股票', 'a', 'x', 'b', '#币', 'c', 'y'] });
+  expect(JSON.parse(mergeList(base, l('长线', '#股票', 'b', '#币', 'c'), l('自选', '#股票', 'a', 'b', 'z', '#币', 'c'), false))).toEqual({ name: '长线', items: ['#股票', 'b', 'z', '#币', 'c'] });
+  expect(JSON.parse(mergeList(base, base, l('短线', 'c'), true))).toEqual({ name: '短线', items: ['c'] }); expect(JSON.parse(mergeList(base, l('甲', 'c'), l('乙', 'a'), true)).name).toBe('甲');
+});

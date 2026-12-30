@@ -21,7 +21,7 @@ export interface View {
 export const DEFAULT: View = {
   symbol: 'bitget:NVDAUSDT', interval: '15m', type: 'candle_solid', scale: 'normal', flip: false, only: false, lock: null, theme: 'dark', updown: 'green',
   favorites: ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d', '1w', '1M'], custom: [], favoriteTypes: ['candle_solid', 'candle_stroke'], rail: true, side: 'list', showDetails: true, hiddenCards: [], watch: USUAL_LOOK, list: 'main', look: USUAL, sideWidth: SIDE.usual,
-  tools: ['trend', 'hline', 'channel', 'rect', 'path', 'fib', 'long', 'short', 'prange', 'brush', 'flag', 'arrow'], showTools: true, toolsAt: null, cursor: 'cross', version: 3,
+  tools: ['trend', 'hline', 'channel', 'rect', 'path', 'fib', 'long', 'short', 'prange', 'brush', 'flag', 'arrow'], showTools: false, toolsAt: null, cursor: 'cross', version: 3,
 };
 export function loadView(): View {
   try {

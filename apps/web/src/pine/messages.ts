@@ -1,6 +1,7 @@
 /** 把 PineTS 的报错改成看得懂的话，line 是出错的行 */
 export function explain(raw: string): { text: string; line?: number } {
   let m: RegExpExecArray | null;
+  if (raw === 'ALIEN') return { text: '这不像 Pine 脚本。请把整段代码从头复制过来，开头一般是 //@version=5 或 //@version=6。' };
   if (raw === 'TIMEOUT') return { text: '有一根 K 线算了超过 8 秒，已停止。请检查循环，或减少计算量。' };
   if (raw === 'TOO_LONG') return { text: '算了很久还没有算完，已停止。请减少计算量。' };
   if (raw === 'STRATEGY_SLOW') return { text: '这个策略算得太慢，80 秒内算不完全部 K 线，所以没有给出回测结果。请减少脚本的计算量。' };
@@ -9,8 +10,8 @@ export function explain(raw: string): { text: string; line?: number } {
   if (raw === 'SLOW_DATA') return { text: '脚本要的行情等了很久还没取到，请检查网络后再运行。' };
   if (raw === 'PANES') return { text: '自己占一格的指标已经满了，请先删除一些再更新图表。' };
   if (raw === 'NO_DECLARATION') return { text: '缺少 indicator() 或 strategy()。library() 库脚本不能直接放到图上。' };
-  if ((m = /Unsupported Pine Script version (\d+)/.exec(raw))) return { text: `这是 Pine v${m[1]} 脚本，只支持 v5 和 v6。可以先在 TradingView 的编辑器里转换版本。` };
-  if (/^study is not defined/.test(raw)) return { text: '这是旧版 Pine 脚本，只支持 v5 和 v6。可以先在 TradingView 的编辑器里转换版本。' };
+  if ((m = /Unsupported Pine Script version (\d+)/.exec(raw))) return { text: `这是 Pine v${m[1]} 脚本，只支持 v5 和 v6。旧写法已经自动换过一遍，还是有认不出的地方，可以先在 TradingView 的编辑器里转换版本。` };
+  if (/^study is not defined/.test(raw)) return { text: '这是旧版 Pine 脚本，自动换成新写法以后还是有认不出的地方。可以先在 TradingView 的编辑器里转换版本。' };
   if (/maximum iterations/.test(raw)) return { text: '循环次数超过上限，可能是死循环。' };
   if ((m = /imports? "([^"]+)"/i.exec(raw))) return { text: `脚本用到了外部库 ${m[1]}，目前不支持。可以把库里的函数直接复制进脚本。` };
   if ((m = /Undeclared identifier "([^"]+)"/.exec(raw))) return { text: `没有定义“${m[1]}”，请检查拼写。` };

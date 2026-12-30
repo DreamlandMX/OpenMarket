@@ -37,7 +37,7 @@ public class MainActivity extends BridgeActivity {
         WebSettings s = bridge.getWebView().getSettings();
         // 页面自己发的请求也不带手机型号，和 Chrome 现在的写法一样
         s.setUserAgentString(s.getUserAgentString().replaceFirst("\\(Linux; Android [^)]*\\)", "(Linux; Android 10; K; wv)"));
-        // 版式按固定字号排的，和网页版一致
+        // 系统的字号由页面自己放大整页来跟，只放大字会挤坏版式，见 src/scale.ts
         s.setTextZoom(100);
         // 系统的网页引擎太旧时，显示的是请人更新的那一页。有的旧引擎用显卡画不出字，这一页不用显卡
         if (!bridge.isMinimumWebViewInstalled()) {

@@ -1,5 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { type Drawing, type Script, allSymbols, isScanInterval, canAlert, INTERVALS, sortIntervals, isPair, keepFlags, keepNotes, freeName, MAX_LIST_ITEMS, MAX_LISTS, indicatorOf, isSpread, isUsStock, providersOf, madeInstrument, pairOf, swapped, type Alert, type FeedStatus, type Flags, type Instrument, type Legs, type Notes, type SymbolId, type Template, type WatchList, scriptName } from '@om/shared';
+import { type Drawing, type Script, allSymbols, isScanInterval, canAlert, INTERVALS, sortIntervals, isPair, keepFlags, keepNotes, freeName, MAX_LIST_ITEMS, MAX_LISTS, indicatorOf, isSpread, isUsStock, providersOf, madeInstrument, pairOf, swapped, type Alert, type FeedStatus, type Flags, type Instrument, type Legs, type Notes, type SymbolId, type Template, type WatchList } from '@om/shared';
 import { CrossSync, Syncs, TimeSync } from './chart/crossSync.ts';
 import type { Chart } from 'klinecharts';
 import { DrawingLayer } from './chart/drawings.ts';
@@ -14,17 +14,20 @@ import { recent as charts } from './lib/recent.ts';
 import { later, warmUp } from './lib/later.tsx';
 import { roomOf as barRoom } from './chart/styles.ts';
 import { Readout } from './chart/readout.ts';
+import { lackOf, missingOf, Reach, reachOf } from './lib/reach.ts';
+import { Unreached } from './panels/Unreached.tsx';
+import { RecoveredBar } from './panels/Recovered.tsx';
 import { Replay } from './chart/replay.ts';
 import { Together } from './chart/together.ts';
 import type { RangeRequest, SeekRequest } from './chart/range.ts';
 import { copyPicture, fileName, savePicture, snapshot } from './chart/snapshot.ts';
-import { getCompany, deleteAlert, deleteScript, deleteTemplate, deleteWatchlist, getDrawings, getFlags, getInstruments, getPage, getRatio, getScripts, getTemplates, getWatchlists, putAlert, patchDrawings, putFlags, putScript, putTemplate, putWatchlist, getNotes, putNotes, restoreBackup } from './lib/api.ts';
+import { takeBackupFile, getCompany, deleteAlert, deleteScript, deleteTemplate, deleteWatchlist, getDrawings, getFlags, getInstruments, getPage, getRatio, getScripts, getTemplates, getWatchlists, putAlert, patchDrawings, putFlags, putScript, putTemplate, putWatchlist, getNotes, putNotes, restoreBackup } from './lib/api.ts';
 import { act } from './lib/update.ts';
 import { UpdatePop } from './panels/Updates.tsx';
 import { isStale } from './lib/fresh.ts';
 import { keepSettings, pullSettings, putSettings } from './lib/pageSettings.ts';
 import { useElsewhere } from './lib/elsewhere.ts';
-import { needOf, putInto } from './lib/watch.ts';
+import { classNamed, classOf, groupFor, needOf, putInto } from './lib/watch.ts';
 import { feed, useFeedState } from './lib/feed.ts';
 import { LANG_KEY } from '../../../packages/shared/src/words.ts';
 import { KIND_LABEL, codeOf, fixed, PROVIDER_LABEL, sourceOf } from './lib/labels.ts';
@@ -36,7 +39,7 @@ import { hasTabs, tabRow } from './lib/shell.ts';
 import { drop as dropTab, insert, MAX_TABS, move as moveTab, parseTabs, put as putTab, chartsOf, TABS, tabsText, warmOf, type Tab, type Tabs } from './lib/tabs.ts';
 import type { Deck as AnyDeck } from './lib/deck.ts';
 import { TabBar, type TabTools } from './panels/TabBar.tsx';
-import { moved, useAlerts } from './lib/alerts.ts';
+import { moved, useAlerts, inputOf } from './lib/alerts.ts';
 import { AlertDialog, AlertPanel, AlertPopups } from './panels/Alerts.tsx';
 import { isStrategy } from './pine/backtest.ts';
 import { BookPanel } from './panels/Book.tsx';
@@ -49,7 +52,7 @@ import { aboutLayout, freshLayout, layoutBody, recentLayouts, sameLayout, takeLa
 import { commandList, type Doing } from './lib/commandList.ts';
 import type { ScreenAsk } from './lib/screen.ts';
 import { MoreTools } from './panels/MoreTools.tsx';
-import { starKey, type LibraryItem } from './pine/library.ts';
+import { titleOf, starKey, type LibraryItem } from './pine/library.ts';
 import { dockTables, tucked } from './chart/stack.ts';
 import { paneId } from './pine/layer.ts';
 import { ScriptTables } from './panels/ScriptTables.tsx';
@@ -64,6 +67,8 @@ import { Details } from './panels/Details.tsx';
 import { GoTo } from './panels/GoTo.tsx';
 import { IndicatorDialog, IndicatorEditor } from './panels/Indicators.tsx';
 import { UndoBar } from './ui/UndoBar.tsx';
+import { isOwn, openOwn, readTabText, writeTabText } from './lib/ownWindow.ts';
+import { SIZE, useSizeNow } from './lib/uiSize.ts';
 import { BrowserTip } from './ui/BrowserTip.tsx';
 import { app, openInBrowser } from './lib/desktop.ts';
 import { MainMenu } from './panels/MainMenu.tsx';
@@ -75,7 +80,7 @@ import { TopBar, type Shot } from './panels/TopBar.tsx';
 import { makeLink, openLink, readLink } from './lib/link.ts';
 import { NoteDialog, Watchlist } from './panels/Watchlist.tsx';
 import type { RowActs } from './panels/WatchMenu.tsx';
-import { listText, parseList, saveFile } from './lib/listFile.ts';
+import { foreignList, listText, parseList, saveFile } from './lib/listFile.ts';
 import type { ImportDone } from './panels/ImportList.tsx';
 import { Icon } from './ui/Icon.tsx';
 import { SideEdge } from './ui/SideEdge.tsx';
@@ -86,7 +91,9 @@ import { browserKeeper } from './pine/keep.ts';
 import { ScriptShelf } from './pine/shelf.ts';
 
 /** 什么都没存过，是第一次用。要在存任何设置之前看 */
-const NEW = ['om.tabs', 'om.view', 'om.grid', 'om.welcomed'].every(k => localStorage.getItem(k) === null);
+/** 第一次打开。欢迎窗里换了语言会重开页面，回来还要接着看到它 */
+useSizeNow();
+const NEW = localStorage.getItem('om.welcomed') === null && (sessionStorage.getItem('om.first') === '1' || ['om.tabs', 'om.view', 'om.grid'].every(k => localStorage.getItem(k) === null));
 // 这些面板一开始用不到，图先出来，它们在后面再加载
 const BacktestPanel = later(() => import('./panels/Backtest.tsx').then(m => m.BacktestPanel));
 const CalendarPanel = later(() => import('./panels/Calendar.tsx').then(m => m.CalendarPanel));
@@ -115,7 +122,7 @@ const OPENED = 'om.layout', readOpened = () => { try { const v = JSON.parse(loca
 const PANES = 'om.panes', firstView = loadView();
 type Deck = AnyDeck<PaneActions>;
 /** 软件窗口和网页都从这里读 */
-const readTabs = (view = loadView()): Tabs => parseTabs(localStorage.getItem(TABS), view, () => parseGrid(localStorage.getItem(PANES), view, loadIndicators()), readOpened().id), gridIn = (t: Tabs) => t.all.find(x => x.id === t.at)!.grid;
+const readTabs = (view = loadView()): Tabs => parseTabs(readTabText(TABS), view, () => parseGrid(localStorage.getItem(PANES), view, loadIndicators()), readOpened().id), gridIn = (t: Tabs) => t.all.find(x => x.id === t.at)!.grid;
 const first = readTabs(firstView), firstGrid = gridIn(first);
 // 图还没画出来就先去拿存着的 K 线
 for (const p of firstGrid.panes) void charts.prime(p.symbol, p.interval);
@@ -142,7 +149,7 @@ drawings.onCommit = (symbol, before, after) => {
 };
 /** 脚本的开关在引擎里，存的时候合进来 */
 const withUses = (g: Grid): Grid => ({ ...g, panes: g.panes.map((p, i) => ({ ...p, scripts: parts[i]!.engine.uses() })) });
-const saveTabs = (t: Tabs, g: Grid) => localStorage.setItem(TABS, tabsText(putTab(t, deck.id, { grid: withUses(g) })));
+const saveTabs = (t: Tabs, g: Grid) => writeTabText(TABS, tabsText(putTab(t, deck.id, { grid: withUses(g) })));
 addEventListener('pagehide', () => shelf.flush());
 
 const readPrefs = () => { try { const p = JSON.parse(localStorage.getItem('om.draw') ?? '{}'); drawings.set({ magnet: p.magnet === true, strong: p.strong === true, snap: p.snap === true, keep: p.keep === true, locked: p.locked === true }); } catch { /* 存的内容坏了就用默认的 */ } }, readOptions = () => { try { drawings.options = cleanKeep(JSON.parse(localStorage.getItem(DRAWN) ?? '{}')); } catch { /* 存的内容坏了就用默认的 */ } };
@@ -176,7 +183,7 @@ export function App() {
   }, []);
   const [instruments, setInstruments] = useState<Instrument[]>([]), [lists, setLists] = useState<WatchList[]>([]), held = useRef(lists), [flags, setFlags] = useState<Flags>({}), [notes, setNotes] = useState<Notes>({});
   // 设置窗口开着时先看草稿，点确定才存
-  const [meOpen, setMeOpen] = useState(false), [setup, setSetup] = useState<boolean | 'update' | 'sync' | 'away' | 'backup' | 'disk' | 'flow' | 'alerts' | 'axis' | 'legend'>(false), [draft, setDraft] = useState<ChartLook | null>(null), look = draft ?? view.look, skin = useMemo((): Skin => ({ theme: view.theme, updown: view.updown, look, cursor: view.cursor }), [view.theme, view.updown, look, view.cursor]), lookNow = useRef(look); lookNow.current = look;
+  const [meOpen, setMeOpen] = useState(false), [setup, setSetup] = useState<boolean | 'update' | 'sync' | 'net' | 'away' | 'backup' | 'disk' | 'flow' | 'alerts' | 'axis' | 'legend' | 'help' | 'canvas'>(false), [draft, setDraft] = useState<ChartLook | null>(null), look = draft ?? view.look, skin = useMemo((): Skin => ({ theme: view.theme, updown: view.updown, look, cursor: view.cursor }), [view.theme, view.updown, look, view.cursor]), lookNow = useRef(look); lookNow.current = look;
   const [range, setRange] = useState<RangeRequest & { pane: number } | null>(null), [search, setSearch] = useState<string | null>(null), /** 正在直接打周期 */ [typing, setTyping] = useState<string | null>(null), [comparing, setComparing] = useState(false), /** 正在给哪个品种写备注 */ [memo, setMemo] = useState<SymbolId | null>(null), [error, setError] = useState(''), [price, setPrice] = useState<{ id: SymbolId; value: number }>(), prices = useRef(new Map<SymbolId, number>());
   const [favorites, setFavorites] = useState(() => loadIndicators().favorites), indicators = useMemo<IndicatorSettings>(() => ({ items: pane.items, folded: pane.folded, favorites }), [pane.items, pane.folded, favorites]), liked = useRef(favorites), [listing, setListing] = useState(false), /** 正在给哪个指标上面加指标 */ [onto, setOnto] = useState<string | null>(null), [editing, setEditing] = useState<string | null>(null), /** 正在改哪个对比品种，line 是它的哪个指标 */ [matching, setMatching] = useState<{ id: SymbolId; line?: string; /** 从图上直接打开的，关掉就完了，不回到对比设置 */ only?: true } | null>(null);
   const scripts = useSyncExternalStore(engine.subscribe, engine.state), [tuning, setTuning] = useState<string | null>(null), /** 正在改脚本画的哪一个图形 */ [arting, setArting] = useState<{ id: string; mark: string } | null>(null);
@@ -207,7 +214,7 @@ export function App() {
   const [notice, setNotice] = useState(''); useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(''), 8000); return () => clearTimeout(t); }, [notice]);
   const newAlert = (price?: number, on?: string, of?: SymbolId, list?: string) => { setAlertList(list); setAlertAt(price); setAlertOn(on); setAlertOf(of); setAlerting(null); };
   const failed = (what: string) => (e: Error) => { setNotice(`${what}：${e.message}`); throw e; };
-  const marks = useMemo(() => ({ add: newAlert, edit: setAlerting, move: (a: Alert, value: number, low?: boolean) => putAlert(moved(a, value, low)).catch(failed('提醒价格没有改成')), remove: (a: Alert) => void deleteAlert(a.id).catch(e => setNotice(`提醒没有删掉：${e.message}`)), say: setNotice, setup: (page?: 'axis' | 'legend') => setSetup(page ?? true), table: openTable, side: () => setSettings(o => ({ ...o, look: { ...o.look, axisLeft: !o.look.axisLeft } })), flip: (k: Switch) => setSettings(o => ({ ...o, look: { ...o.look, [k]: !o.look[k] } })), tree: () => set({ side: 'objects' }), clear: () => clearAll.current() }), []), clearAll = useRef((_lines?: boolean) => {});
+  const marks = useMemo(() => ({ add: newAlert, edit: setAlerting, move: (a: Alert, value: number, low?: boolean) => putAlert(moved(a, value, low)).catch(failed('提醒价格没有改成')), remove: (a: Alert) => void deleteAlert(a.id).then(() => droppedAlert.current(a), e => setNotice(`提醒没有删掉：${e.message}`)), say: setNotice, setup: (page?: 'axis' | 'legend') => setSetup(page ?? true), table: openTable, side: () => setSettings(o => ({ ...o, look: { ...o.look, axisLeft: !o.look.axisLeft } })), flip: (k: Switch) => setSettings(o => ({ ...o, look: { ...o.look, [k]: !o.look[k] } })), tree: () => set({ side: 'objects' }), clear: () => clearAll.current() }), []), /** 删错了能放回来 */ droppedAlert = useRef((_a: Alert) => {}), clearAll = useRef((_lines?: boolean) => {});
   // 比值和价差不在品种列表里。用到的先按两边拼出来，小数位等后台回答
   const [ratios, setRatios] = useState<ReadonlyMap<SymbolId, Instrument>>(new Map()), asked = useRef(new Set<SymbolId>());
   const learn = useCallback(async (ids: Iterable<SymbolId>) => {
@@ -221,11 +228,14 @@ export function App() {
     for (const id of used.split(' ')) { const p = pairOf(id), legs = p?.legs.map(x => all.get(x)); if (p && legs!.every(i => i !== undefined)) all.set(id, ratios.get(id) ?? all.get(id) ?? madeInstrument(id, p.op, legs as Legs<Instrument>)); }
     return all;
   }, [instruments, ratios, used]);
-  const active = byId.get(view.symbol) ?? byId.get(DEFAULT.symbol) ?? instruments[0];
+  /** 哪几家的品种名单拿到了。没拿到的那家的图不换成别的，免得看错 */
+  const reach = useMemo(() => instruments.length ? reachOf(instruments) : null, [instruments]), showOf = (id: SymbolId) => byId.get(id) ?? (reach && lackOf(id, reach) ? undefined : byId.get(DEFAULT.symbol) ?? instruments[0]);
+  const active = showOf(view.symbol);
   const american = !!active && isUsStock(active); useEffect(() => setExchange(american), [american]);
 
   const [info, setInfo] = useState(''); useEffect(() => { if (!info) return; const t = setTimeout(() => setInfo(''), 5000); return () => clearTimeout(t); }, [info]);
   const [markup, setMarkup] = useState<{ picture: Blob; name: string } | null>(null);
+  const shareLink = () => { navigator.clipboard.writeText(makeLink(latest.current, 'https://dreamlandmx.github.io/OpenMarket/')).then(() => { setNotice(''); setInfo('链接已复制，别人在电脑和手机上都能打开'); }, e => setNotice(`链接没有复制成功：${(e as Error).message}`)); };
   const copyLink = () => { navigator.clipboard.writeText(makeLink(latest.current, `${location.origin}${location.pathname}`)).then(() => { setNotice(''); setInfo('链接已复制。只能在这台电脑上打开'); }, e => setNotice(`链接没有复制成功：${(e as Error).message}`)); };
   // 从链接打开。换之前的图留着，可以撤销
   useEffect(() => {
@@ -267,7 +277,13 @@ export function App() {
     for (const { pane, id, on, hidden } of moves.uses) { const s = find(pane, id); if (s) no ||= parts[pane]!.engine.put({ ...s, on, hidden }); else if (on) no ||= '这个脚本已经整个删掉了，不能放回图上'; }
     setGrid(g => putSight(g, from, to, id => !!find(0, id))); if (no) setNotice(no);
   };
+  droppedAlert.current = a => {
+    const name = byId.get(a.symbol)?.code ?? codeOf(a.symbol), bad = (e: Error) => setNotice(`提醒没有放回来：${e.message}`), back = () => { putAlert(inputOf(a)).catch(bad); };
+    setUndo({ text: `已删除 ${name} 的提醒`, back, mark: timeline.pushes }); timeline.push({ text: `删除 ${name} 的提醒`, back, again: () => { deleteAlert(a.id).catch(e => setNotice(`提醒没有删掉：${e.message}`)); } });
+  };
   const travel = (back: boolean) => {
+    // 刚关掉标签页、还没做别的，退的就是它
+    const u = undoing.current.now; if (back && u && u.back === reopenRef.current) { setNotice(''); setInfo('已重新打开标签页'); u.back(); return; }
     const last = latestStep(), did = back ? timeline.undo() : timeline.redo(), word = back ? '撤销' : '重做'; if (last && back) setUndo(null);
     setNotice(''); setInfo(did ? `已${word}：${did}` : `没有可以${word}的了`);
   };
@@ -329,7 +345,10 @@ export function App() {
     if (tabsNow.current.all.length >= MAX_TABS) { setNotice(`最多开 ${MAX_TABS} 个标签页，先关掉几个`); return false; }
     const was = stash(), id = crypto.randomUUID(); enter({ ...insert(was, { id, layout, grid }, was.all.findIndex(t => t.id === was.at) + 1), at: id }, grid); return true;
   };
-  const newTab = () => { const g = takeLayout(freshLayout(paneOf(pane)), [], view)?.grid; if (g && openTab(g, null)) setSearch(''); }, copyTab = () => { openTab({ ...withUses(latest.current), panes: withUses(latest.current).panes.map(p => ({ ...p, lock: null })) }, null); };
+  const newTab = () => { const g = takeLayout(freshLayout(paneOf(pane)), [], view)?.grid; if (g && openTab(g, null)) setSearch(''); }, copyTab = (id?: string) => { const other = id && id !== deck.id ? tabsNow.current.all.find(t => t.id === id)?.grid : undefined, from = other ?? withUses(latest.current); openTab({ ...from, panes: from.panes.map(p => ({ ...p, lock: null })) }, null); };
+  /** 关掉的几个标签页，最后关的在最后。mark 是关掉那一刻撤销记录里有几步 */
+  const shut = useRef<{ t: Tab; i: number; deck: string; mark: number }[]>([]), [shutCount, setShutCount] = useState(0), reopen = () => { const x = shut.current.pop(); setShutCount(shut.current.length); if (!x || tabsNow.current.all.length >= MAX_TABS || tabsNow.current.all.some(t => t.id === x.t.id)) return; setUndo(null); backTo.current(x.t, x.i); };
+  const renameTab = (id: string, name: string) => setTabs(all => ({ ...all, all: all.all.map(t => { if (t.id !== id) return t; const { name: _, ...rest } = t; return name ? { ...rest, name } : rest; }) }));
   /** 这个布局已经在哪个标签页里开着 */
   const tabWith = (id: string) => tabsNow.current.all.find(t => t.id !== deck.id && t.layout === id);
   const layoutTab = (t: Template) => {
@@ -338,9 +357,11 @@ export function App() {
   };
   const closeTab = (id: string) => {
     const was = id === deck.id ? stash() : tabsNow.current, i = was.all.findIndex(t => t.id === id), t = was.all[i]; if (!t || was.all.length < 2) return; const next = dropTab(was, id), to = next.all.find(x => x.id === next.at)!;
-    if (id === deck.id) enter(next, to.grid); else keepOnly(next); const p = t.grid.panes[t.grid.active]!, name = templates?.find(x => x.id === t.layout)?.name ?? byId.get(p.symbol)?.code ?? codeOf(p.symbol);
-    setUndo({ text: `已关闭标签页“${name}”`, back: () => { if (tabsNow.current.all.length < MAX_TABS) backTo.current(t, i); }, mark: timeline.pushes });
+    if (id === deck.id) enter(next, to.grid); else keepOnly(next); const p = t.grid.panes[t.grid.active]!, name = t.name ?? templates?.find(x => x.id === t.layout)?.name ?? byId.get(p.symbol)?.code ?? codeOf(p.symbol);
+    shut.current = [...shut.current.slice(-9), { t, i, deck: next.at, mark: -1 }]; setShutCount(shut.current.length);
+    setUndo({ text: `已关闭标签页“${name}”`, back: reopen });
   };
+  const reopenRef = useRef(reopen); reopenRef.current = undoing.current.now && shut.current.length ? undoing.current.now.back : reopen;
   const backTo = useRef((_t: Tab, _i: number) => {}); backTo.current = (t, i) => enter({ ...insert(stash(), t, i), at: t.id }, t.grid);
   const stepTab = (by: number) => () => { const { all } = tabsNow.current, i = all.findIndex(t => t.id === deck.id); goTab(all[(i + by + all.length) % all.length]!.id); }, tabKeys = useRef(goTab); tabKeys.current = goTab;
   /** 最近看过的几个标签页在后面照常更新。打开软件后也先把它们备好，一次一个 */
@@ -362,6 +383,11 @@ export function App() {
     if (at > to) { const a = parts[to]!.engine, b = engine, uses = a.uses(); a.restore(b.uses()); b.restore(uses); }
     setGrid(g => arrange(g, layout));
   }, changeSync = (sync: Partial<Grid['sync']>) => setGrid(g => align({ ...g, sync: { ...g.sync, ...sync } }));
+  /** 每张图放一个自选表里的品种，从选中的那个开始。品种就不能再一起变了 */
+  const fillPanes = () => {
+    const rows = (shownRows.ids ?? list).filter(id => !id.startsWith('#') && byId.has(id)), from = Math.max(0, rows.indexOf(pane.symbol)), count = LAYOUTS[grid.layout].count; if (rows.length < 2) return setNotice('自选表里的品种不够，先加几个');
+    const next = [...rows.slice(from), ...rows.slice(0, from)].slice(0, count), old = latest.current; setGrid(g => ({ ...g, sync: { ...g.sync, symbol: false }, panes: g.panes.map((p, n) => next[n] ? { ...p, symbol: next[n]!, lock: null } : p) })); setUndo({ text: `已用自选表的 ${next.length} 个品种填满`, back: () => setGrid(g => ({ ...g, sync: { ...g.sync, symbol: old.sync.symbol }, panes: g.panes.map((p, n) => ({ ...p, symbol: old.panes[n]?.symbol ?? p.symbol })) })), mark: timeline.pushes });
+  };
   const veil = (on: boolean) => setGrid(g => changePane(g, at, { veil: on ? true : undefined } as Partial<Pane>));
   const [finding, setFinding] = useState(false), [board, setBoard] = useState<'yields' | 'options' | 'today' | null>(null), [greeting, setGreeting] = useState(NEW), [keyList, setKeyList] = useState(false), /** 自选表放大成整页 */ [wide, setWide] = useState(false), saveNow = useRef(saveLayout), goBackOne = useRef(travel); saveNow.current = saveLayout; goBackOne.current = travel;
   clearAll.current = (lines = false) => {
@@ -415,7 +441,7 @@ export function App() {
         dropScript: (id, forever) => {
           const e = d.parts[n]!.engine, find = () => e.state().scripts.find(x => x.id === id), s = find(), { items } = here(), gone = items.filter(a => pineOf(a, items)?.pine === id), ids = new Set(gone.map(g => g.id)); if (!s) return;
           if (forever) e.remove(id); else e.put({ ...s, on: false }); if (gone.length) own(p => ({ items: p.items.filter(x => !ids.has(x.id)) }));
-          const text = `已${forever ? '删除' : '移除'} ${scriptName(s.source)}${gone.length ? `，和套在它上面的 ${gone.length} 个指标` : ''}`; if (forever) { if (gone.length) setInfo(text); return; }
+          const text = `已${forever ? '删除' : '移除'} ${titleOf(s.source)}${gone.length ? `，和套在它上面的 ${gone.length} 个指标` : ''}`; if (forever) { if (gone.length) setInfo(text); return; }
           offer(text, () => { const now = find(), no = now ? now.on ? '' : e.put({ ...now, on: true }) : '这个脚本已经删掉了'; if (no) return setNotice(no); own(p => ({ items: putBack(p.items, items, ids) })); });
         },
         star: code => { const key = likeOf(code); setInfo(liked.current.includes(key) ? '已取消收藏' : '已收藏，在指标窗口的“收藏”里'); star(key); }, starred: code => liked.current.includes(likeOf(code)), tree: () => { pick(); set({ side: 'objects' }); }, elsewhere: id => lacking(id).length,
@@ -470,7 +496,8 @@ export function App() {
   const [round, setRound] = useState(0);
   useElsewhere(async keys => {
     if (keys.has(LANG_KEY)) { location.reload(); return; } if (keys.has('om.draw')) readPrefs(); if (keys.has(DRAWN)) readOptions(); if (keys.has('om.deals')) readDeals(); if (keys.has('om.zone')) setZone(savedZone()); if (keys.has('om.keys')) loadKeys(localStorage.getItem('om.keys'));
-    if (keys.has(TABS)) {
+    if (keys.has(SIZE)) useSizeNow();
+    if (keys.has(TABS) && !isOwn()) {
       await learn(gridIn(readTabs()).panes.flatMap(p => [p.symbol, ...p.compare.map(c => c.id)]));
       // 等的时候可能又变了，再读一次
       const next = readTabs(), g = gridIn(next); for (const t of next.all) decks.get(t.id)?.parts.forEach((p, i) => { const uses = t.grid.panes[i]?.scripts; if (uses !== null) p.engine.adopt(uses ?? {}); });
@@ -482,14 +509,14 @@ export function App() {
   });
   useEffect(() => feed.changed.on(({ what, symbol }) => {
     const is = (w: typeof what) => what === w || what === 'all', failed = () => { /* 重新连上时会再取 */ };
-    if (is('scripts')) void shelf.refresh(); if (is('drawings')) drawings.refresh(symbol); if (is('page')) void pullSettings(); if (what === 'instruments') { const turn = ++nameRoll.asked; void getInstruments().then(all => { if (!all.length || !newest(turn)) return; market = all; for (const p of everyPart()) p.engine.market(all); setInstruments(all); }, failed); } if (is('templates')) getTemplates().then(setTemplates, failed);
+    if (is('scripts')) void shelf.refresh(); if (is('drawings')) drawings.refresh(symbol); if (is('page')) void pullSettings(); if (what === 'instruments') { const turn = ++nameRoll.asked; void getInstruments().then(all => { if (!all.length || !newest(turn)) return; market = all; for (const p of everyPart()) p.engine.market(all); setInstruments(all); feed.renew(); }, failed); } if (is('templates')) getTemplates().then(setTemplates, failed);
     // 自己还有没存完的，等存完再取
     if (is('watchlists') || is('flags') || is('notes')) saving.current = saving.current.then(async () => { const [l, f, n] = await Promise.all([getWatchlists(), getFlags(), getNotes()]); held.current = l; setLists(l); setFlags(f); setNotes(n); }).catch(failed);
   }), []);
   /** 软件更新后重新连上，这一页还是旧的就换成新的。先等没存完的存好 */
   useEffect(() => { let t = 0; const off = feed.changed.on(({ what }) => { if (what !== 'all') return; clearTimeout(t); t = window.setTimeout(async () => { if (!await isStale()) return; shelf.flush(); await saving.current.catch(() => {}); location.reload(); }, 1500); }); return () => { off(); clearTimeout(t); }; }, []);
   /** 换回备份里的，然后整页重开 */
-  const goBack = async (id: string) => { clearTimeout(touchTimer.current); shelf.flush(); await saving.current; const { page } = await restoreBackup(id); if (page) putSettings(page); location.reload(); };
+  const goBack = async (from: string | { file: unknown }) => { clearTimeout(touchTimer.current); shelf.flush(); await saving.current; const { page } = await (typeof from === 'string' ? restoreBackup(from) : takeBackupFile(from.file)); if (page) putSettings(page); location.reload(); };
 
   // 连续修改时按顺序保存，失败就退回后台里的版本
   const saving = useRef(Promise.resolve());
@@ -501,7 +528,20 @@ export function App() {
   const watchlist = lists.find(l => l.id === view.list) ?? lists[0], list = watchlist?.items ?? [], watchSet = useMemo(() => new Set(list), [watchlist]);
   /** 新的加在最后，已有的原地换掉 */
   const saveWatch = (l: WatchList) => { const now = held.current; changeLists(now.some(x => x.id === l.id) ? now.map(x => x.id === l.id ? l : x) : [...now, l], () => putWatchlist(l)); };
-  const saveList = (items: SymbolId[]) => { const l = held.current.find(x => x.id === watchlist?.id); if (l) saveWatch({ ...l, items }); };
+  /** 记成能撤销的一步。退回去时，这期间新加的还留着；颜色和备注也一起回来 */
+  const logWatch = (text: string, was: readonly WatchList[], tell: string) => {
+    const now = was.map(l => held.current.find(x => x.id === l.id)!), marked = flags, said = notes, put = (to: readonly WatchList[], from: readonly WatchList[]) => {
+      for (const [n, l] of to.entries()) { const cur = held.current.find(x => x.id === l.id); if (cur) saveWatch({ ...cur, items: [...l.items, ...cur.items.filter(x => !l.items.includes(x) && !from[n]!.items.includes(x))] }); }
+      const all = new Set(allSymbols(held.current)), only = <T,>(v: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(v).filter(([id]) => all.has(id)));
+      if (to === was) { if (Object.keys(marked).length) saveFlags({ ...only(marked) } as Flags); if (Object.keys(said).length) saveNotes({ ...only(said) } as Notes); }
+    };
+    if (tell) setUndo({ text: tell, back: () => put(was, now), mark: timeline.pushes }); timeline.push({ text, back: () => put(was, now), again: () => put(now, was) });
+  };
+  const saveList = (items: SymbolId[]) => {
+    const l = held.current.find(x => x.id === watchlist?.id); if (!l) return; saveWatch({ ...l, items });
+    const gone = l.items.filter(x => !items.includes(x)), fresh = items.some(x => !l.items.includes(x)), ids = gone.filter(x => !x.startsWith('#')); if (fresh || !gone.length && l.items.join() === items.join()) return;
+    logWatch(!gone.length ? '自选的先后' : ids.length ? `移除 ${nameAll(ids)}` : '自选的分组', [l], ids.length ? `已移除 ${nameAll(ids)}` : gone.length ? '已去掉分组' : '');
+  };
   const dropWatch = (id: string) => {
     const now = held.current, at = now.findIndex(l => l.id === id), rest = now.filter(l => l.id !== id); if (at < 0 || !rest.length) return;
     if (id === watchlist?.id) set({ list: rest[Math.min(at, rest.length - 1)]!.id });
@@ -525,12 +565,16 @@ export function App() {
   const copyWatch = (ids: readonly SymbolId[], to: string | null) => { const l = placeWatch(ids, to); if (l) setInfo(`${nameAll(ids)} 已加到“${l.name}”`); };
   /** 先放进新表再从旧表拿走，颜色和备注才不会丢 */
   const moveWatch = (ids: readonly SymbolId[], to: string) => {
-    const from = held.current.find(l => l.id === watchlist?.id), l = from && placeWatch(ids, to); if (!from || !l) return;
-    saveWatch({ ...from, items: from.items.filter(x => !ids.includes(x)) }); setInfo(ids.every(id => l.items.includes(id)) ? `“${l.name}”里本来就有 ${nameAll(ids)}，已从这张表拿走` : `${nameAll(ids)} 已移到“${l.name}”`);
+    const from = held.current.find(l => l.id === watchlist?.id), had = held.current.find(l => l.id === to), l = from && placeWatch(ids, to); if (!from || !l) return;
+    saveWatch({ ...from, items: from.items.filter(x => !ids.includes(x)) }); if (had) logWatch(`移动 ${nameAll(ids)}`, [from, had], ''); setInfo(ids.every(id => l.items.includes(id)) ? `“${l.name}”里本来就有 ${nameAll(ids)}，已从这张表拿走` : `${nameAll(ids)} 已移到“${l.name}”`);
   };
   /** 加品种时放在哪里，见 putInto */
   const [spot, setSpot] = useState<string | null>(null), [adding, setAdding] = useState(false), openAdd = (at?: string) => { setSpot(at ?? null); setAdding(true); };
-  const addWatch = (id: SymbolId) => { const next = putInto(list, [id], spot); if (next.length > MAX_LIST_ITEMS) return setNotice(`这张表放满了，最多 ${MAX_LIST_ITEMS} 行`); if (next.length === list.length) return; saveList(next); if (spot && !spot.startsWith('#')) setSpot(id); };
+  /** 没说放哪一组时，放进同一类的那一组 */
+  const joined = (id: SymbolId) => putInto(list, [id], groupFor(list, classOf(byId.get(id)) ?? '', x => classOf(byId.get(x)), classNamed));
+  const addWatch = (id: SymbolId) => { const next = spot === null ? joined(id) : putInto(list, [id], spot); if (next.length > MAX_LIST_ITEMS) return setNotice(`这张表放满了，最多 ${MAX_LIST_ITEMS} 行`); if (next.length === list.length) return; saveList(next); if (spot && !spot.startsWith('#')) setSpot(id); };
+  /** TradingView 的“导入列表”认的格式 */
+  const exportForeign = () => { if (!watchlist) return; const { text, count, lost } = foreignList(watchlist, id => byId.get(id)); if (!count) return setNotice('这张表里没有 TradingView 认得的品种'); saveFile(text, `${watchlist.name} TradingView.txt`); setInfo(`已导出 ${count} 个，在 TradingView 的自选列表菜单里选“导入列表”${lost ? `。有 ${lost} 个它没有，跳过了` : ''}`); };
   const exportWatch = () => { if (watchlist) { saveFile(listText(watchlist, flags, notes), `${watchlist.name}.txt`); setInfo('自选表已保存到浏览器的下载文件夹'); } };
   /** 返回导入的结果。没成是一句话，说明原因 */
   const importWatch = async (file: File | import('./lib/listFile.ts').LinkPreview): Promise<ImportDone | string> => {
@@ -578,7 +622,7 @@ export function App() {
   /** 每个快捷键做什么。画图工具在画图栏里 */
   const doing = useRef<Partial<Record<KeyId, () => void>>>({});
   doing.current = { ...(hasTabs && { newTab, closeTab: () => closeTab(deck.id), nextTab: stepTab(1), prevTab: stepTab(-1) }), find: () => setFinding(true), save: () => saveNow.current(), open: () => setAsking('open'), indicators: () => setListing(true), keys: () => setKeyList(true), full: flipFull, nextSymbol: nextOf(1), prevSymbol: nextOf(-1), shot: () => shoot('save', false), copyShot: () => shoot('copy', false),
-    watch: () => saveList(list.includes(pane.symbol) ? list.filter(x => x !== pane.symbol) : [...list, pane.symbol]), memo: () => setMemo(pane.symbol), data: () => set({ side: view.side === 'objects' ? null : 'objects' }),
+    watch: () => saveList(list.includes(pane.symbol) ? list.filter(x => x !== pane.symbol) : joined(pane.symbol)), memo: () => setMemo(pane.symbol), data: () => set({ side: view.side === 'objects' ? null : 'objects' }),
     nextList: () => { const i = lists.findIndex(l => l.id === watchlist?.id), next = lists[(i + 1) % lists.length]; if (!next || lists.length < 2) return setInfo('现在只有一张自选表'); set({ list: next.id, side: 'list' }); setInfo(`自选表：${next.name}`); },
     first: () => steer(k => { const r = k.getVisibleRange(); k.scrollToDataIndex(r.to - r.from - 1); }), last: () => steer(k => k.scrollToRealTime()),
     left: slide(1), right: slide(-1), farLeft: slide(10), farRight: slide(-10), zoomIn: grow(1.1), zoomOut: grow(1 / 1.1), reset: resetNow, goto: () => setGoing(true), log: () => scaleTo('log'), percent: () => scaleTo('percent'), flip: () => set({ flip: !pane.flip }), alert: () => newAlert(), replay: flipReplay, compare: startCompare, solo: () => many ? turnSolo() : setInfo('现在只有一张图，已经是最大的') };
@@ -593,6 +637,7 @@ export function App() {
       if ((on || picking) && !e.ctrlKey && !e.metaKey && !e.altKey && !el.closest('input,select,textarea,dialog,[popover],[role=separator]')) {
         if (picking && e.key === 'Escape') { e.preventDefault(); replay.cancel(); return; }
         if (on && !picking && e.key === 'ArrowRight') { e.preventDefault(); replay.pause(); replay.step(); return; }
+        if (on && !picking && e.key === 'ArrowLeft') { e.preventDefault(); replay.back(); return; }
         if (on && !picking && (e.key === ' ' && !el.closest('button') || e.shiftKey && e.key === 'ArrowDown')) { e.preventDefault(); if (!e.repeat) replay.toggle(); return; }
       }
       const nth = /^Digit([1-9])$/.exec(e.code)?.[1]; if (hasTabs && !action && nth && e.altKey && !ctrl && !e.shiftKey && !el.closest('dialog,[popover]')) { e.preventDefault(); const t = tabsNow.current.all[+nth - 1]; if (t && !e.repeat) tabKeys.current(t.id); return; }
@@ -603,8 +648,9 @@ export function App() {
         e.preventDefault(); if (!e.repeat || MOVES.has(action!)) run(); return;
       }
       // 几张图时按 Tab 换下一张。焦点在按钮上时，Tab 还是照常移动
-      const { panes, active } = latest.current, blank = el === document.body || !!el.closest('.chart') && !el.closest('button,a,[tabindex="0"]');
-      if (e.code === 'Tab' && !ctrl && !e.altKey && blank && panes.length > 1) { e.preventDefault(); setGrid(g => ({ ...g, active: (active + (e.shiftKey ? panes.length - 1 : 1)) % panes.length })); return; }
+      // 换回一张图以后，藏着的那几张还在 panes 里，只在看得到的几张里换
+      const { active, layout } = latest.current, { count } = LAYOUTS[layout], blank = el === document.body || !!el.closest('.chart') && !el.closest('button,a,[tabindex="0"]');
+      if (e.code === 'Tab' && !ctrl && !e.altKey && blank && count > 1) { e.preventDefault(); setGrid(g => ({ ...g, active: (active + (e.shiftKey ? count - 1 : 1)) % count })); return; }
       if (e.key === ',' && !ctrl && !e.altKey && !e.isComposing && !el.closest('input,select,textarea,dialog,[popover],[contenteditable]')) { e.preventDefault(); setTyping(''); return; }
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || el.closest('input,select,textarea,dialog,[popover]') || !/^[a-z0-9]$/i.test(e.key)) return;
       e.preventDefault(); if (/\d/.test(e.key)) setTyping(e.key); else setSearch(e.key);
@@ -617,7 +663,7 @@ export function App() {
   const watching = useRef<SymbolId>(undefined); watching.current = active?.id;
   const onLast = useCallback((id: SymbolId, value: number) => { prices.current.set(id, value); if (id === watching.current) setPrice({ id, value }); }, []);
   const shownPrice = active && (price?.id === active.id ? price.value : prices.current.get(active.id));
-  useEffect(() => { document.title = active && shownPrice !== undefined ? `${fixed(shownPrice, active.pricePrecision)} ${active.code}` : 'OpenMarket'; }, [active, shownPrice]);
+  useEffect(() => { document.title = active && shownPrice !== undefined && !playing.on ? `${fixed(shownPrice, active.pricePrecision)} ${active.code}` : playing.on && active ? `${active.code} 回放中` : 'OpenMarket'; }, [active, shownPrice, playing.on]);
 
   const statusOf = (i: Instrument): FeedStatus => {
     // 比值看差的那一边
@@ -634,7 +680,7 @@ export function App() {
       { id: 'indicators', name: '打开指标窗口', run: () => setListing(true) }, { id: 'alert', name: '新建提醒', alias: '警报 通知', run: () => newAlert() }, { id: 'replay', name: '回放', alias: '复盘', on: replay.active, run: flipReplay },
       ...(app ? [{ id: 'browser', name: '在网页上打开', alias: '浏览器', run: () => openInBrowser() }] : []), { id: 'goto', name: '跳到某一天', alias: '日期', run: () => setGoing(true) }, { id: 'reset', name: '恢复默认的缩放和位置', run: resetNow }, { id: 'flip', name: '上下翻转', on: pane.flip, run: () => set({ flip: !pane.flip }) }, ...(many ? [{ id: 'solo', name: solo ? '恢复原来的布局' : '放大选中的这张图', alias: '最大化 全屏', on: solo, run: turnSolo }] : []),
       { id: 'copy', name: '截图并复制', alias: '图片', run: () => shoot('copy', false) }, { id: 'save', name: '截图并保存', alias: '图片 下载', run: () => shoot('save', false) }, { id: 'pen', name: '截图后涂改', alias: '图片 标注', run: () => shoot('pen', false) }, { id: 'link', name: '复制链接（本机用）', alias: '分享', run: copyLink },
-      ...(hasTabs ? [{ id: 'newTab', name: '新开标签页', alias: '加页 tab', off: tabs.all.length >= MAX_TABS, run: newTab }, { id: 'copyTab', name: '复制标签页', alias: 'tab', off: tabs.all.length >= MAX_TABS, run: copyTab }, { id: 'closeTab', name: '关闭标签页', alias: 'tab', off: tabs.all.length < 2, run: () => closeTab(deck.id) }] : []), { id: 'keep', name: '保存布局', run: saveLayout }, { id: 'openlay', name: '打开布局', run: () => setAsking('open') }, { id: 'newlay', name: '新建布局', off: !templates, run: () => setAsking('fresh') }, { id: 'copylay', name: '复制一份布局', off: !saved, run: () => setAsking('copy') }, { id: 'namelay', name: '重命名布局', off: !saved, run: () => setAsking('name') }, { id: 'setup', name: '设置', alias: '图表设置 颜色 背景 网格 外观 时区 音量', run: () => setSetup(true) }, { id: 'backup', name: '备份和恢复', alias: '自动备份 找回 还原', run: () => setSetup('backup') }, { id: 'disk', name: '占用空间', alias: '硬盘 清理 缓存 大小 磁盘', run: () => setSetup('disk') }, { id: 'flowset', name: '足迹图和 TPO 的设置', alias: '每格 高度 字母 分段 价值区', run: () => setSetup('flow') }, { id: 'full', name: '全屏', on: !!document.fullscreenElement, run: flipFull }, { id: 'rail', name: '画图工具栏', on: view.rail, run: () => set({ rail: !view.rail }) }, { id: 'toolnotes', name: '画图工具的说明', alias: '注释 备注 用途 提示', on: look.toolNotes, run: () => set({ look: { ...view.look, toolNotes: !view.look.toolNotes } }) }, { id: 'alertset', name: '提醒音量和弹出卡片', alias: '声音 静音', run: () => setSetup('alerts') }, { id: 'keys', name: '快捷键', run: () => setKeyList(true) }, { id: 'theme', name: view.theme === 'dark' ? '换成浅色主题' : '换成深色主题', alias: '主题 黑 白', run: () => set({ theme: view.theme === 'dark' ? 'light' : 'dark' }) }, { id: 'updown', name: view.updown === 'green' ? '换成红涨绿跌' : '换成绿涨红跌', alias: '涨跌颜色', run: () => set({ updown: view.updown === 'green' ? 'red' : 'green' }) },
+      ...(hasTabs ? [{ id: 'newTab', name: '新开标签页', alias: '加页 tab', off: tabs.all.length >= MAX_TABS, run: newTab }, { id: 'copyTab', name: '复制标签页', alias: 'tab', off: tabs.all.length >= MAX_TABS, run: () => copyTab() }, { id: 'reopenTab', name: '重新打开刚关的标签页', alias: 'tab 找回', off: !shutCount, run: reopen }, { id: 'closeTab', name: '关闭标签页', alias: 'tab', off: tabs.all.length < 2, run: () => closeTab(deck.id) }] : []), { id: 'keep', name: '保存布局', run: saveLayout }, { id: 'openlay', name: '打开布局', run: () => setAsking('open') }, { id: 'newlay', name: '新建布局', off: !templates, run: () => setAsking('fresh') }, { id: 'copylay', name: '复制一份布局', off: !saved, run: () => setAsking('copy') }, { id: 'namelay', name: '重命名布局', off: !saved, run: () => setAsking('name') }, { id: 'help', name: '怎么用', alias: '帮助 说明 教程 help 问题', run: () => setSetup('help') }, { id: 'theme', name: '深色主题', alias: '夜间 黑色 暗色 浅色 白色 主题 dark light', on: view.theme === 'dark', run: () => set({ theme: view.theme === 'dark' ? 'light' : 'dark' }) }, { id: 'fontsize', name: '界面文字大小', alias: '字体 字号 大字 放大 看不清 font', run: () => setSetup('canvas') }, { id: 'exportlist', name: '导出自选表', alias: '导出 保存 文件 export', off: !watchlist, run: exportWatch }, { id: 'exportforeign', name: '导出自选表给 TradingView 用', alias: '导出 搬走 export', off: !watchlist, run: exportForeign }, { id: 'share', name: '复制链接（发给别人）', alias: '分享 share', run: shareLink }, { id: 'ownwin', name: '新开一个窗口', alias: '两个屏幕 独立 多窗口 window', run: openOwn }, ...(many ? [{ id: 'fill', name: '用自选表的品种填满几张图', alias: '多图 填充', run: fillPanes }] : []), { id: 'setup', name: '设置', alias: '图表设置 颜色 背景 网格 外观 时区 音量 字体 夜间 语言', run: () => setSetup(true) }, { id: 'backup', name: '备份和恢复', alias: '自动备份 找回 还原 导出 导入 搬家 换电脑', run: () => setSetup('backup') }, { id: 'disk', name: '占用空间', alias: '硬盘 清理 缓存 大小 磁盘', run: () => setSetup('disk') }, { id: 'flowset', name: '足迹图和 TPO 的设置', alias: '每格 高度 字母 分段 价值区', run: () => setSetup('flow') }, { id: 'full', name: '全屏', on: !!document.fullscreenElement, run: flipFull }, { id: 'rail', name: '画图工具栏', on: view.rail, run: () => set({ rail: !view.rail }) }, { id: 'toolnotes', name: '画图工具的说明', alias: '注释 备注 用途 提示', on: look.toolNotes, run: () => set({ look: { ...view.look, toolNotes: !view.look.toolNotes } }) }, { id: 'alertset', name: '提醒音量和弹出卡片', alias: '声音 静音', run: () => setSetup('alerts') }, { id: 'keys', name: '快捷键', run: () => setKeyList(true) }, { id: 'theme', name: view.theme === 'dark' ? '换成浅色主题' : '换成深色主题', alias: '主题 黑 白', run: () => set({ theme: view.theme === 'dark' ? 'light' : 'dark' }) }, { id: 'updown', name: view.updown === 'green' ? '换成红涨绿跌' : '换成绿涨红跌', alias: '涨跌颜色', run: () => set({ updown: view.updown === 'green' ? 'red' : 'green' }) },
       { id: 'pine', name: 'Pine 脚本编辑器', alias: '代码', on: coding !== undefined, run: () => coding === undefined ? openCode() : setCoding(undefined) }, { id: 'table', name: '数据表格', on: showTable, run: () => showTable ? setTabling(false) : openTable() }, ...(strategies.length ? [{ id: 'test', name: '策略回测', on: showTest, run: () => showTest ? setTesting(null) : openTest((tested ?? strategies[0]!).id) }] : []),
       { id: 'side:list', name: '自选列表', ...sideOf('list') }, { id: 'widelist', name: '自选表放大成整页', alias: '自选 高级 全屏', off: !watchlist, run: () => setWide(true) }, { id: 'side:alerts', name: '提醒列表', ...sideOf('alerts') }, { id: 'side:objects', name: '图上内容和数据窗口', alias: '图层', ...sideOf('objects') }, { id: 'side:book', name: '盘口和成交', alias: '深度', ...sideOf('book') }, { id: 'side:dues', name: '财报和经济日历', alias: '业绩 财报日期 earnings 议息 美联储 非农 CPI GDP 宏观', ...sideOf('dues') }, { id: 'today', name: '今日概览', alias: '大盘 今天 复盘 today', run: () => setBoard('today') }, { id: 'yields', name: '国债收益率曲线', alias: '利率 倒挂 十年期 美国 日本 欧元区', run: () => setBoard('yields') }, { id: 'options', name: '期权链（BTC、ETH）', alias: 'options 看涨 看跌 隐含波动率', run: () => setBoard('options') }, { id: 'away', name: '外部通知', alias: '邮件 手机 推送 webhook telegram discord 飞书 钉钉 企业微信', run: () => setSetup('away') },
       { id: 'undo', name: '撤销上一步', key: 'Ctrl + Z', off: !timeline.state().undo, run: () => travel(true) }, { id: 'redo', name: '重做', key: 'Ctrl + Y', off: !timeline.state().redo, run: () => travel(false) }, { id: 'clear', name: '删除全部画线', off: !layer.state().free, run: () => layer.clear() }, { id: 'clearall', name: '删除全部指标和脚本', run: () => clearAll.current() },
@@ -647,46 +693,50 @@ export function App() {
       onLayout: changeLayout, onSync: changeSync, templates: scripts.ready ? templates ?? [] : [], onTemplate: t => t.kind === 'layout' ? applyLayout(t) : applyIndicators(t) });
   };
   const belled = useMemo(() => new Set(alerts.alerts.flatMap(a => a.on ? [a.rule, ...a.also ?? []].flatMap(r => r.kind === 'drawing' ? [r.drawing] : []) : [])), [alerts.alerts]);
+  /** 回放时先把现在的价格藏起来，不然等于看了答案 */
+  const [peek, setPeek] = useState(false), secret = playing.on && !peek; useEffect(() => { if (!playing.on) setPeek(false); }, [playing.on]);
   const { side } = view, lastSide = useRef(side ?? 'list'); if (side) lastSide.current = side;
   const need = side === 'list' ? needOf(view.watch.columns, view.watch.spark) : 0, width = Math.max(view.sideWidth, need);
-  const rowActs: RowActs = { lists, at: watchlist?.id ?? '', instruments: byId, flags, onFlags: saveFlags, onCompare: compareWith, onCompareAll: compareAll, onAlert: symbol => { set({ symbol }); newAlert(feed.quotes.get(symbol)?.last); }, onCopy: copyWatch, onMove: moveWatch, onRemove: ids => saveList(list.filter(x => !ids.includes(x))),
+  const rowActs: RowActs = { lists, at: watchlist?.id ?? '', instruments: byId, flags, onFlags: saveFlags, onCompare: compareWith, onCompareAll: compareAll, onAlert: symbol => { set({ symbol }); newAlert(feed.quotes.get(symbol)?.last); }, onCopy: copyWatch, onMove: moveWatch, onRemove: ids => saveList(list.filter(x => !ids.includes(x))), onOrder: saveList,
     compared: id => { const on = pane.compare.some(c => c.id === id); return { on, off: isSpread(active?.id ?? '') ? NO_PERCENT : !active || id === active.id ? '图上正在看这个品种，不能和自己对比。' : !on && pane.compare.length >= MAX_COMPARED ? `最多对比 ${MAX_COMPARED} 个品种，先去掉一个。` : '' }; } };
   /** 手机版没有顶上那一排，在自己的菜单里列出来 */
-  const tabsFor: TabTools = { list: tabList.map(t => ({ id: t.id, grid: t.grid, name: templates?.find(x => x.id === t.layout)?.name })), at: tabs.at, go: goTab, add: newTab, copy: copyTab, close: closeTab, move: (id, to) => setTabs(t => moveTab(t, id, to)) };
-  return <Shelf value={shelfOf}><QuickTemplates value={quick}><div className={`app ${side ? '' : 'wide'} ${view.rail ? '' : 'norail'} ${tabRow && look.tabs ? 'tabbed' : ''}`} style={{ '--side': `${width}px`, '--need': `${need}px` } as CSSProperties}>
-    {tabRow && look.tabs && <TabBar tabs={tabsFor.list} at={tabs.at} instruments={byId} onGo={goTab} onClose={closeTab} onMove={tabsFor.move} onNew={newTab} onCopy={copyTab} layouts={recentLayouts(layouts, recents, layouts.length).filter(t => t.id !== opened.id && !tabs.all.some(x => x.id !== tabs.at && x.layout === t.id))} about={aboutOf} onLayout={layoutTab} onAll={() => setAsking('open')} />}
-    <TopBar tabs={tabsFor} menu={<MainMenu onMe={() => setMeOpen(true)} onBoard={setBoard} view={view} set={set} onFind={() => setFinding(true)} onSetup={() => setSetup(true)} onBackup={() => setSetup('backup')} onUpdate={() => { setSetup('update'); act('check'); }} onSync={() => setSetup('sync')} onFull={flipFull} onKeys={() => setKeyList(true)} />} history={<History line={timeline} onUndo={() => travel(true)} onRedo={() => travel(false)} />} templates={<TemplateMenu kind="indicators" actions={{ ...shelfOf, off: shelfOf.off || !scripts.ready }} className="caret" what="这张图的指标" trigger={<Icon name="down" />} now={() => quick.now('indicators') ?? {}} detail={t => <small>{countOf(t.body)}</small>} onUse={applyIndicators} />} onSetup={() => setSetup(true)} instrument={active} view={view} set={set} onSearch={() => setSearch('')} onIndicators={() => setListing(true)} onCompare={() => active && isSpread(active.id) ? setNotice(NO_PERCENT) : setComparing(true)} comparing={pane.compare.length} onAlert={() => newAlert()} replaying={playing.on || playing.picking || playing.loading} onReplay={() => { if (replay.active) replay.exit(); else { layer.leave(); replay.pick(); } }} grid={grid} onLayout={changeLayout} layouts={<LayoutsMenu all={layouts} current={saved} about={aboutOf} onOpen={applyLayout} off={!templates || !scripts.ready} auto={opened.auto} onAuto={setAuto} changed={dirty} recent={recents} onSave={saveLayout} onAsk={setAsking} />} onShot={shoot} onLink={copyLink} onSync={changeSync} pine={coding !== undefined} onPine={() => coding === undefined ? openCode() : setCoding(undefined)} />
+  const tabsFor: TabTools = { list: tabList.map(t => ({ id: t.id, grid: t.grid, name: t.name ?? templates?.find(x => x.id === t.layout)?.name, own: !!t.name })), at: tabs.at, go: goTab, add: newTab, copy: () => copyTab(), close: closeTab, move: (id, to) => setTabs(t => moveTab(t, id, to)), rename: renameTab, reopen: shutCount ? reopen : undefined };
+  return <Reach value={reach}><Shelf value={shelfOf}><QuickTemplates value={quick}><div className={`app ${side ? '' : 'wide'} ${view.rail ? '' : 'norail'} ${tabRow && look.tabs ? 'tabbed' : ''} ${secret ? 'secret' : ''}`} style={{ '--side': `calc(${width}px*var(--zoom,1))`, '--need': `calc(${need}px*var(--zoom,1))` } as CSSProperties}>
+    {tabRow && look.tabs && <TabBar tabs={tabsFor.list} at={tabs.at} instruments={byId} onGo={goTab} onClose={closeTab} onMove={tabsFor.move} onNew={newTab} onCopy={copyTab} onRename={renameTab} onReopen={tabsFor.reopen} layouts={recentLayouts(layouts, recents, layouts.length).filter(t => t.id !== opened.id && !tabs.all.some(x => x.id !== tabs.at && x.layout === t.id))} about={aboutOf} onLayout={layoutTab} onAll={() => setAsking('open')} />}
+    <TopBar tabs={tabsFor} menu={<MainMenu onMe={() => setMeOpen(true)} onBoard={setBoard} view={view} set={set} onFind={() => setFinding(true)} onSetup={() => setSetup(true)} onBackup={() => setSetup('backup')} onUpdate={() => { setSetup('update'); act('check'); }} onSync={() => setSetup('sync')} onFull={flipFull} onKeys={() => setKeyList(true)} onHelp={() => setSetup('help')} />} history={<History line={timeline} onUndo={() => travel(true)} onRedo={() => travel(false)} />} templates={<TemplateMenu kind="indicators" actions={{ ...shelfOf, off: shelfOf.off || !scripts.ready }} className="caret" what="这张图的指标" trigger={<Icon name="down" />} now={() => quick.now('indicators') ?? {}} detail={t => <small>{countOf(t.body)}</small>} onUse={applyIndicators} />} onSetup={() => setSetup(true)} instrument={active} view={view} set={set} onSearch={() => setSearch('')} onIndicators={() => setListing(true)} onCompare={() => active && isSpread(active.id) ? setNotice(NO_PERCENT) : setComparing(true)} comparing={pane.compare.length} onAlert={() => newAlert()} replaying={playing.on || playing.picking || playing.loading} onReplay={() => { if (replay.active) replay.exit(); else { layer.leave(); replay.pick(); } }} grid={grid} onLayout={changeLayout} layouts={<LayoutsMenu all={layouts} current={saved} about={aboutOf} onOpen={applyLayout} off={!templates || !scripts.ready} auto={opened.auto} onAuto={setAuto} changed={dirty} recent={recents} onSave={saveLayout} onAsk={setAsking} />} onShot={shoot} onLink={copyLink} onShare={shareLink} onFill={fillPanes} onSync={changeSync} pine={coding !== undefined} onPine={() => coding === undefined ? openCode() : setCoding(undefined)} />
     <DrawBar notes={look.toolNotes} layer={layer} tools={view.tools} onTools={tools => set({ tools })} shown={view.showTools} onShown={showTools => set({ showTools })} extras={{ count: pane.items.length + scripts.scripts.filter(s => s.on).length, veiled: !!pane.veil, onVeil: veil, onClear: lines => clearAll.current(lines) }} cursor={view.cursor} onCursor={cursor => set({ cursor })} replaying={replay.active} />
     <main className="main">
       {active ? <div className="stage">
+        <RecoveredBar onBackup={() => setSetup('backup')} />
         {!feedState.connected && <div className="warn" role="status">本机服务已断开，正在重连。图上是断开前的数据。</div>}
         <div className="decks">{[...decks.values()].map(d => { const now = d === deck, g = now ? grid : tabs.all.find(t => t.id === d.id)?.grid; if (!g) return null; return <div key={d.id} className={`deck ${now ? '' : 'away'}`} inert={!now} aria-hidden={!now || undefined}><Syncs value={syncOf(d)}><ChartGrid grid={g} solo={now && solo} onActive={now ? activate : NOTHING} onSize={size => edit(d, g => ({ ...g, ...size }))}>{n => {
-          const p = g.panes[n]!, i = byId.get(p.symbol) ?? byId.get(DEFAULT.symbol) ?? instruments[0]!, own = d.parts[n]!;
+          const p = g.panes[n]!, i = showOf(p.symbol), own = d.parts[n]!; if (!i) return <Unreached name={missingOf(p.symbol, reach)} error="" onNet={() => setSetup('net')} />;
           return <PaneChart pane={p} instrument={i} instruments={byId} layer={own.layer} engine={own.engine} replay={own.replay} readout={own.readout} actions={actionsOf(d)[n]!} script={script} skin={skin} range={now && range?.pane === n ? range : null} seek={now && seek && (seek.pane === n || seek.all) ? seek : null} status={statusOf(i)} warning={warningOf(i)} onLast={onLast} alerts={alerts.alerts} marks={marks} solo={chartsOf(g) > 1 ? now && solo && n === g.active : undefined} onSolo={turnSolo} />;
         }}</ChartGrid></Syncs></div>; })}</div>
         {undo && <UndoBar key={undoing.current.n} text={undo.text} onUndo={takeBack} onClose={() => setUndo(null)} />}
         {view.showTools && <FavoriteBar notes={look.toolNotes} layer={layer} tools={view.tools} at={view.toolsAt} onMove={toolsAt => set({ toolsAt })} onClose={() => set({ showTools: false })} />}
-      </div> : <div className="stage"><div className="cover">{error || '正在加载品种列表'}</div></div>}
+      </div> : <div className="stage"><Unreached name={missingOf(view.symbol, reach)} error={error} onNet={() => setSetup('net')} /></div>}
       {coding !== undefined && <PineEditor engine={engine} current={coding} onCurrent={setCoding} onInputs={setTuning} onDrop={(id, forever) => actions[at]!.legend.dropScript(id, forever)} onTest={openTest} onScreen={screenBy} onClose={() => setCoding(undefined)} />}
       {showTest && <BacktestPanel key={tested.id} engine={engine} id={tested.id} all={strategies} digits={active?.pricePrecision ?? 2} ratio={!!active?.legs} onPick={openTest} onInputs={setTuning} onSeek={from => setSeek(r => ({ from, id: (r?.id ?? 0) + 1, pane: at }))} onClose={() => setTesting(null)} />}
       {showTable && active && <DataTable key={round} pane={pane} instrument={active} instruments={byId} engine={engine} scripts={scripts} readout={parts[at]!.readout} onSeek={from => setSeek(r => ({ from, id: (r?.id ?? 0) + 1, pane: at, jump: true, all: grid.sync.date }))} onClose={() => setTabling(false)} />}
-      {showScreen && active && <Screener key={round} instruments={instruments} scripts={scripts.scripts} watch={watchSet} lists={lists} active={active.id} ask={screenAsk} onAsked={() => setScreenAsk(undefined)} onPick={pick} onToggle={id => saveList(list.includes(id) ? list.filter(x => x !== id) : [...list, id])} onClose={() => setScreening(false)} />}
+      {showScreen && active && <Screener key={round} instruments={instruments} scripts={scripts.scripts} watch={watchSet} lists={lists} active={active.id} ask={screenAsk} onAsked={() => setScreenAsk(undefined)} onPick={pick} onToggle={id => saveList(list.includes(id) ? list.filter(x => x !== id) : joined(id))} onClose={() => setScreening(false)} />}
       {showDock && <ScriptTables key={round} docked={docked} scripts={scripts} onBack={id => actions[at]!.legend.dock(id, false)} onClose={() => setDocking(false)} />}
       <BottomBar docking={docked.length ? showDock : undefined} onDock={() => showDock ? setDocking(false) : openDock()} tabling={showTable} onTable={() => showTable ? setTabling(false) : openTable()} info={info} onGoTo={() => setGoing(true)} error={error || notice || scripts.error} testing={strategies.length ? showTest : undefined} onTest={() => showTest ? setTesting(null) : openTest((tested ?? strategies[0]!).id)} onRange={(interval, from) => { set({ interval }); setRange(r => ({ from, id: (r?.id ?? 0) + 1, pane: at })); }} />
     </main>
     <SideEdge open={!!side} width={width} onWidth={sideWidth => set({ sideWidth })} onToggle={() => set({ side: side ? null : lastSide.current })} />
     {side === 'list' && <Stack key={round} items={[
-      { id: 'list', weight: 1.3, node: <Watchlist lists={lists} current={watchlist} onOpen={id => set({ list: id })} onSave={saveWatch} onDrop={dropWatch} acts={rowActs} onExport={exportWatch} onImport={importWatch} onAlertAll={id => newAlert(undefined, undefined, undefined, id)} active={active?.id ?? ''} onPick={pick} onChange={saveList} onAdd={openAdd} onWide={() => setWide(true)} details={view.showDetails} onDetails={() => set({ showDetails: !view.showDetails })}
+      { id: 'list', weight: 1.3, node: <Watchlist lists={lists} current={watchlist} onOpen={id => set({ list: id })} onSave={saveWatch} onDrop={dropWatch} acts={rowActs} onExport={exportWatch} onForeign={exportForeign} onImport={importWatch} onAlertAll={id => newAlert(undefined, undefined, undefined, id)} active={active?.id ?? ''} onPick={pick} onChange={saveList} onAdd={openAdd} onWide={() => setWide(true)} details={view.showDetails} onDetails={() => set({ showDetails: !view.showDetails })}
         notes={notes} onNotes={saveNotes} look={view.watch} onLook={watch => set({ watch })} /> },
-      view.showDetails && active && { id: 'details', weight: 1, node: <Details hidden={view.hiddenCards} onHidden={hiddenCards => set({ hiddenCards })} onClose={() => set({ showDetails: false })} note={notes[active.id]} instrument={active} price={shownPrice} status={statusOf(active)} /> },
+      view.showDetails && active && { id: 'details', weight: 1, node: secret ? <section className="panel hush"><p className="note">正在回放，先不显示现在的价格，免得看到后来怎么走。</p><button className="b text line" onClick={() => setPeek(true)}>还是显示</button></section> : <Details hidden={view.hiddenCards} onHidden={hiddenCards => set({ hiddenCards })} onClose={() => set({ showDetails: false })} note={notes[active.id]} instrument={active} price={shownPrice} status={statusOf(active)} /> },
     ].filter(x => !!x)} />}
     {side && side !== 'list' && <aside key={round} className="side">
-      {side === 'alerts' && <AlertPanel active={active} lists={lists} onList={list => set({ side: 'list', list })} state={alerts} instruments={byId} onNew={() => newAlert()} onEdit={setAlerting} onPick={(symbol, interval) => set({ symbol, interval })} />}
+      {side === 'alerts' && <AlertPanel active={active} lists={lists} onList={list => set({ side: 'list', list })} state={alerts} instruments={byId} onNew={() => newAlert()} onEdit={setAlerting} onDropped={a => droppedAlert.current(a)} onPick={(symbol, interval) => set({ symbol, interval })} />}
       {side === 'objects' && active && <ObjectPanel pane={pane} instrument={active} instruments={byId} layer={layer} engine={engine} scripts={scripts} readout={parts[at]!.readout} actions={actions[at]!} script={script} belled={belled} onAlert={id => newAlert(undefined, id)} onGo={drawing => setSeek(r => ({ from: 0, id: (r?.id ?? 0) + 1, pane: at, jump: true, drawing }))} />}
       {side === 'dues' && <CalendarPanel onAway={() => setSetup('away')} lists={lists} list={watchlist?.id} instruments={byId} active={active?.id} onPick={symbol => set({ symbol })} />}
       {side === 'book' && active?.legs && <section className="panel book" aria-label="盘口、深度和成交"><div className="ph"><h2>{active.code}</h2></div><p className="note">{KIND_LABEL[active.kind]}是算出来的，没有盘口和成交。可以分别看每一个的：</p>{active.legs.map(l => <button key={l.id} className="b text leg" onClick={() => set({ symbol: l.id })}>打开 {l.code} · {sourceOf(l.id)}</button>)}</section>}
       {side === 'book' && active?.kind === 'index' && <section className="panel book" aria-label="盘口、深度和成交"><div className="ph"><h2>{active.code}</h2></div><p className="note">这是指数本身，不能交易，所以没有盘口和成交。</p></section>}
-      {side === 'book' && active && !active.legs && active.kind !== 'index' && <BookPanel key={active.id} instrument={active} price={shownPrice} status={statusOf(active)} />}
+      {side === 'book' && secret && <section className="panel hush"><p className="note">正在回放，先不显示现在的价格，免得看到后来怎么走。</p><button className="b text line" onClick={() => setPeek(true)}>还是显示</button></section>}
+      {side === 'book' && !secret && active && !active.legs && active.kind !== 'index' && <BookPanel key={active.id} instrument={active} price={shownPrice} status={statusOf(active)} />}
     </aside>}
     <nav className="rail" aria-label="侧边面板">
       {([['list', 'list', '自选列表和品种详情'], ['alerts', 'bell', '提醒'], ['objects', 'layers', '图上内容和数据窗口'], ['book', 'book', '盘口和成交'], ['dues', 'calendar', '财报和经济日历']] as const).map(([k, icon, t]) => <button key={k} className={`b ${side === k ? 'on' : ''}`} aria-pressed={side === k} aria-label={t} title={side === k ? `收起${t}` : t}
@@ -694,17 +744,17 @@ export function App() {
       <button className={`b ${showScreen ? 'on' : ''}`} aria-pressed={showScreen} aria-label="筛选器" title={showScreen ? '收起筛选器' : '筛选器：在图的下面打开，全部品种按涨跌和成交额排序，或者看热力图'} onClick={e => { if (showScreen) setScreening(false); else openScreen(); if (e.detail) e.currentTarget.blur(); }}><Icon name="filter" /></button>
       <MoreTools tools={[{ id: 'today', name: '今日概览', icon: 'details', run: () => setBoard('today') }, { id: 'yields', name: '国债收益率曲线', icon: 'chart', run: () => setBoard('yields') }, { id: 'options', name: '期权链（BTC、ETH）', icon: 'table', run: () => setBoard('options') }, { id: 'watch', name: '自选表放大成整页', icon: 'full', off: !watchlist, run: () => setWide(true) }, { id: 'replay', name: '回放', icon: 'replay', on: replay.active, run: flipReplay }, { id: 'compare', name: '对比品种', icon: 'compare', run: startCompare }, { id: 'shot', name: '截图并保存', icon: 'camera', run: () => shoot('save', false) }, { id: 'goto', name: '跳到某一天', icon: 'calendar', run: () => setGoing(true) }, { id: 'keys', name: '快捷键', icon: 'keys', run: () => setKeyList(true) }]} />
     </nav>
-    <div className="corner"><UpdatePop /><BrowserTip />
-    <AlertPopups alerts={alerts.alerts} instruments={byId} toast={alerts.toast} volume={alerts.volume} hide={look.popHide} onPick={(symbol, interval) => set({ symbol, interval })} onEdit={setAlerting} /></div>
-    {listing && <IndicatorDialog onScreen={screenBy} settings={indicators} scripts={scripts} panes={crowd} onScript={putOn} onCode={id => { setListing(false); if (id === null) setCoding(null); else openCode(id); }} onDrop={id => { if (coding === id) setCoding(scripts.scripts.find(x => x.id !== id)?.id ?? null); actions[at]!.legend.dropScript(id, true); void import('./panels/PineEditor.tsx').then(m => m.forget(id)); }} onAdd={code => change(all => refuse(code, all, crowd) ? all : [...all, fresh(code, all)])} onStar={star} onClose={() => setListing(false)} />}
-    {base && <IndicatorDialog key={onto} onScreen={screenBy} settings={hostSide ? { ...indicators, items: hostSide.lines! } : indicators} scripts={scripts} panes={hostSide ? crowd - hostSide.lines!.filter(isSub).length + pane.items.filter(isSub).length : crowd} on={baseCode ? { ...baseCode.lines[0]!, name: baseCode.name } : base} onScript={() => ''} onCode={() => {}} onDrop={() => {}} onAdd={code => {
+    <div className="corner"><UpdatePop />{!NEW && <BrowserTip />}
+    <AlertPopups alerts={alerts.alerts} instruments={byId} toast={alerts.toast} volume={alerts.volume} hide={!look.popStay} onPick={(symbol, interval) => set({ symbol, interval })} onEdit={setAlerting} /></div>
+    {listing && <IndicatorDialog onScreen={screenBy} settings={indicators} scripts={scripts} panes={crowd} onScript={putOn} onCode={id => { setListing(false); if (id === null) setCoding(null); else openCode(id); }} onDrop={id => { if (coding === id) setCoding(scripts.scripts.find(x => x.id !== id)?.id ?? null); actions[at]!.legend.dropScript(id, true); void import('./panels/PineEditor.tsx').then(m => m.forget(id)); }} onAdd={code => change(all => refuse(code, all, crowd) ? all : [...all, fresh(code, all)])} onStar={star} interval={view.interval} onTake={id => actions[at]!.legend.remove(id)} onClose={() => setListing(false)} />}
+    {base && <IndicatorDialog key={onto} onScreen={screenBy} settings={hostSide ? { ...indicators, items: hostSide.lines! } : indicators} scripts={scripts} panes={hostSide ? crowd - hostSide.lines!.filter(isSub).length + pane.items.filter(isSub).length : crowd} on={baseCode ? { ...baseCode.lines[0]!, name: baseCode.name } : base} onScript={() => ''} onCode={() => {}} onDrop={() => {}} onTake={() => {}} onAdd={code => {
       setOnto(null); if (hostSide && hostSide.lines!.length >= MAX_LINES) return setNotice(`每个对比品种最多 ${MAX_LINES} 个指标`);
       const a = create(code, hostSide?.lines ?? pane.items, base); if (hostSide) { setMatched(setLines(hostSide, [...hostSide.lines!, a])); setMatching({ id: hostSide.id, line: a.id, only: true }); return; } change(all => [...all, a]); setEditing(a.id);
     }} onStar={star} onClose={() => setOnto(null)} />}
     {matched && !matching?.line && <CompareEditor key={matched.id} item={matched} name={byId.get(matched.id)?.code ?? codeOf(matched.id)} onChange={setMatched} onLine={a => setMatching({ id: matched.id, line: a.id })} onDrop={a => actions[at]!.legend.remove(a.id)} refuse={code => crowded(code, pane.items, crowd)} onClose={() => setMatching(m => m?.line ? m : null)} />}
     {matched && matchLine && <IndicatorEditor key={matchLine.id} item={matchLine} items={matched.lines!} own={lineInk(matched, matchLine)} overlay={slotOf(matchLine, matched.lines!) === MAIN} {...(slotOf(matchLine, matched.lines!) !== MAIN && { frames: pane.frames?.[matchLine.id], onFrames: (v: string | undefined) => actions[at]!.legend.frames(matchLine.id, v) })} title={`${byId.get(matched.id)?.code ?? codeOf(matched.id)} 的${indicatorOf(matchLine.code)!.name}`} onChange={a => setMatched(setLines(matched, matched.lines!.map(x => x.id === a.id ? a : x)))} onClose={() => setMatching(matching!.only ? null : { id: matched.id })} />}
     {edited && <IndicatorEditor key={edited.id} item={edited} items={indicators.items} lines={pineLines} frames={pane.frames?.[edited.id]} onFrames={v => actions[at]!.legend.frames(edited.id, v)} interval={pane.interval} custom={view.custom} onRival={() => setRival(edited.id)} onChange={a => change(all => all.map(x => x.id === a.id ? a : x))} onClose={() => setEditing(null)} />}
-    {rival && <Search initial="" title="和哪个品种比" instruments={instruments} watch={new Set(list)} onPick={(id: SymbolId) => { const i = byId.get(id); if (isPair(id) || !i) setNotice('只能和单个品种比，不能用比值和价差'); else change(all => all.map(x => x.id === rival ? { ...x, with: { id, code: i.code } } : x)); setRival(null); }} onToggle={id => saveList(list.includes(id) ? list.filter(x => x !== id) : [...list, id])} onClose={() => setRival(null)} />}
+    {rival && <Search initial="" title="和哪个品种比" instruments={instruments} watch={new Set(list)} onPick={(id: SymbolId) => { const i = byId.get(id); if (isPair(id) || !i) setNotice('只能和单个品种比，不能用比值和价差'); else change(all => all.map(x => x.id === rival ? { ...x, with: { id, code: i.code } } : x)); setRival(null); }} onToggle={id => saveList(list.includes(id) ? list.filter(x => x !== id) : joined(id))} onClose={() => setRival(null)} />}
     {tuning && scripts.scripts.some(s => s.id === tuning) && <PineInputs key={tuning} engine={engine} id={tuning} frames={pane.frames?.[tuning]} onFrames={v => actions[at]!.legend.frames(tuning, v)} onArt={mark => { setTuning(null); setArting({ id: tuning, mark }); }} nameOf={id => byId.get(id)?.code ?? codeOf(id)} onClose={() => setTuning(null)} />}
     {arting && <ArtEditor key={`${arting.id} ${arting.mark}`} engine={engine} {...arting} onClose={() => setArting(null)} />}
     {alerting !== undefined && active && <AlertDialog key={alerting?.id ?? 'new'} alert={alerting} copied={!!alerting && !alerts.alerts.some(a => a.id === alerting.id)} instrument={byId.get(alerting?.symbol ?? aside?.id ?? active.id)} first={(a => a && !aside ? everyOf(a, indicators.items) : undefined)(indicators.items.find(a => a.id === alertOn))} interval={view.interval} custom={view.custom} at={alerting ? undefined : alertAt} on={alerting ? undefined : aside?.lines?.find(a => a.id === alertOn) ?? indicators.items.find(a => a.id === alertOn) ?? scripts.scripts.find(s => s.id === alertOn) ?? layer.state().items.find(d => d.id === alertOn)} to={alerting ? undefined : alertList} lists={lists} drawings={alerting && alerting.symbol !== active.id || aside ? [] : [...layer.state().items].reverse().filter(d => canAlert(d.tool))} log={pane.scale === 'log' && !pane.compare.length} price={aside || alerting && alerting.symbol !== active.id ? undefined : shownPrice} indicators={aside?.lines ?? indicators.items} scripts={scripts.scripts} lines={pineLines} onAway={() => setSetup('away')} onSaved={() => { set({ side: 'alerts' }); setAlerting(undefined); }} onClose={() => setAlerting(undefined)} />}
@@ -717,12 +767,12 @@ export function App() {
     {typing !== null && <IntervalJump first={typing} onSearch={setSearch} onPick={i => { const have = [...INTERVALS, ...view.custom].includes(i); set({ interval: i, ...(!have && { custom: sortIntervals([...view.custom, i]) }) }); }} onClose={() => setTyping(null)} />}
     {wide && watchlist && <WatchPage list={watchlist} acts={rowActs} active={active?.id ?? ''} notes={notes} onNotes={saveNotes} look={view.watch} onLook={watch => set({ watch })} onPick={pick} onAdd={openAdd} onClose={() => setWide(false)} />}
     {markup && <Markup picture={markup.picture} onCopy={made => keepPicture('copy', made, markup.name)} onSave={made => keepPicture('save', made, markup.name)} onClose={() => setMarkup(null)} />}
-    {greeting && active && <Welcome onSearch={() => setSearch('')} onIndicator={() => setListing(true)} onAlert={() => newAlert()} onSync={() => setSetup('sync')} onClose={() => setGreeting(false)} />}
+    {greeting && active && !setup && <Welcome onSearch={() => setSearch('')} onIndicator={() => setListing(true)} onAlert={() => newAlert()} onSync={() => setSetup('sync')} onClose={() => setGreeting(false)} />}
     {board === 'today' && <Today instruments={instruments} byId={byId} list={watchlist} events={alerts.events} onPick={pick} onClose={() => setBoard(null)} />}{board === 'yields' && <Yields onClose={() => setBoard(null)} />}{board === 'options' && <Options first={active?.underlying} onClose={() => setBoard(null)} />}
     {meOpen && <MeDialog onClose={() => setMeOpen(false)} />}
-    {setup && <ChartSettings volume={alerts.volume} first={setup !== true ? setup : ['footprint', 'tpo'].includes(pane.type) ? 'flow' : 'candle'} onRestore={goBack} skin={skin} templates={shelfOf} onChange={setDraft} lock={pane.lock} noLock={pane.compare.length > 0} onSave={lock => set({ look, ...(lock !== pane.lock && { lock }) })} onClose={() => { setSetup(false); setDraft(null); }} />}
+    {setup && <ChartSettings volume={alerts.volume} first={setup !== true ? setup : ['footprint', 'tpo'].includes(pane.type) ? 'flow' : 'candle'} onRestore={goBack} skin={skin} templates={shelfOf} onChange={setDraft} lock={pane.lock} noLock={pane.compare.length > 0} onSave={lock => set({ look, ...(lock !== pane.lock && { lock }) })} onClose={() => { setSetup(false); setDraft(null); }} onKeys={() => setKeyList(true)} />}
     {comparing && active && <Search initial="" instruments={instruments} watch={new Set(list)} compare={{ main: active.id, have: new Set(pane.compare.map(c => c.id)), most: MAX_COMPARED }} onPick={compareWith} onToggle={() => {}} onClose={() => setComparing(false)} />}
-    {adding && <Search initial="" adding={spot?.startsWith('#') ? `会放进“${spot.slice(1)}”。` : spot ? `会放在 ${byId.get(spot)?.code ?? spot} 下面。` : '会放在最下面。'} instruments={instruments} watch={new Set(list)} onPick={addWatch} onToggle={id => list.includes(id) ? saveList(list.filter(x => x !== id)) : addWatch(id)} onClose={() => setAdding(false)} />}
-    {search !== null && <Search initial={search} instruments={instruments} watch={new Set(list)} onPick={pick} onToggle={id => saveList(list.includes(id) ? list.filter(x => x !== id) : [...list, id])} onClose={() => setSearch(null)} />}
-  </div></QuickTemplates></Shelf>;
+    {adding && <Search initial="" adding={spot?.startsWith('#') ? `会放进“${spot.slice(1)}”。` : spot ? `会放在 ${byId.get(spot)?.code ?? spot} 下面。` : list.some(x => x.startsWith('#')) ? '会放进同一类的那一组。' : '会放在最下面。'} instruments={instruments} watch={new Set(list)} onPick={addWatch} onToggle={id => list.includes(id) ? saveList(list.filter(x => x !== id)) : addWatch(id)} onClose={() => setAdding(false)} />}
+    {search !== null && <Search initial={search} instruments={instruments} watch={new Set(list)} onPick={pick} onToggle={id => saveList(list.includes(id) ? list.filter(x => x !== id) : joined(id))} onClose={() => setSearch(null)} />}
+  </div></QuickTemplates></Shelf></Reach>;
 }

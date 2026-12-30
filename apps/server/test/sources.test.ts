@@ -173,6 +173,6 @@ it('Coinbase 按页取：开始时间不会在将来，页和页不重也不漏'
   const D = 864e5, day = Math.floor(NOW / D) * D, check = (from: number, to: number, ms: number) => { const p = pagesOf(from, to, ms, 300, NOW); for (const [n, [a, b]] of p.entries()) { expect(a).toBeLessThanOrEqual(NOW); expect((b - a) / ms).toBeLessThan(300); if (n) expect(a).toBe(p[n - 1]![1] + ms); } return p; };
   expect(check(day - 299 * D, day + 2 * D, D)).toEqual([[day - 299 * D, day]]); expect(check(day - 300 * D, day + 2 * D, D)).toHaveLength(2); expect(check(day - 1000 * D + 5, day - 10 * D, D).at(-1)![1]).toBe(day - 11 * D); expect(check(NOW + 1, NOW + D, D)).toEqual([]);
   for (let n = 290; n < 310; n++) check(NOW - n * MIN, NOW + 2 * MIN, MIN);
-  const bad = vi.fn(), url = await rest((path, q) => { if (path === 'products') return { products: [] }; const s = +q.get('start')! * 1000; if (s > NOW) { bad(); return 400; } return path.startsWith('products/A') ? [] : { candles: [] }; });
+  const bad = vi.fn(), url = await rest((path, q) => { if (path === 'products') return { products: [{ product_id: 'B', future_product_details: { funding_rate: '0', contract_size: '1' } }] }; const s = +q.get('start')! * 1000; if (s > NOW) { bad(); return 400; } return path.startsWith('products/A') ? [] : { candles: [] }; });
   await new Coinbase(url, '', () => NOW).getCandles('A', '1d', [day - 299 * D, day + 2 * D]); await new CoinbaseFutures(url, '', () => NOW).getCandles('B', '1d', [day - 299 * D, day + 2 * D]); expect(bad).not.toHaveBeenCalled();
 });

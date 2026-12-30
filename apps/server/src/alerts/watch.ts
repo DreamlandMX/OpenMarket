@@ -1,4 +1,4 @@
-import { alertText, isOrders, compute, crossed, drawnKey, edgesAt, intervalMs, isFlat, isMixed, isZone, LOW_LINE, MAX_LIST_ALERTS, MAX_LIST_WATCHED, placer, TOP_LINE, type AlertRule, type Drawing, indicatorOf, inHours, isEvent, meets, isPair, MAX_ALERTS, MAX_SCRIPT_ALERTS, needsScript, nextTime, outside, pieceOf, PRICE_LINE, providersOf, rulesOf, seriesOf, SOURCE_LINE, type Alert, type AlertEvent, type AlertInput, type Candle, type Instrument, type Interval, type Piece, type SymbolId, type Tone } from '@om/shared';
+import { alertText, isUsStock, priceText, isOrders, compute, crossed, drawnKey, edgesAt, intervalMs, isFlat, isMixed, isZone, LOW_LINE, MAX_LIST_ALERTS, MAX_LIST_WATCHED, placer, TOP_LINE, type AlertRule, type Drawing, indicatorOf, inHours, isEvent, meets, isPair, MAX_ALERTS, MAX_SCRIPT_ALERTS, needsScript, nextTime, outside, pieceOf, PRICE_LINE, providersOf, rulesOf, seriesOf, SOURCE_LINE, type Alert, type AlertEvent, type AlertInput, type Candle, type Instrument, type Interval, type Piece, type SymbolId, type Tone } from '@om/shared';
 import type { Store } from '../db/store.ts';
 import type { Market } from '../market/market.ts';
 import type { Notify } from './notify.ts';
@@ -7,7 +7,8 @@ import type { Away } from './outside.ts';
 import type { Outcome, Runner } from './script.ts';
 
 /** 收盘后等一会儿，让最后几笔成交到齐 */
-const SETTLE = 2000, RETRY = 10_000, KEEP = 4000;
+const SETTLE = 2000, RETRY = 10_000, KEEP = 4000, /** 隔这么久没动静，是电脑睡过去了 */ NAP = 30_000, /** 补查指标时最多往回看几根 */ BACK = 300, /** 一次补报超过几条就合成一条通知 */ MANY = 3;
+const clockText = (t: number) => { const d = new Date(t), two = (n: number) => String(n).padStart(2, '0'); return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`; };
 const need = (a: Alert, every = a.interval) => Math.max(3, ...rulesOf(a).filter(r => (r.every ?? a.interval) === every).map(r => (pieceOf(r)?.orders ? KEEP : pieceOf(r) ? 2000 : r.kind === 'drawing' ? reach(a, r) : r.kind === 'price' ? 3 : 1000) + (r.kind === 'script' || r.kind === 'drawing' ? 0 : r.bars ?? 0)));
 /** 除了提醒自己的周期，还要看哪几个周期 */
 const othersOf = (a: Pick<Alert, 'interval' | 'rule' | 'also'>) => [...new Set(rulesOf(a).flatMap(r => r.every && r.every !== a.interval ? [r.every] : []))];
@@ -20,7 +21,11 @@ const simple = (a: Alert) => !a.rule.every && (a.rule.kind === 'price' || a.rule
 const hasEvent = (a: Alert) => rulesOf(a).some(r => r.kind !== 'script' && isEvent(r.cross));
 
 /** 一个品种一个周期的 K 线，供它的所有提醒共用 */
-interface Track { symbol: SymbolId; interval: Interval; bars: Candle[]; size: number; ready: boolean; pending: Candle[]; stop: () => void; retry?: NodeJS.Timeout; load: number; closed: number; dirty: boolean; gone: boolean }
+interface Track { symbol: SymbolId; interval: Interval; bars: Candle[]; size: number; ready: boolean; pending: Candle[]; stop: () => void; retry?: NodeJS.Timeout; load: number; closed: number; dirty: boolean; gone: boolean; /** 最后一次确定行情正常的时间 */ seen: number; /** 中断过，从这时起没在看，取到以后要补查 */ miss?: { from: number } | undefined }
+/** 中断期间到过价的一条 */
+interface Late { t: Track; a: Alert; bar: Candle; price: number; from: number; to: number }
+/** 最近一次中断。left 是没法补查的条数 */
+export interface AlertGap { from: number; to: number; hits: number; left: number }
 /** 每条提醒的临时状态。from 之前收盘的不管；price 是上次的价格，line 是那时要穿过的高度；seen 之后才开始看指标 */
 interface Memo { from?: number; price?: number; line?: number; seen?: boolean; /** 刚建好时已经满足的那根，不算 */ skip?: number; /** 几个周期一起看的，开始时的情况看过了 */ based?: boolean; /** 收盘时别的周期还没取到，要补看的那根 */ late?: number }
 
@@ -36,6 +41,7 @@ export class Alerts {
   readonly #store: Store; readonly #market: Market; readonly #notify: Notify; readonly #play: Speaker; readonly #runner: Runner; readonly #now: () => number;
   readonly #all = new Map<string, Alert>(); readonly #memo = new Map<string, Memo>(); readonly #errors = new Map<string, string>(); readonly #tracks = new Map<string, Track>(); /** 正在用的脚本进程 */ readonly #used = new Set<string>();
   /** 开着的提醒按品种和周期分好，有变化就重排 */ #index?: Map<string, Alert[]>; /** 别的周期的条件要用到这份 K 线的 */ #near = new Map<string, Alert[]>(); /** 画线删掉了的 */ readonly #lost = new Set<string>(); #later?: NodeJS.Timeout;
+  #late: Late[] = []; #flush?: NodeJS.Timeout | undefined; #gap?: AlertGap; #beat = 0;
   readonly #listeners = new Set<(e: AlertEvent | undefined) => void>(); #timer?: NodeJS.Timeout; #started = false; #toast = '';
 
   constructor(store: Store, market: Market, notify: Notify, runner: Runner, now: () => number = Date.now, play: Speaker = Object.assign(async () => '', { stop() {} })) {
@@ -47,12 +53,15 @@ export class Alerts {
   reset() { for (const k of [...this.#tracks.keys()]) this.#close(k); for (const m of [this.#all, this.#memo, this.#errors, this.#lost]) m.clear(); this.#index = undefined; this.#load(); this.#sync(); this.#tell(); }
 
   async start() {
-    this.#market.onResync(p => { for (const t of this.#tracks.values()) if (providersOf(t.symbol).includes(p)) this.#reload(t); });
-    this.#timer = setInterval(() => this.tick(), 1000);
+    this.#market.onResync(p => { for (const t of this.#tracks.values()) if (providersOf(t.symbol).includes(p)) { this.#lose(t); this.#reload(t); } });
+    this.#beat = Date.now(); this.#timer = setInterval(() => { const now = Date.now(), was = this.#beat; this.#beat = now; if (now - was > NAP) this.slept(now - was); this.tick(); }, 1000);
     await this.#market.instruments();
     this.#started = true; this.#sync();
   }
-  stop() { clearInterval(this.#timer); clearTimeout(this.#later); this.#started = false; for (const k of [...this.#tracks.keys()]) this.#close(k); this.#runner.stop(); }
+  /** 电脑睡了这么久刚醒。连接可能还以为自己是好的，所以全部重新取 */
+  slept(ms: number) { console.info(`电脑停了 ${Math.round(ms / 1000)} 秒，提醒重新核对`); for (const t of this.#tracks.values()) { this.#lose(t, this.#now() - ms); this.#reload(t); } }
+  #lose(t: Track, from = t.seen) { if (t.ready) t.miss ??= { from: Math.min(from, t.seen) }; }
+  stop() { clearInterval(this.#timer); clearTimeout(this.#later); clearTimeout(this.#flush); this.#flush = undefined; this.#late = []; this.#started = false; for (const k of [...this.#tracks.keys()]) this.#close(k); this.#runner.stop(); }
 
   /** 触发时也发到外面，forced 是这条提醒自己勾了 */
   away: ((n: Away, forced: boolean) => void) | undefined;
@@ -67,7 +76,7 @@ export class Alerts {
     const items = this.#items(a.list); if (!items) return '这张自选表已经删掉了'; if (!items.length) return '这张自选表是空的';
     const bad = this.#expand(a).flatMap(m => { const e = this.#errors.get(m.id); return e ? [`${this.#market.instrument(m.symbol)?.code ?? m.symbol} ${e}`] : []; }); return bad.length ? bad.length > 1 ? `${bad.length} 个品种有问题。${bad[0]}` : bad[0] : undefined;
   }
-  state() { return { alerts: [...this.#all.values()].map(a => { const error = a.on ? this.#trouble(a) : undefined; return error ? { ...a, error } : a; }), events: this.#store.events(), toast: this.#toast, volume: this.#store.volume() }; }
+  state() { return { alerts: [...this.#all.values()].map(a => { const error = a.on ? this.#trouble(a) : undefined; return error ? { ...a, error } : a; }), events: this.#store.events(), toast: this.#toast, volume: this.#store.volume(), ...(this.#gap && { gap: this.#gap }) }; }
   setVolume(v: number) { this.#store.setVolume(v); this.#tell(); }
 
   /** 出错时返回原因 */
@@ -152,31 +161,68 @@ export class Alerts {
     }
   }
   #open(k: string, a: { symbol: SymbolId; interval: Interval }, size: number) {
-    const t: Track = { symbol: a.symbol, interval: a.interval, bars: [], size, ready: false, pending: [], stop: () => {}, load: 0, closed: 0, dirty: false, gone: false };
+    const t: Track = { symbol: a.symbol, interval: a.interval, bars: [], size, ready: false, pending: [], stop: () => {}, load: 0, closed: 0, dirty: false, gone: false, seen: this.#now() };
     // 比值和价差的小数位要先问好，触发时才能写对价格
     if (isPair(t.symbol)) void this.#market.ratio(t.symbol);
     this.#tracks.set(k, t); t.stop = this.#market.subscribeCandle(a.symbol, a.interval, c => this.#candle(t, c)); this.#reload(t);
   }
   #close(k: string) { const t = this.#tracks.get(k); if (!t) return; t.gone = true; t.stop(); clearTimeout(t.retry); this.#tracks.delete(k); }
-  /** 刚开始或重连后重新取。中断期间的穿越不补报，从现在开始看 */
+  /** 刚开始或重连后重新取。中断期间到过价的另外补报，写明是事后发现的，平常的判断从现在开始 */
   #reload(t: Track) {
-    clearTimeout(t.retry); t.ready = false; const mine = ++t.load;
+    clearTimeout(t.retry); t.ready = false; const mine = ++t.load, last = t.bars.at(-1), size = t.miss && last ? Math.min(KEEP, t.size + Math.ceil((this.#now() - last.time) / intervalMs(t.interval)) + 2) : t.size;
     // 整张表一起取时，让正在看的图先取
-    this.#market.page(t.symbol, t.interval, undefined, t.size, { quiet: this.#users(t).every(a => isMember(a.id)) }).then(({ candles }) => {
+    this.#market.page(t.symbol, t.interval, undefined, size, { quiet: this.#users(t).every(a => isMember(a.id)) }).then(({ candles }) => {
       if (t.gone || t.load !== mine) return;
       if (!candles.length) throw new Error('没有 K 线');
       t.bars = candles; t.ready = true;
       for (const c of t.pending.splice(0)) this.#merge(t, c);
-      t.closed = this.#closedTime(t);
+      const miss = t.miss, was = t.closed, before = miss && last ? this.#on(t).flatMap(a => { const m = this.#memo.get(a.id); return m?.from === undefined ? [] : [{ a, m: { ...m } }]; }) : [];
+      t.closed = this.#closedTime(t); t.seen = this.#now();
       for (const a of this.#on(t)) { this.#memo.delete(a.id); if (!needsScript(a)) this.#error(a.id, ''); }
       for (const a of this.#users(t)) if (isMixed(a) && this.#whole(a)) this.#error(a.id, '');
-      this.#begin(t);
+      this.#begin(t); if (miss && last) void this.#missed(t, before, last, was, miss).catch(e => console.warn('中断期间的提醒没有补查成', t.symbol, t.interval, e));
     }).catch(e => {
       if (t.gone || t.load !== mine) return;
       for (const a of this.#users(t)) this.#error(a.id, `行情没有取到，正在重试：${(e as Error).message}`);
       t.retry = setTimeout(() => this.#reload(t), RETRY);
     });
   }
+  /** 用重新取到的 K 线，把中断的那段再走一遍，看有没有到过价 */
+  async #missed(t: Track, list: { a: Alert; m: Memo }[], last: Candle, closed: number, miss: { from: number }) {
+    const bars = t.bars.slice(), to = this.#now(), interval = t.interval, place = placer(bars, intervalMs(interval)), start = bars.findIndex(b => b.time >= last.time), short = !bars.length || bars[0]!.time > last.time, first = Math.max(0, start), done = t.closed; let hits = 0, left = 0;
+    for (const { a, m } of list) {
+      const end = a.until ?? Infinity; let hit: { bar: Candle; price: number } | undefined;
+      // 脚本和几个周期一起看的，要当时的整套数据才算得准，不硬算
+      if (needsScript(a) || isMixed(a)) { left++; continue; }
+      if (simple(a) && a.when !== 'close' && a.rule.kind !== 'script') {
+        const r = a.rule, cross = r.cross; let was = m.price, line = m.line, prev = last;
+        for (let i = first; i < bars.length && !hit; i++) {
+          const c = bars[i]!; if (c.time >= end) break; const same = c.time === prev.time, high = !same || c.high > prev.high ? c.high : c.close, low = !same || c.low < prev.low ? c.low : c.close, value = r.kind === 'price' ? r.value as number : r.kind === 'drawing' ? edgesAt(r, i, place)?.top : undefined;
+          if (was !== undefined && line !== undefined && value !== undefined && a.bar !== c.time && ((cross !== 'down' && crossed('up', was, line, high, value)) || (cross !== 'up' && crossed('down', was, line, low, value)))) hit = { bar: c, price: value };
+          was = c.close; line = value; prev = c;
+        }
+      } else {
+        const all = bars.flatMap((b, i) => b.time > closed && b.time <= done && b.time < end ? [i] : []), some = all.slice(-BACK); if (some.length < all.length) left++;
+        for (const [n, i] of some.entries()) { if (a.bar !== bars[i]!.time && this.#holds(a, bars.slice(Math.max(0, i + 1 - Math.max(t.size, 3)), i + 1))) { hit = { bar: bars[i]!, price: bars[i]!.close }; break; } if (n % 20 === 19) await new Promise(r => setTimeout(r)); }
+      }
+      if (hit) { hits++; this.#late.push({ t, a, ...hit, from: miss.from, to }); } else if (short) left++;
+    }
+    if (t.miss === miss) t.miss = undefined;
+    if (hits) this.#flush ??= setTimeout(() => this.#tellLate(), 1500);
+    if (!list.length || !hits && to - miss.from < NAP) return;
+    // 几个品种一起断的，算同一次
+    const g = this.#gap, same = g && miss.from <= g.to && to - g.to < 60_000; this.#gap = same ? { from: Math.min(g.from, miss.from), to, hits: g.hits + hits, left: g.left + left } : { from: miss.from, to, hits, left };
+    console.info(`提醒中断过：${t.symbol} ${interval}，${clockText(miss.from)} 到 ${clockText(to)}，到过价 ${hits} 条，没法补查 ${left} 条`); this.#later ??= setTimeout(() => { this.#later = undefined; this.#tell(); }, 300);
+  }
+  /** 补报。这期间已经正常响过、停用或改过的就不报了 */
+  #tellLate() {
+    this.#flush = undefined; const list = this.#late.splice(0).flatMap(l => { const a = l.t.gone ? undefined : this.#on(l.t).find(x => x.id === l.a.id); return a && a.hit === l.a.hit && a.rule === l.a.rule && a.also === l.a.also ? [{ ...l, a }] : []; }), many = list.length > MANY;
+    for (const { a, bar, price, from, to } of list) this.#fire(a, bar, price, to - from < 90_000 ? `事后发现：行情断了 ${Math.max(1, Math.round((to - from) / 1000))} 秒，这期间到过` : `事后发现：${clockText(Math.max(bar.time, from))} 左右到过。${clockText(from)} 到 ${clockText(to)} 行情中断，没有在看`, many ? 'silent' : 'late', Math.max(bar.time, from));
+    if (!many || !list.some(l => inHours(l.a.hours, this.#now()))) return;
+    const title = `中断期间有 ${list.length} 条提醒到过价`, text = '在提醒的记录里能看到是哪几条'; void this.announce(title, text); this.away?.({ title, text, time: this.#now() }, list.some(l => l.a.away === true));
+  }
+  /** 还有没补查完的，先别当过期停掉 */
+  #waiting(id: string) { return this.#late.some(l => parentOf(l.a.id) === id) || [...this.#tracks.values()].some(t => t.miss && this.#on(t).some(a => parentOf(a.id) === id)); }
   /** 新加的提醒从现在开始看。脚本先算一遍，有错马上能看到 */
   #begin(t: Track) {
     const fresh = this.#on(t).filter(a => this.#memo.get(a.id)?.from === undefined);
@@ -193,6 +239,9 @@ export class Alerts {
     return true;
   }
   #candle(t: Track, c: Candle) {
+    // 刚睡醒时，行情可能比每秒的检查先到。先当成中断过，不然睡着时到的价会写成现在到的
+    if (this.#beat) { const now = Date.now(), ms = now - this.#beat; if (ms > NAP) { this.#beat = now; this.slept(ms); } }
+    t.seen = this.#now();
     if (!t.ready) { t.pending.push(c); return; }
     const last = t.bars.at(-1), same = last?.time === c.time; if (!this.#merge(t, c)) return;
     t.dirty = true;
@@ -213,9 +262,10 @@ export class Alerts {
   /** 每秒一次 */
   tick() {
     const now = this.#now();
-    for (const a of [...this.#all.values()]) if (a.on && a.until !== undefined && a.until <= now) { this.#save({ ...a, on: false }); this.#forget(a.id); this.#sync(); this.#tell(); }
+    for (const a of [...this.#all.values()]) if (a.on && a.until !== undefined && a.until <= now && !this.#waiting(a.id)) { this.#save({ ...a, on: false }); this.#forget(a.id); this.#sync(); this.#tell(); }
     for (const t of [...this.#tracks.values()]) {
       if (!t.ready) continue;
+      if (providersOf(t.symbol).every(p => this.#market.provider(p)?.status() === 'live')) t.seen = now;
       // 几个周期一起看的，开始时就已经穿过的不算，从现在开始看
       for (const a of this.#on(t)) if (isMixed(a) && !needsScript(a)) { const m = this.#memo.get(a.id); if (!m || m.based || !this.#whole(a)) continue; m.based = true; if (!a.held && hasEvent(a) && this.#holds(a, t.bars.filter(b => b.time <= t.closed))) this.#save({ ...a, held: true }); }
       if (t.dirty) { t.dirty = false; for (const a of this.#on(t)) if (!needsScript(a) && !simple(a) && a.when !== 'close') this.#live(t, a); }
@@ -247,10 +297,11 @@ export class Alerts {
       if (r.kind === 'drawing') { const place = placer(bars, intervalMs(a.interval)); return meets(r, (k, back) => { if (k === PRICE_LINE) return bars[n - 1 - back]?.close ?? NaN; const e = edgesAt(r, n - 1 - back, place); return (k === TOP_LINE ? e?.top : k === LOW_LINE ? e?.low : undefined) ?? NaN; }); }
       let rows: ReturnType<typeof compute> = [], from: number[] = [];
       // 同一个指标用在几个条件里只算一次
-      if (r.kind === 'indicator') { const k = JSON.stringify([r.code, r.params, r.feed]); rows = done.get(k) ?? compute(indicatorOf(r.code)!, timed, r.params, r.feed); done.set(k, rows); if (r.feed && [r.line, r.value, r.low].includes(SOURCE_LINE)) from = seriesOf(timed, r.feed); }
+      if (r.kind === 'indicator') { const k = JSON.stringify([r.code, r.params, r.feed]); rows = done.get(k) ?? compute(indicatorOf(r.code)!, timed, r.params, r.feed, this.#american(a.symbol)); done.set(k, rows); if (r.feed && [r.line, r.value, r.low].includes(SOURCE_LINE)) from = seriesOf(timed, r.feed); }
       return meets(r, (k, back) => typeof k === 'number' ? k : k === PRICE_LINE ? bars[n - 1 - back]?.close ?? NaN : r.kind === 'plot' ? lineOf(pieceOf(r)!, k)?.[n - 1 - back] ?? NaN : k === SOURCE_LINE ? from[n - 1 - back] ?? NaN : rows[n - 1 - back]?.[k] ?? NaN);
     }); } finally { for (const k of lent) outside.delete(k); }
   }
+  #american(id: SymbolId) { const i = this.#market.instrument(id); return !!i && isUsStock(i); }
   /** 离上次够久了，可以再触发 */
   #due(a: Alert, bar: number) { return a.when === 'minute' ? a.hit === undefined || this.#now() - a.hit >= 60_000 : a.bar !== bar; }
   #live(t: Track, a: Alert) {
@@ -286,14 +337,15 @@ export class Alerts {
     return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, k: string) => Object.hasOwn(v, k) ? String(v[k]) : all);
   }
 
-  #fire(a: Alert, bar: Candle, price: number, text = '') {
+  /** late 是事后补报的，silent 是补报的太多，另外合成一条通知 */
+  #fire(a: Alert, bar: Candle, price: number, text = '', how?: 'late' | 'silent', /** 事后才发现的，记到过价的时间，不记发现的时间 */ at = this.#now()) {
     const i = this.#market.instrument(a.symbol), loud = inHours(a.hours, this.#now()), title = `${i?.code ?? a.symbol} ${a.interval} ${a.name || alertText(a)}`.slice(0, 200), note = i ? this.#fill(a.note, i, a.interval, bar) : a.note;
-    const e = this.#store.addEvent({ alert: parentOf(a.id), symbol: a.symbol, interval: a.interval, time: this.#now(), price, title, text: [note || (a.name ? alertText(a) : ''), text].filter(Boolean).join('\n').slice(0, 2000), ...((!loud || a.popup === false) && { quiet: true as const }) });
+    const e = this.#store.addEvent({ alert: parentOf(a.id), symbol: a.symbol, interval: a.interval, time: at, price, title, text: [note || (a.name ? alertText(a) : ''), text].filter(Boolean).join('\n').slice(0, 2000), ...((!loud || a.popup === false || how === 'silent') && { quiet: true as const }) });
     this.#save({ ...a, hit: e.time, bar: bar.time, ...(isMixed(a) && { held: true as const }), ...(a.when === 'once' && { on: false }) });
     if (a.when === 'once') { this.#memo.delete(a.id); this.#sync(); }
     this.#tell(e);
-    if (!loud) return;
+    if (!loud || how === 'silent') return;
     this.away?.({ title, text: e.text, symbol: a.symbol, code: i?.code ?? a.symbol, interval: a.interval, price: price.toFixed(i?.pricePrecision ?? 2), time: e.time, event: e.id }, a.away === true);
-    void Promise.all([a.desktop === false ? '' : this.#notify({ title, text: [`现价 ${price.toFixed(i?.pricePrecision ?? 2)}`, e.text].filter(Boolean).join('\n'), sound: a.sound && !a.tone && this.#store.volume() > 0 }), a.sound && a.tone ? this.#play(a.tone, a.seconds ?? 3) : '']).then(all => { const err = all.filter(Boolean).join('。'); if (err !== this.#toast) { this.#toast = err; this.#tell(); } });
+    void Promise.all([a.desktop === false ? '' : this.#notify({ title, text: [how ? `到过 ${priceText(price, i?.pricePrecision ?? 2)}` : `现价 ${priceText(price, i?.pricePrecision ?? 2)}`, e.text].filter(Boolean).join('\n'), sound: a.sound && !a.tone && this.#store.volume() > 0 }), a.sound && a.tone ? this.#play(a.tone, a.seconds ?? 3) : '']).then(all => { const err = all.filter(Boolean).join('。'); if (err !== this.#toast) { this.#toast = err; this.#tell(); } });
   }
 }

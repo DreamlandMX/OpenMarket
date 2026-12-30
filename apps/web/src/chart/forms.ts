@@ -120,8 +120,7 @@ function draw({ ctx, chart, bounding: { width, height }, xAxis, yAxis }: Indicat
     if (c.marks) {
       const seen = all.map((a, n) => ({ ...a, n })).filter(({ x }) => x >= 0 && x <= width), digits = chart.getSymbol()?.pricePrecision ?? 2; if (!seen.length) return; ctx.globalAlpha = 1; ctx.font = `11px ${FONT}`; ctx.fillStyle = c.mute; ctx.textAlign = 'center';
       const high = seen.reduce((m, a) => a.b.high > m.b.high ? a : m), low = seen.reduce((m, a) => a.b.low < m.b.low ? a : m), mark = (a: typeof high, text: string, above: boolean) => { const w = ctx.measureText(text).width / 2 + 4, x = Math.min(width - w, Math.max(w, a.x)), near = seen.filter(o => Math.abs(o.x - x) < w + slot / 2).map(o => edges[o.n]!), top = Math.min(edges[a.n]!.top, ...near.map(e => e.top)), end = Math.max(edges[a.n]!.end, ...near.map(e => e.end));
-        // 那一边没地方就写到另一边
-        const up = above ? top >= 18 || end + 20 > height : end + 20 > height && top >= 18; ctx.textBaseline = up ? 'bottom' : 'top'; ctx.fillText(text, x, up ? top - 4 : end + 6); };
+        /* 两边都没地方就不写，写到另一边会以为是另一头的价 */ if (above ? top < 18 : end + 20 > height) return; const up = above; ctx.textBaseline = up ? 'bottom' : 'top'; ctx.fillText(text, x, up ? top - 4 : end + 6); };
       mark(high, `最高 ${high.b.high.toFixed(digits)}`, !yAxis.reverse); mark(low, `最低 ${low.b.low.toFixed(digits)}`, yAxis.reverse);
     }
     ctx.globalAlpha = 1; return;

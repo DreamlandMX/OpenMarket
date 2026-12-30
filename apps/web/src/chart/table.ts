@@ -1,5 +1,6 @@
+import { titleOf } from '../pine/library.ts';
 import type { Chart, KLineData } from 'klinecharts';
-import { indicatorOf, isSpread, lineName, scriptName, type Instrument, type Interval, type Script, type SymbolId } from '@om/shared';
+import { indicatorOf, isSpread, lineName, type Instrument, type Interval, type Script, type SymbolId } from '@om/shared';
 import type { Compared } from '../lib/compared.ts';
 import { fullStamp, isWhole } from '../lib/dates.ts';
 import { compact, fixed, signed, tone } from '../lib/labels.ts';
@@ -39,7 +40,7 @@ export function groupsOf(s: Source): Group[] {
   });
   const pine = s.scripts.filter(x => x.on && !x.hidden).flatMap((x): Group[] => {
     const r = s.result(x.id), plots = r ? plotsOf(r) : []; if (!plots.length) return [];
-    return [{ key: x.id, name: scriptName(x.source), title: scriptName(x.source), columns: plots.map(l => ({ key: l.key, name: l.title || '数值' })), row: at => pick(s.script(x.id, at)) }];
+    return [{ key: x.id, name: titleOf(x.source), title: titleOf(x.source), columns: plots.map(l => ({ key: l.key, name: l.title || '数值' })), row: at => pick(s.script(x.id, at)) }];
   });
   return [main, ...compare, ...own, ...pine];
 }

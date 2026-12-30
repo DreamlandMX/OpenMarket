@@ -14,8 +14,8 @@ const SETTINGS = [
   { name: 'default_qty_type', type: 'string', title: '每次下单', options: ['fixed', 'cash', 'percent_of_equity'], names: ['固定数量', '固定金额', '资金的百分比'], tooltip: '脚本下单时自己写了数量的，以脚本为准' },
   { name: 'default_qty_value', type: 'float', title: '下单量', min: 0 },
   { name: 'commission_type', type: 'string', title: '手续费算法', options: ['percent', 'cash_per_contract', 'cash_per_order'], names: ['按成交金额的百分比', '每一份收固定金额', '每次成交收固定金额'] },
-  { name: 'commission_value', type: 'float', title: '手续费', min: 0, tooltip: '开仓和平仓各收一次。按百分比时，填 0.1 就是 0.1%' },
-  { name: 'slippage', type: 'int', title: '滑点', min: 0, max: 100_000, tooltip: '成交价比理想价格差几个最小价位' },
+  { name: 'commission_value', type: 'float', title: '手续费（% 或美元，看上一行）', min: 0, tooltip: '开仓和平仓各收一次。按百分比时，填 0.1 就是 0.1%' },
+  { name: 'slippage', type: 'int', title: '滑点（几个最小价位）', min: 0, max: 100_000, tooltip: '成交价比理想价格差几个最小价位' },
 ] as const;
 const good = (s: typeof SETTINGS[number], v: unknown) => 'options' in s ? (s.options as readonly unknown[]).includes(v) : typeof v === 'number' && Number.isFinite(v) && v >= s.min && v <= ('max' in s ? s.max : 1e15) && (s.type !== 'int' || Number.isInteger(v));
 /** 改过的设置，运行时盖过脚本里写的 */
@@ -29,6 +29,29 @@ export function settingsOf(config: Any, declared: Any, saved: Record<string, unk
   });
 }
 
+/** 钱不够付手续费和浮亏时，引擎会强制平掉一点点。那不是一笔交易，并回原来那一笔，不然笔数和胜率都会被带偏 */
+const CALL = 'Margin call';
+export function joinCalls(all: readonly Deal[]): Deal[] {
+  if (!all.some(d => d.exitName === CALL)) return [...all];
+  const key = (d: Deal) => `${d.buy} ${d.name} ${d.entryAt} ${d.entry}`, homes = new Map<string, Deal>(), out: Deal[] = [];
+  for (const d of all) if (d.exitName !== CALL) { const own = { ...d }; if (!homes.has(key(d))) homes.set(key(d), own); out.push(own); }
+  for (const d of all) if (d.exitName === CALL) {
+    const home = homes.get(key(d)); if (!home) { const own = { ...d, exitName: '保证金不够，被强制平仓' }; homes.set(key(d), own); out.push(own); continue; }
+    home.size += d.size; home.profit += d.profit; home.fee += d.fee; home.percent = home.profit / Math.abs(home.entry * home.size) * 100;
+    // 全是被强制平掉的，就算到最后那一次
+    if (home.exitAt !== undefined && d.exitAt! > home.exitAt) Object.assign(home, { exit: d.exit, exitAt: d.exitAt, exitTime: d.exitTime });
+  }
+  return out.sort((a, b) => Number(a.exitAt === undefined) - Number(b.exitAt === undefined) || (a.exitAt ?? 0) - (b.exitAt ?? 0));
+}
+/** 脚本下单时自己写了数量，改“每次下单”没有用 */
+export const ownQty = (source: string) => /strategy\.(?:entry|order)\s*\([^\n]*?(?:\bqty\s*=|,\s*strategy\.(?:long|short)\s*,(?!\s*\w+\s*=))/.test(source);
+/** 每次只用了本金的很小一部分，盈亏看着就像没有。返回一般买多少、占百分之几；正常的是 undefined */
+export function tinyBet(b: Pick<Backtest, 'deals' | 'capital'>): { size: number; share: number } | undefined {
+  const all = b.deals.map(d => ({ size: d.size, share: Math.abs(d.entry * d.size) / b.capital * 100 })).sort((x, y) => x.share - y.share), mid = all[all.length >> 1]; return mid && mid.share < 20 ? mid : undefined;
+}
+/** 给手续费留 1% */
+export const WHOLE = { '@default_qty_type': 'percent_of_equity', '@default_qty_value': 99 } as const;
+
 /** equity 是每根 K 线收盘时的资金，bars 是每根 K 线的开盘时间 */
 export function backtestOf(s: Any, equity: number[], times: number[], close: number): Backtest {
   const deal = (t: Any, open: boolean): Deal => {
@@ -36,13 +59,14 @@ export function backtestOf(s: Any, equity: number[], times: number[], close: num
     return { buy, name: text(t.entry_comment) || text(t.entry_id), size, entry: t.entry_price, entryAt: t.entry_bar_index, entryTime: times[t.entry_bar_index] ?? t.entry_time,
       ...(!open && { exitName: text(t.exit_comment) || text(t.exit_id), exit: t.exit_price, exitAt: t.exit_bar_index, exitTime: times[t.exit_bar_index] ?? t.exit_time }), profit, percent: profit / Math.abs(t.entry_price * size) * 100, fee };
   };
-  const closed = (s.closedtrades as Any[]).map(t => deal(t, false)), open = (s.opentrades as Any[]).map(t => deal(t, true)), capital = s.initial_capital as number;
+  const deals = joinCalls([...(s.closedtrades as Any[]).map(t => deal(t, false)), ...(s.opentrades as Any[]).map(t => deal(t, true))]), closed = deals.filter(d => d.exit !== undefined), open = deals.filter(d => d.exit === undefined), capital = s.initial_capital as number;
   const line = Float64Array.from(equity); if (line.length) line[line.length - 1] = capital + s.netprofit + s.openprofit;
+  const joined = deals.length < s.closedtrades.length + s.opentrades.length, sum = (all: Deal[], way: 1 | -1) => all.reduce((n, d) => n + Math.max(0, d.profit * way), 0);
   const has = closed.length + open.length > 0;
   return {
-    capital, currency: text(s.account_currency), net: s.netprofit, open: s.openprofit, gross: s.grossprofit, loss: Math.abs(s.grossloss), drawdown: s.max_drawdown, drawdownPercent: s.max_drawdown_percent_value,
-    wins: s.wintrades, losses: s.losstrades, evens: s.eventrades, fees: [...closed, ...open].reduce((a, d) => a + d.fee, 0), free: !(Number(s.config.commission_value) > 0) && !(Number(s.config.slippage) > 0),
-    ...(has && { hold: finite(s.buy_and_hold_pnl), holdPercent: finite(s.buy_and_hold_per_gain) }), from: times[0] ?? 0, to: times.at(-1) ?? 0, bars: times.length, times: Float64Array.from(times), equity: line, deals: [...closed, ...open],
+    capital, currency: text(s.account_currency), net: s.netprofit, open: s.openprofit, gross: joined ? sum(closed, 1) : s.grossprofit, loss: joined ? sum(closed, -1) : Math.abs(s.grossloss), drawdown: s.max_drawdown, drawdownPercent: s.max_drawdown_percent_value,
+    wins: joined ? closed.filter(d => d.profit > 0).length : s.wintrades, losses: joined ? closed.filter(d => d.profit < 0).length : s.losstrades, evens: joined ? closed.filter(d => d.profit === 0).length : s.eventrades, fees: [...closed, ...open].reduce((a, d) => a + d.fee, 0), free: !(Number(s.config.commission_value) > 0) && !(Number(s.config.slippage) > 0),
+    ...(has && { hold: finite(s.buy_and_hold_pnl), holdPercent: finite(s.buy_and_hold_per_gain) }), from: times[0] ?? 0, to: times.at(-1) ?? 0, bars: times.length, times: Float64Array.from(times), equity: line, deals,
   };
 }
 

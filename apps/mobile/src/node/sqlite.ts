@@ -11,8 +11,10 @@ export async function open(): Promise<string> {
   // 用不到需要特殊响应头的那种存储，关掉它的提示
   (globalThis as any).sqlite3ApiConfig = { disable: { vfs: { opfs: true, 'opfs-wl': true } } };
   lib = await init();
-  for (let n = 0; ; n++) try { pool = await lib.installOpfsSAHPoolVfs({ name: 'openmarket', directory: '/openmarket', initialCapacity: 8, ...(n && { forceReinitIfPreviouslyFailed: true }) }); return lib.version.libVersion; } catch (e) { if (n >= 8) throw e; await new Promise(r => setTimeout(r, 400)); }
+  for (let n = 0; ; n++) try { pool = await lib.installOpfsSAHPoolVfs({ name: 'openmarket', directory: '/openmarket', initialCapacity: 8, ...(n && { forceReinitIfPreviouslyFailed: true }) }); /* 换新文件时坏的还留着，要多备几个位置 */ await pool.reserveMinimumCapacity(16); return lib.version.libVersion; } catch (e) { if (n >= 8) throw e; await new Promise(r => setTimeout(r, 400)); }
 }
+/** 现在存着哪几个数据库文件 */
+export const shelf = { names: () => pool!.getFileNames(), drop: (path: string) => { pool!.unlink(path); } };
 /** 测试时只用内存 */
 export async function openMemory() { lib = await init(); }
 
@@ -33,7 +35,8 @@ export class DatabaseSync {
     if (path !== ':memory:' && !pool) throw new Error('这里存不了文件');
     this.#db = path === ':memory:' ? new lib.oo1.DB(':memory:') : new pool!.OpfsSAHPoolDb(path);
   }
-  exec(sql: string) { this.#db.exec(sql); }
+  /** 空间满了时数据库已经自己撤回，再撤一次会报错，把真正的原因盖住 */
+  exec(sql: string) { if (sql === 'ROLLBACK' && lib!.capi.sqlite3_get_autocommit(this.#db)) return; this.#db.exec(sql); }
   /** 同一句只编译一次。写几千根 K 线时差很多 */
   prepare(sql: string): Statement { let s = this.#kept.get(sql); if (!s) this.#kept.set(sql, s = new Statement(this.#db, sql)); return s; }
   close() { for (const s of this.#kept.values()) s.finalize(); this.#kept.clear(); this.#db.close(); }

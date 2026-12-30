@@ -1,8 +1,10 @@
 import { sectionTitle, isExternalRow } from '@om/shared';
 import { Fragment, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { isSpread } from '@om/shared';
-import { GRADE_LABEL, type Tech } from '@om/shared';
+import { dividendOf, GRADE_LABEL, isUsStock, lastYear, nextReport, type Company, type Tech } from '@om/shared';
+import { useCompanies } from '../lib/companies.ts';
 import type { Instrument, Notes, Quote, SymbolId, WatchList } from '@om/shared';
+import { useGone } from '../lib/reach.ts';
 import { getQuotes } from '../lib/api.ts';
 import { extName, useExt, useSession } from '../lib/closes.ts';
 import { useElsewhere } from '../lib/elsewhere.ts';
@@ -21,9 +23,12 @@ import { toStart } from '../ui/stick.ts';
 import { NoteDialog, PickBar } from './Watchlist.tsx';
 import { usePicks, WatchMenu, type RowActs } from './WatchMenu.tsx';
 
-type Key = 'name' | 'last' | 'diff' | 'pct' | 'high' | 'low' | 'place' | 'turnover' | 'funding' | TechKey;
+type Key = Firm | 'name' | 'last' | 'diff' | 'pct' | 'high' | 'low' | 'place' | 'turnover' | 'funding' | TechKey;
+type Firm = 'cap' | 'pe' | 'yield' | 'due';
+const firmOf = (c: Company | null | undefined, last: number | undefined, k: Firm): number | string | undefined => { if (!c) return undefined; if (k === 'due') return c.profile && nextReport(c.profile, Date.now()); if (!last) return undefined; const eps = lastYear(c, 'eps'), pay = dividendOf(c); return k === 'cap' ? c.shares && c.shares * last : k === 'pe' ? eps && eps > 0 ? last / eps : undefined : pay && pay / last * 100; };
 type TechKey = 'week' | 'month' | 'ytd' | 'year' | 'rsi' | 'score';
-const COLUMNS: [Key, string, string][] = [['last', '最新价', ''], ['diff', '涨跌', '和 24 小时前比'], ['pct', '涨跌幅', '和 24 小时前比'], ['high', '24h 最高', 'Hyperliquid 不提供'], ['low', '24h 最低', 'Hyperliquid 不提供'], ['place', '高低位置', '现价在 24 小时最低和最高之间的位置，最右边就是最高'], ['turnover', '24h 成交额', '按计价货币'], ['funding', '资金费率', '换算成每 8 小时。正数是多头付给空头'], ['week', '一周', '比 7 天前'], ['month', '一个月', '比 30 天前'], ['ytd', '今年以来', '比去年最后一天。今年才上市的没有'], ['year', '一年', '比 365 天前。上市不到一年的没有'], ['rsi', 'RSI', '日线，14 根。70 以上是超买，30 以下是超卖'], ['score', '技术评级', '日线，十几条均线和十一个震荡指标投票的结果']];
+const COLUMNS: [Key, string, string][] = [['last', '最新价', ''], ['diff', '涨跌', '和 24 小时前比'], ['pct', '涨跌幅', '和 24 小时前比'], ['high', '24h 最高', 'Hyperliquid 不提供'], ['low', '24h 最低', 'Hyperliquid 不提供'], ['place', '高低位置', '现价在 24 小时最低和最高之间的位置，最右边就是最高'], ['turnover', '24h 成交额', '按计价货币'], ['funding', '资金费率', '换算成每 8 小时。正数是多头付给空头'], ['week', '一周', '比 7 天前'], ['month', '一个月', '比 30 天前'], ['ytd', '今年以来', '比去年最后一天。今年才上市的没有'], ['year', '一年', '比 365 天前。上市不到一年的没有'], ['rsi', 'RSI', '日线，14 根。70 以上是超买，30 以下是超卖'], ['score', '技术评级', '日线，十几条均线和十一个震荡指标投票的结果'], ['cap', '市值', '现价乘总股本，只有美股'], ['pe', '市盈率', '现价除以最近四个季度的每股收益。亏损的没有'], ['yield', '股息率', '近一年分红除以现价'], ['due', '下次财报', '按去年同一季推算，可能差几天']];
+const FIRM = new Set<string>(['cap', 'pe', 'yield', 'due']);
 const TECH = new Set<string>(['week', 'month', 'ytd', 'year', 'rsi', 'score']), COLS = 'om.watchcols';
 const SORT = 'om.watchpage', EVERY = 15_000;
 const placeOf = (q: Quote) => q.high !== undefined && q.low !== undefined && q.high > q.low ? Math.min(100, Math.max(0, (q.last - q.low) / (q.high - q.low) * 100)) : undefined;
@@ -46,9 +51,10 @@ export function WatchPage({ list, acts, active, notes, onNotes, look, onLook, on
   // 价格一直在变，每几秒才重排一次
   const [, tick] = useState(0); useEffect(() => { const t = setInterval(() => tick(n => n + 1), 4000); return () => clearInterval(t); }, []);
   const ids = list.items.filter(id => !id.startsWith('#')), { rows: techs, left, error: bad } = useTechs(ids, columns.some(c => TECH.has(c[0])));
+  const firms = useCompanies(ids.filter(id => { const i = instruments.get(id); return i && isUsStock(i); }), columns.some(c => FIRM.has(c[0])));
   const quoteOf = (id: SymbolId): Quote | undefined => { const live = feed.quotes.get(id), old = board[id]; return live ? { ...old, ...live } : old; };
   const valueOf = (id: string): number | string | undefined => {
-    const i = instruments.get(id); if (sort?.by === 'name') return i?.code ?? codeOf(id); if (sort && TECH.has(sort.by)) return techs[id]?.[sort.by as TechKey]; const q = quoteOf(id); if (!i || !q) return undefined; const d = dayMove(i, q);
+    const i = instruments.get(id); if (sort?.by === 'name') return i?.code ?? codeOf(id); if (sort && TECH.has(sort.by)) return techs[id]?.[sort.by as TechKey]; const q = quoteOf(id); if (sort && FIRM.has(sort.by)) return firmOf(firms[id], q?.last, sort.by as Firm); if (!i || !q) return undefined; const d = dayMove(i, q);
     return sort?.by === 'last' ? q.last : sort?.by === 'diff' ? d : sort?.by === 'pct' ? d === undefined || isSpread(i.id) ? undefined : d / q.prev : sort?.by === 'high' ? q.high : sort?.by === 'low' ? q.low : sort?.by === 'place' ? placeOf(q) : sort?.by === 'turnover' ? i.legs ? undefined : q.turnover : fundingOf(q);
   };
   const { group } = look; useIndustries(ids, group === 'industry');
@@ -71,20 +77,20 @@ export function WatchPage({ list, acts, active, notes, onNotes, look, onLook, on
       <thead><tr>{([['name', '品种', ''], ...columns] as typeof COLUMNS).flatMap(([k, name, tip]) => { const on = sort?.by === k, cell = <th key={k} title={tip || undefined} aria-sort={on ? sort.down ? 'descending' : 'ascending' : undefined}><button onClick={() => setSort(on ? sort.down === (k !== 'name') ? { by: k, down: !sort.down } : null : { by: k, down: k !== 'name' })}>{name}{on && <Icon name={sort.down ? 'down' : 'up'} />}</button></th>; return k === 'pct' ? [cell, <th key="ext" className="plain"><Ext /></th>] : [cell]; })}<th className="plain memoed">备注</th><th aria-label="操作" /></tr></thead>
       <tbody>{lines.map(({ id, at }) => {
         if (id.startsWith('#')) { hidden = shut.includes(id); const { count, avg } = mean(at); return <tr key={id} className="wgroup" onContextMenu={open(id)}><td className="stick" colSpan={span}><button aria-expanded={!hidden} onClick={e => { toStart(e.currentTarget); turn(id); }}><Icon name={hidden ? 'right' : 'down'} /><b>{sectionTitle(id)}</b><span className="mute">{count} 个</span>{avg !== undefined && <span className={tone(avg)}>平均 {signed(avg)}%</span>}</button></td></tr>; }
-        return hidden ? null : <Row key={id} columns={columns} tech={techs[id]} id={id} instrument={instruments.get(id)} old={board[id]} on={id === active} flag={flags[id]} note={notes[id]} picked={picks.has(id)} onMenu={open(id)} onPick={e => { if (!picks.click(id, e)) go(id); }} onRemove={() => onRemove([id])} />;
+        return hidden ? null : <Row key={id} columns={columns} firm={firms[id]} tech={techs[id]} id={id} instrument={instruments.get(id)} old={board[id]} on={id === active} flag={flags[id]} note={notes[id]} picked={picks.has(id)} onMenu={open(id)} onPick={e => { if (!picks.click(id, e)) go(id); }} onRemove={() => onRemove([id])} />;
       })}</tbody></table></div>}
     {picks.chosen.length > 0 && <PickBar count={picks.chosen.length} onMenu={(x, y) => setMenu({ id: picks.chosen[0]!, x, y, ids: picks.chosen })} onClear={picks.clear} />}
     {menu && (menu.id.startsWith('#') ? <ContextMenu key={`${menu.id} ${menu.x} ${menu.y}`} x={menu.x} y={menu.y} label={`分组 ${sectionTitle(menu.id)}`} onClose={() => setMenu(null)} items={[{ icon: 'plus', label: '添加品种', run: () => add(group ? undefined : menu.id) }, shut.includes(menu.id) ? { icon: 'down', label: '展开', run: () => turn(menu.id) } : { icon: 'right', label: '收起', run: () => turn(menu.id) }]}><h3>{sectionTitle(menu.id)}</h3></ContextMenu>
-      : <WatchMenu key={`${menu.id} ${menu.x} ${menu.y}`} ids={menu.ids} x={menu.x} y={menu.y} acts={acts} noted={!!notes[menu.id]} onNote={setNoting} onAdd={() => add(menu.id)} onLeave={leave} onClose={() => setMenu(null)} />)}
+      : <WatchMenu key={`${menu.id} ${menu.x} ${menu.y}`} ids={menu.ids} x={menu.x} y={menu.y} acts={acts} noted={!!notes[menu.id]} fixed={!!sort || !!group} onNote={setNoting} onAdd={() => add(menu.id)} onLeave={leave} onClose={() => setMenu(null)} />)}
   </dialog>
     {noting && <NoteDialog key={noting} code={instruments.get(noting)?.code ?? codeOf(noting)} value={notes[noting] ?? ''} onSave={v => { const { [noting]: _, ...rest } = notes; onNotes(v ? { ...rest, [noting]: v } : rest); }} onClose={() => setNoting(null)} />}
   </>;
 }
 const Ext = () => <>{extName(useSession().phase)}</>;
-function Row({ columns, tech, id, instrument: i, old, on, flag, note, picked, onMenu, onPick, onRemove }: { columns: typeof COLUMNS; /** null 是算不出来，没有的是还在算 */ tech: Tech | null | undefined; picked: boolean; onMenu: (e: MouseEvent) => void; id: SymbolId; instrument: Instrument | undefined; old: Quote | undefined; on: boolean; flag: string | undefined; note: string | undefined; onPick: (e: MouseEvent) => void; onRemove: () => void }) {
-  const live = useQuote(id), q = live ? { ...old, ...live } : old, ext = useExt(i ?? { id } as Instrument, q?.last, !!i), none = <span className="mute">无</span>, code = i?.code ?? codeOf(id);
+function Row({ columns, firm, tech, id, instrument: i, old, on, flag, note, picked, onMenu, onPick, onRemove }: { columns: typeof COLUMNS; /** null 是没有资料，没有的是还在取 */ firm: Company | null | undefined; /** null 是算不出来，没有的是还在算 */ tech: Tech | null | undefined; picked: boolean; onMenu: (e: MouseEvent) => void; id: SymbolId; instrument: Instrument | undefined; old: Quote | undefined; on: boolean; flag: string | undefined; note: string | undefined; onPick: (e: MouseEvent) => void; onRemove: () => void }) {
+  const live = useQuote(id), q = live ? { ...old, ...live } : old, ext = useExt(i ?? { id } as Instrument, q?.last, !!i), none = <span className="mute">无</span>, code = i?.code ?? codeOf(id), why = useGone(id);
   const drop = <td><button className="b ic" aria-label={`从自选移除 ${code}`} title="从自选移除" onClick={onRemove}><Icon name="close" /></button></td>;
-  if (!i) return <tr className={picked ? 'picked' : ''} onContextMenu={onMenu}><td><div className="sname"><button disabled><Badge code={code} /><span><b>{code}</b><small>{isExternalRow(id) ? '暂无独立行情' : '已下架或暂时不可用'}</small></span></button></div></td><td colSpan={columns.length + (columns.some(c => c[0] === 'pct') ? 2 : 1)} />{drop}</tr>;
+  if (!i) return <tr className={picked ? 'picked' : ''} onContextMenu={onMenu}><td><div className="sname"><button disabled><Badge code={code} /><span><b>{code}</b><small>{isExternalRow(id) ? '暂无独立行情' : why}</small></span></button></div></td><td colSpan={columns.length + (columns.some(c => c[0] === 'pct') ? 2 : 1)} />{drop}</tr>;
   const d = dayMove(i, q), t = tone(d ?? 0), place = q && placeOf(q), funding = q && fundingOf(q);
   return <tr className={`${on ? 'on' : ''} ${picked ? 'picked' : ''}`} onContextMenu={onMenu}><td><div className="sname">{flag && <i className="wflag" style={{ background: `var(--flag-${flag})` }} />}<button onClick={onPick} title={`打开 ${code}`}><Badge code={code} id={id} /><span><b>{code}</b><small>{i.name !== code && `${i.name} · `}{KIND_LABEL[i.kind]} · {sourceOf(id)}</small></span></button></div></td>
     {columns.map(([k]) => {
@@ -92,6 +98,7 @@ function Row({ columns, tech, id, instrument: i, old, on, flag, note, picked, on
       if (k === 'pct') return <Fragment key={k}><td className={t}>{d === undefined ? '—' : percentOf(i, d, q!.prev) || none}</td><td className={tone(ext ?? 0)}>{ext === undefined ? '' : `${signed(ext)}%`}</td></Fragment>;
       if (k === 'high' || k === 'low') return <td key={k}>{q?.[k] === undefined ? none : fixed(q[k], i.pricePrecision)}</td>; if (k === 'place') return <td key={k}>{place === undefined ? none : <span className="wplace" role="img" aria-label={`${Math.round(place)}%`} title={`${Math.round(place)}%`}><i style={{ left: `${place}%` }} /></span>}</td>;
       if (k === 'turnover') return <td key={k}>{q && !i.legs ? compact(q.turnover) : none}</td>; if (k === 'funding') return <td key={k} className={funding === undefined ? '' : tone(funding)}>{funding === undefined ? none : `${signed(funding, 4)}%`}</td>;
+      if (FIRM.has(k)) { const v = firmOf(firm, q?.last, k as Firm); return <td key={k}>{!isUsStock(i) ? none : firm === undefined ? <span className="mute">在取</span> : v === undefined ? none : typeof v === 'string' ? v : k === 'cap' ? compact(v) : k === 'pe' ? fixed(v, 1) : `${fixed(v, 2)}%`}</td>; }
       const v = i.legs && isSpread(i.id) && k !== 'rsi' && k !== 'score' ? undefined : tech?.[k as TechKey]; if (v === undefined) return <td key={k}>{tech === undefined ? <span className="mute">在算</span> : none}</td>;
       return k === 'rsi' ? <td key={k}>{fixed(v, 1)}</td> : k === 'score' ? <td key={k} className={tone(tech!.grade ?? 0)}>{GRADE_LABEL[tech!.grade!]}</td> : <td key={k} className={tone(v)}>{signed(v)}%</td>;
     })}<td className="memoed" title={note}>{note}</td>{drop}</tr>;

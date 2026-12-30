@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Candle, Instrument } from '@om/shared';
-import { BARS as MOST, fillsOf, isStrategy } from './backtest.ts';
+import { BARS as MOST, fillsOf, isStrategy, joinCalls, ownQty, tinyBet, WHOLE } from './backtest.ts';
+import type { Deal } from './result.ts';
 import { infoOf, pack } from './market.ts';
 import { runScript, type Fetch } from './run.ts';
 import { SAMPLES } from './samples.ts';
@@ -78,3 +79,16 @@ it('示例的止损价是按自己的开仓价算的', async () => {
   for (const d of stops) { const dir = d.buy ? 1 : -1, stop = d.entry * (1 - dir * 0.01); expect((d.exit! - stop) * dir).toBeLessThan(0.011); expect(d.exitAt).toBeGreaterThan(d.entryAt); }
 });
 it('认出策略脚本', () => { expect(SAMPLES.map(isStrategy)).toEqual([false, false, false, true]); expect(isStrategy('// strategy("x")\nindicator("a")\nstrategy.entry("b")')).toBe(false); expect(MOST).toBe(10_000); });
+
+it('钱不够被强制平掉的一点点，并回原来那一笔，不算一笔交易', async () => {
+  const flip = (part: number) => run(`strategy("t", initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=${part}, commission_type=strategy.commission.percent, commission_value=0.05)\n${head}if up\n    strategy.entry("L", strategy.long)\nif dn\n    strategy.entry("S", strategy.short)`), r = await flip(100), done = r.deals.filter(d => d.exit !== undefined);
+  expect(r.deals.some(d => d.exitName === 'Margin call')).toBe(false); expect(new Set(r.deals.map(d => d.entryAt)).size).toBe(r.deals.length); expect(r.wins + r.losses + r.evens).toBe(done.length);
+  expect(done.reduce((n, d) => n + d.profit, 0) + r.deals.filter(d => d.exit === undefined).reduce((n, d) => n + d.profit, 0)).toBeCloseTo(r.net + r.open, 4);
+  const d = (v: Partial<Deal>): Deal => ({ buy: true, name: 'L', size: 1, entry: 100, entryAt: 1, entryTime: 1, profit: 10, percent: 10, fee: 1, exitName: 'S', exit: 110, exitAt: 9, exitTime: 9, ...v }), call = d({ size: 0.01, profit: -0.02, fee: 0.01, exit: 98, exitAt: 3, exitTime: 3, exitName: 'Margin call' });
+  const [one, ...none] = joinCalls([call, d({})]); expect(none).toEqual([]); expect(one).toMatchObject({ exit: 110, exitAt: 9, exitName: 'S' }); expect(one!.size).toBeCloseTo(1.01); expect(one!.profit).toBeCloseTo(9.98); expect(one!.fee).toBeCloseTo(1.01);
+  expect(joinCalls([call, { ...call, exitAt: 5, exit: 90 }])).toMatchObject([{ exitAt: 5, exit: 90, exitName: '保证金不够，被强制平仓' }]);
+});
+it('每次只买很小一部分时说出来；脚本自己写了数量的认得出来', async () => {
+  const src = `strategy("t", initial_capital=1000000)\n${head}if up\n    strategy.entry("L", strategy.long)\nif dn\n    strategy.close("L")`, small = await run(src), full = await run(src, WHOLE); expect(tinyBet(small)).toMatchObject({ size: 1 }); expect(tinyBet(small)!.share).toBeLessThan(1); expect(tinyBet(full)).toBeUndefined();
+  expect(['strategy.entry("L", strategy.long)', 'strategy.entry("L", strategy.long, comment="a")', 'strategy.entry("L", strategy.long, 5)', 'strategy.entry("L", strategy.long, qty = 5)', 'strategy.order("L", strategy.short, n * 2)'].map(ownQty)).toEqual([false, false, true, true, true]);
+});

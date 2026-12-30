@@ -2,7 +2,7 @@ import { inviteText, readInvite, readPair, pairText, relayHost, relayUrl, SYNC_O
 import type { Images } from '../images.ts';
 import type { SyncRow } from '../db/store.ts';
 import { Box, newSecret, toBytes, toText, type Sealed } from './box.ts';
-import { addTabs, apply, collect, extraTabs, foreign, meet, partOf, rename, type Change, type Home, type Told } from './parts.ts';
+import { addTabs, apply, collect, extraTabs, foreign, meet, mergeList, partOf, rename, type Change, type Home, type Told } from './parts.ts';
 
 /** 存在本机数据库里，不进备份。cursor 是收到中转的第几条了，fresh 是还没有对过第一次 */
 interface Saved { host: string; secret: string; cursor: number; fresh: boolean; last?: number; /** 上次用的版本认识到哪一代的内容 */ knows?: number; /** 新建时才有，建好就去掉 */ code?: string; make?: boolean; /** 自己的中转的开通码，请朋友时用 */ invite?: string; /** 今天送了几批、连了几次，重开软件也接着算 */ day?: Day }
@@ -28,7 +28,7 @@ export class Sync {
   #clock() { return (this.#tools.clock ?? Date.now)() + this.#ahead; }
 
   get state(): SyncState {
-    const s = this.#saved; if (!s) return SYNC_OFF; let left = 0, held = this.#big.size; for (const r of this.#rows.values()) { if (r.dirty && !this.#big.has(r.key)) left++; if (r.wait !== null && partOf(r.key)[0] !== 'img') held++; }
+    const s = this.#saved; if (!s) return SYNC_OFF; let left = 0, held = this.#big.size; for (const r of this.#rows.values()) { if (r.dirty && !this.#big.has(r.key)) left++; if (r.wait !== null && !r.dirty && partOf(r.key)[0] !== 'img') held++; }
     return { on: true, phase: this.#phase, host: s.host, ...(this.#why && { why: this.#why }), ...(s.last && { last: s.last }), left, held, devices: this.#devices, ...(s.invite && !s.make && { invite: true }) };
   }
   /** 给别的设备扫的 */
@@ -96,7 +96,7 @@ export class Sync {
     if (m.t === 'who') { this.#devices = m.n; this.#tell(); return; }
     if (m.t === 'no') { if (m.why === 'clock') return this.#again(); if (m.why === 'busy') return this.#rest(); this.#drop(); this.#why = m.why; this.#phase = 'stopped'; this.#tell(); return; }
     if (m.t === 'ok') {
-      if (this.#sent?.n === m.n) { const done: SyncRow[] = []; for (const [key, at] of this.#sent.at) { const r = this.#rows.get(key); if (r?.dirty && r.at === at) done.push({ ...r, dirty: false }); } this.#keep(done); this.#sent = null; }
+      if (this.#sent?.n === m.n) { const done: SyncRow[] = []; for (const [key, at] of this.#sent.at) { const r = this.#rows.get(key); if (r?.dirty && r.at === at) done.push({ ...r, dirty: false, wait: null }); } this.#keep(done); this.#sent = null; }
       if (m.seq > s.cursor) s.cursor = m.seq; s.last = Date.now(); this.#save(); this.#phase = 'ready'; await this.#push(); this.#tell(); return;
     }
     // 有一条解不开就跳过它，别的照样用
@@ -124,6 +124,8 @@ export class Sync {
     for (const [key, value] of got) {
       const row = this.#rows.get(key), t = at.get(key)!;
       if (s.fresh) { const have = mine.get(key); if (value === null) { this.#rows.set(key, { key, value: null, at: t, dirty: false, wait: null }); continue; } changes.push({ key, value: have === undefined || have === value ? value : meet(key, have, value) }); theirs.set(key, value); continue; }
+      // 两边断网时都改过同一张自选表，一个一个品种合起来，哪边的都不丢
+      if (row?.dirty && value !== null && row.value !== null && row.value !== value && partOf(key)[0] === 'list') { changes.push({ key, value: mergeList(row.wait, row.value, value, row.at > t) }); theirs.set(key, value); continue; }
       // 从头重取时，处理过的不用再放一次；以前的版本不认识、丢掉的才放
       if (row && (row.at > t || row.at === t && (row.value !== null || row.wait !== null || value === null))) continue; changes.push({ key, value }); theirs.set(key, value);
     }
@@ -151,7 +153,7 @@ export class Sync {
     let mine = collect(this.#home); const now = Date.now(), back: Change[] = [];
     for (const [key, e] of this.#echo) { if (now > e.until) { this.#echo.delete(key); continue; } const have = mine.get(key) ?? null; if (have === e.was && have !== e.now) back.push({ key, value: e.now }); }
     if (back.length) { const { told } = apply(this.#home, back); for (const t of told) this.on(t); mine = collect(this.#home); }
-    const rows: SyncRow[] = [], change = (key: string, value: string | null) => { rows.push({ key, value, at: Math.max(this.#clock(), (this.#rows.get(key)?.at ?? 0) + 1), dirty: true, wait: null }); };
+    const rows: SyncRow[] = [], change = (key: string, value: string | null) => { const r = this.#rows.get(key); rows.push({ key, value, at: Math.max(this.#clock(), (r?.at ?? 0) + 1), dirty: true, /* 自选表记着上次两边一样时的样子，合并时要用 */ wait: r && partOf(key)[0] === 'list' ? r.dirty ? r.wait : r.value : null }); };
     for (const [key, value] of mine) if (this.#rows.get(key)?.value !== value) change(key, value); for (const [key, r] of this.#rows) if (r.value !== null && !mine.has(key) && !foreign(key, this.#home.kind)) change(key, null);
     if (rows.length) this.#keep(rows);
   }

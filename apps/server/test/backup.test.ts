@@ -12,7 +12,7 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'om-backup-')); store = new 
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
 it('每天一份，当天的更新，只留 30 天', () => {
-  for (let i = 0; i < 33; i++) { expect(b.save()).toBe(''); expect(b.save()).toBe(''); now += DAY; } const all = b.list(); expect(all).toHaveLength(30); expect(all[0]!.at).toBeGreaterThan(all[1]!.at); expect(all[0]).toMatchObject({ lists: 1, drawings: 1, scripts: 1, page: true, before: false });
+  for (let i = 0; i < 33; i++) { expect(b.save()).toBe(''); expect(b.save()).toBe(''); now += DAY; } expect(b.list().filter(x => x.id.startsWith('hour-'))).toHaveLength(24); const all = b.list().filter(x => x.id.startsWith('day-')); expect(all).toHaveLength(30); expect(all[0]!.at).toBeGreaterThan(all[1]!.at); expect(all[0]).toMatchObject({ lists: 1, drawings: 1, scripts: 1, page: true, before: false });
   expect(readdirSync(dir).some(n => n.endsWith('.tmp'))).toBe(false);
 });
 it('换回去：内容一样，换之前的另存一份，能再换回来', () => {
@@ -21,7 +21,7 @@ it('换回去：内容一样，换之前的另存一份，能再换回来', () =
   const before = b.list().find(x => x.before)!; now += 1000; b.restore(before.id); expect(store.dump()).toEqual(changed);
 });
 it('坏的备份不列出来也不能换，换到一半出错就全部不变', () => {
-  b.save(); writeFileSync(join(dir, 'day-2026-01-01.json'), '{坏'); expect(b.list()).toHaveLength(1); const was = store.dump(); expect(() => b.restore('day-2026-01-01')).toThrow('打不开'); expect(() => b.restore('../../x')).toThrow('打不开');
+  b.save(); writeFileSync(join(dir, 'day-2026-01-01.json'), '{坏'); expect(b.list().map(x => x.id.split('-')[0]).sort()).toEqual(['day', 'hour']); const was = store.dump(); expect(() => b.restore('day-2026-01-01')).toThrow('打不开'); expect(() => b.restore('../../x')).toThrow('打不开');
   expect(() => store.restore({ ...was, scripts: [{ id: 'a', item: '1' }, { id: 'a', item: '2' }] })).toThrow(); expect(store.dump()).toEqual(was);
 });
 it('存不了时说明原因，不影响别的', () => { const file = join(dir, 'f'); writeFileSync(file, ''); const bad = new Backups(store, join(file, 'x'), () => now); expect(bad.save()).not.toBe(''); expect(bad.error).not.toBe(''); expect(bad.list()).toEqual([]); });

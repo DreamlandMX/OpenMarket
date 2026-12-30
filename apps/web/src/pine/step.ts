@@ -104,6 +104,8 @@ export class Stepper extends Base {
     this.#keep ??= performance.now() - this.#start >= this.#limits.slow;
     // 策略每次都从头算
     if (!this.#keep || c.strategy) return null;
+    // 上一份存档不能再存进这一份里，不然一份套一份，每根新 K 线都多占一截内存
+    c._varSnapshot = undefined;
     // 行情由 PineTS 自己增减，不能一起还原
     return capture(c, [this, ...Object.values(this), c.data, ...Object.values(c.data), ...Object.values(c.data).map(s => s?.data), c.result, c.marketData, c.source, c._varSnapshot]);
   }

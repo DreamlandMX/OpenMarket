@@ -1,3 +1,5 @@
+import { scriptName } from '@om/shared';
+
 /** 自带的脚本，都是自己写的。加到图上就成了用户自己的一份，能改参数、样式和代码 */
 export type LibraryGroup = '形态识别' | '自动画线' | '策略';
 export interface LibraryItem { /** 收藏时记的，换了界面语言也不变 */ id: string; name: string; group: LibraryGroup; about: string; /** 搜索时也能匹配的叫法 */ alias: string; source: string }
@@ -31,7 +33,7 @@ const CLEAR = `    for old in line.all
         label.delete(old)
 `;
 const head = (title: string, more = '') => `//@version=6\nindicator("${title}", overlay=true${more})\n`;
-const plan = (title: string) => `//@version=6\nstrategy("${title}", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.05)\nshorts = input.bool(true, "也做空")\n`;
+const plan = (title: string) => `//@version=6\nstrategy("${title}", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=99, commission_type=strategy.commission.percent, commission_value=0.05)\nshorts = input.bool(true, "也做空")\n`;
 /** 一个信号做多，另一个做空或平仓 */
 const FLIP = `if goLong
     strategy.entry("多", strategy.long)
@@ -83,6 +85,7 @@ const CANDLES: [string, 'up' | 'down' | 'none', string][] = [
 const NOISY = new Set(['长下影线', '长上影线', '纺锤线', '十字星', '光头光脚阳线', '光头光脚阴线']);
 
 const candles = `${head('K 线形态', ', max_labels_count=500')}trendLen = input.int(50, "用多少根均线判断趋势", minval=5, maxval=200)
+most = input.int(15, "最多标几处，从最近的算起", minval=1, maxval=400)
 ${CANDLES.map(([name, side], i) => `on${i} = input.bool(${!NOISY.has(name)}, "${name}", group="${{ up: '看涨', down: '看跌', none: '中性' }[side]}")`).join('\n')}
 
 base = ta.sma(close, trendLen)
@@ -105,12 +108,18 @@ bearText = ""
 flatText = ""
 ${CANDLES.map(([name, side, test], i) => { const v = { up: 'bullText', down: 'bearText', none: 'flatText' }[side]; return `hit${i} = ${test}\nif on${i} and hit${i}\n    ${v} := ${v} == "" ? "${name}" : ${v} + "\\n${name}"`; }).join('\n')}
 
+var marks = array.new_label(0)
+keep(l) =>
+    array.push(marks, l)
+    if array.size(marks) > most
+        label.delete(array.shift(marks))
+    0
 if bullText != ""
-    label.new(bar_index, low, bullText, style=label.style_label_up, color=color.teal, textcolor=color.white, size=size.small)
+    keep(label.new(bar_index, low, bullText, style=label.style_label_up, color=color.teal, textcolor=color.white, size=size.small))
 if bearText != ""
-    label.new(bar_index, high, bearText, style=label.style_label_down, color=color.red, textcolor=color.white, size=size.small)
+    keep(label.new(bar_index, high, bearText, style=label.style_label_down, color=color.red, textcolor=color.white, size=size.small))
 if flatText != ""
-    label.new(bar_index, high, flatText, style=label.style_label_down, color=color.gray, textcolor=color.white, size=size.small)
+    keep(label.new(bar_index, high, flatText, style=label.style_label_down, color=color.gray, textcolor=color.white, size=size.small))
 alertcondition(bullText != "", "出现看涨形态")
 alertcondition(bearText != "", "出现看跌形态")
 `;
@@ -391,6 +400,7 @@ alertcondition(not na(bottom), "出现底分形")
 const olds = `${head('前一天、周、月的高低点', '')}showDay = input.bool(true, "昨天")
 showWeek = input.bool(true, "上周")
 showMonth = input.bool(false, "上个月")
+clip = input.bool(true, "离现在的价格太远时不画，免得 K 线被压扁")
 track(fresh) =>
     var float h = na
     var float l = na
@@ -408,12 +418,16 @@ track(fresh) =>
 [dh, dl] = track(timeframe.change("D"))
 [wh, wl] = track(timeframe.change("W"))
 [mh, ml] = track(timeframe.change("M"))
-plot(showDay ? dh : na, "昨天最高", color=color.red, style=plot.style_linebr)
-plot(showDay ? dl : na, "昨天最低", color=color.teal, style=plot.style_linebr)
-plot(showWeek ? wh : na, "上周最高", color=color.orange, style=plot.style_linebr, linewidth=2)
-plot(showWeek ? wl : na, "上周最低", color=color.blue, style=plot.style_linebr, linewidth=2)
-plot(showMonth ? mh : na, "上月最高", color=color.fuchsia, style=plot.style_linebr, linewidth=2)
-plot(showMonth ? ml : na, "上月最低", color=color.purple, style=plot.style_linebr, linewidth=2)
+top = ta.highest(high, 150)
+floor = ta.lowest(low, 150)
+room = (top - floor) * 0.25
+seen(v, on) => on and (not clip or v <= top + room and v >= floor - room) ? v : na
+plot(seen(dh, showDay), "昨天最高", color=color.red, style=plot.style_linebr)
+plot(seen(dl, showDay), "昨天最低", color=color.teal, style=plot.style_linebr)
+plot(seen(wh, showWeek), "上周最高", color=color.orange, style=plot.style_linebr, linewidth=2)
+plot(seen(wl, showWeek), "上周最低", color=color.blue, style=plot.style_linebr, linewidth=2)
+plot(seen(mh, showMonth), "上月最高", color=color.fuchsia, style=plot.style_linebr, linewidth=2)
+plot(seen(ml, showMonth), "上月最低", color=color.purple, style=plot.style_linebr, linewidth=2)
 `;
 const peaks = `${head('新高新低', ', max_labels_count=10')}size = input.int(252, "看最近多少根。日线 252 根约一年", minval=5, maxval=1000)
 h = ta.highest(high, size)
@@ -437,6 +451,65 @@ plotshape(ta.crossover(fast, slow), "金叉", shape.labelup, location.belowbar, 
 plotshape(ta.crossunder(fast, slow), "死叉", shape.labeldown, location.abovebar, color.red, text="死叉", textcolor=color.white)
 alertcondition(ta.crossover(fast, slow), "金叉")
 alertcondition(ta.crossunder(fast, slow), "死叉")
+`;
+
+const nine = `${head('神奇九转', ', max_labels_count=500')}whole = input.bool(true, "只留数满 9 根的，和正在数的")
+var up = 0
+var dn = 0
+up := close > close[4] ? up + 1 : 0
+dn := close < close[4] ? dn + 1 : 0
+var ups = array.new_label(0)
+var dns = array.new_label(0)
+if up == 0
+    if whole and array.size(ups) < 9 and array.size(ups) > 0
+        for l in ups
+            label.delete(l)
+    array.clear(ups)
+if dn == 0
+    if whole and array.size(dns) < 9 and array.size(dns) > 0
+        for l in dns
+            label.delete(l)
+    array.clear(dns)
+if up >= 1 and up <= 9
+    array.push(ups, label.new(bar_index, high, str.tostring(up), yloc=yloc.abovebar, style=up == 9 ? label.style_label_down : label.style_none, color=color.red, textcolor=up == 9 ? color.white : color.red, size=size.small))
+if dn >= 1 and dn <= 9
+    array.push(dns, label.new(bar_index, low, str.tostring(dn), yloc=yloc.belowbar, style=dn == 9 ? label.style_label_up : label.style_none, color=color.teal, textcolor=dn == 9 ? color.white : color.teal, size=size.small))
+alertcondition(up == 9, "上涨数到 9")
+alertcondition(dn == 9, "下跌数到 9")
+`;
+const apart = `${head('背离', ', max_lines_count=200, max_labels_count=100')}kind = input.string("MACD", "和哪个指标比", options=["MACD", "RSI"])
+len = input.int(5, "转折点左右各看几根", minval=2, maxval=30)
+far = input.int(60, "两个转折点最多隔几根", minval=10, maxval=300)
+[dif, dea, hist] = ta.macd(close, 12, 26, 9)
+strength = ta.rsi(close, 14)
+v = kind == "RSI" ? strength : dif
+ph = ta.pivothigh(high, len, len)
+pl = ta.pivotlow(low, len, len)
+var float hp = na
+var float hv = na
+var int hx = na
+var float lp = na
+var float lv = na
+var int lx = na
+at = bar_index - len
+topOff = not na(ph) and not na(hx) and at - hx <= far and ph > hp and v[len] < hv
+lowOff = not na(pl) and not na(lx) and at - lx <= far and pl < lp and v[len] > lv
+if topOff
+    line.new(hx, hp, at, ph, color=color.red, width=2)
+    label.new(at, ph, "顶背离", style=label.style_label_down, color=color.red, textcolor=color.white, size=size.small)
+if lowOff
+    line.new(lx, lp, at, pl, color=color.teal, width=2)
+    label.new(at, pl, "底背离", style=label.style_label_up, color=color.teal, textcolor=color.white, size=size.small)
+if not na(ph)
+    hp := ph
+    hv := v[len]
+    hx := at
+if not na(pl)
+    lp := pl
+    lv := v[len]
+    lx := at
+alertcondition(topOff, "出现顶背离")
+alertcondition(lowOff, "出现底背离")
 `;
 
 const S = (title: string, body: string) => `${plan(title)}${body}${FLIP}`;
@@ -463,6 +536,8 @@ const strategies: [string, string, string, string, string][] = [
 export const LIBRARY: readonly LibraryItem[] = [
   { id: 'candlestick-patterns', name: 'K 线形态', group: '形态识别', alias: 'candlestick patterns 蜡烛 吞没 锤子 十字星 启明星 黄昏星 孕线 乌云 三只乌鸦 红三兵', about: '自动标出吞没、锤子线、启明星等 34 种，每种能单独开关', source: candles },
   { id: 'chart-patterns', name: '图表形态', group: '形态识别', alias: 'chart patterns 双顶 双底 头肩 三角形 楔形 旗形 矩形 杯柄 三重顶 艾略特', about: '自动找双顶双底、头肩、三角形、楔形、旗形、杯柄等', source: shapes },
+  { id: 'magic-nine', name: '神奇九转', group: '形态识别', alias: 'td sequential setup 九转 序列 tom demark td9', about: '收盘连着 9 根比 4 根前高或低，就标到 9，提示可能要转', source: nine },
+  { id: 'divergence', name: '背离', group: '形态识别', alias: 'divergence macd rsi 顶背离 底背离', about: '价格创新高、MACD 或 RSI 却没有，连线标出来。转折点要等几根才能确认', source: apart },
   { id: 'williams-fractals', name: '分形', group: '形态识别', alias: 'williams fractals 顶分形 底分形', about: '标出比左右都高或都低的那一根', source: fractals },
   { id: 'ma-cross', name: '均线交叉信号', group: '形态识别', alias: 'ma cross 金叉 死叉', about: '两条均线，交叉的地方标金叉和死叉', source: cross },
   { id: 'zigzag-zig-zag', name: '之字转向', group: '自动画线', alias: 'zigzag zig zag', about: '把主要的高点和低点连起来，写出每段涨跌多少', source: zig },
@@ -479,6 +554,15 @@ export const LIBRARY: readonly LibraryItem[] = [
 const plain = (s: string) => s.toLowerCase();
 /** 数字越小越靠前，-1 是不匹配 */
 export function libraryScore(i: LibraryItem, q: string) { const t = plain(q.trim()); return !t ? 0 : plain(i.name).includes(t) ? 1 : plain(i.alias).includes(t) ? 2 : plain(i.about).includes(t) ? 4 : -1; }
+/** 去掉引号里的字和说明，换了语言也认得出是同一个 */
+const bones = (s: string) => s.replace(/"[^"\n]*"|\/\/[^\n]*/g, '"').trim(), shapesOf = new Map<string, LibraryItem | undefined>(); let byBones: Map<string, LibraryItem> | undefined;
+/** 这份脚本是哪个自带的。换过界面语言、调过参数的也认得 */
+export function kitOf(source: string): LibraryItem | undefined {
+  if (shapesOf.has(source)) return shapesOf.get(source); byBones ??= new Map(LIBRARY.map(i => [bones(i.source), i])); if (shapesOf.size > 200) shapesOf.clear();
+  const name = scriptName(source), kit = byBones.get(bones(source)) ?? LIBRARY.find(i => i.name === name || scriptName(i.source) === name); shapesOf.set(source, kit); return kit;
+}
+/** 脚本叫什么。自带的跟着现在的界面语言 */
+export const titleOf = (source: string) => { const kit = kitOf(source); return kit ? kit.name : scriptName(source); };
 export const kitKey = (i: LibraryItem) => `kit:${i.id}`;
 /** 收藏自己的脚本时记什么。没改过的自带脚本算同一个，不会收藏出两条 */
 export const starKey = (s: { id: string; source: string }) => { const kit = LIBRARY.find(i => i.source.trim() === s.source.trim()); return kit ? kitKey(kit) : `pine:${s.id}`; };

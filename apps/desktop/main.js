@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell, Tray } from 'electron';
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -41,15 +41,24 @@ const free = port => new Promise(done => { const s = createServer().once('error'
 async function findPort() { for (let p = 4310; p < 4330; p++) if (await free(p)) return p; throw new Error(say('4310 到 4329 的端口都被别的程序占用了')); }
 const alive = async () => { try { return (await fetch(url, { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; } };
 
-async function startServer() {
+/** 系统设的代理。浏览器会自己用，后台要告诉它。只有 SOCKS 的说一声用不了 */
+let proxy = '';
+async function findProxy() {
+  const all = (await session.defaultSession.resolveProxy('https://api.bitget.com').catch(() => 'DIRECT')).split(';').map(s => s.trim().split(/\s+/)), first = all[0]?.[0] === 'DIRECT' ? undefined : all.find(([kind]) => kind === 'PROXY' || kind === 'HTTP');
+  return first?.[1] ? `http://${first[1]}` : /^SOCKS/.test(all[0]?.[0] ?? '') ? 'socks' : '';
+}
+async function watchProxy() { const now = await findProxy(); if (now === proxy) return; proxy = now; if (server?.connected) server.send({ proxy }, () => { /* 正好断开，重新启动时会带上 */ }); }
+
+async function startServer(second = false) {
+  proxy = await findProxy();
   mkdirSync(DATA, { recursive: true }); const port = url ? Number(new URL(url).port) : await findPort(); url = `http://127.0.0.1:${port}`;
   const log = join(HOME, 'server.log'); if (existsSync(log) && statSync(log).size > 2e6) renameSync(log, `${log}.old`); const out = openSync(log, 'a');
   // stdin 断开时服务自己收尾退出，外壳意外关掉也不会留下没人管的进程
-  const p = server = spawn(join(BODY, 'node.exe'), [join(BODY, 'server.js')], { windowsHide: true, stdio: ['pipe', out, out, 'ipc'], env: { ...process.env, OM_PORT: String(port), OM_DATA: DATA, OM_PARENT: '1' } }); closeSync(out);
+  const p = server = spawn(join(BODY, 'node.exe'), [join(BODY, 'server.js')], { windowsHide: true, stdio: ['pipe', out, out, 'ipc'], env: { ...process.env, OM_PORT: String(port), OM_DATA: DATA, OM_PARENT: '1', OM_PROXY: proxy } }); closeSync(out);
   // 页面点了更新，由服务转过来
   p.on('message', m => updater?.hear(m));
   let gone = ''; p.once('error', e => { gone = e.message; }); p.once('exit', code => { gone ||= say('退出码 {0}', code); if (server === p) { server = undefined; if (!leaving && p.ready) void again(); } });
-  for (let n = 0; n < 150; n++) { if (gone) throw new Error(say('本机服务没有启动（{0}）。记录在 {1}', gone, log)); if (await alive()) { p.ready = true; updater?.say(); return; } await new Promise(r => setTimeout(r, 200)); }
+  for (let n = 0; n < 150; n++) { /* 数据文件坏了：它记下来就退出，再启动一次时会换好 */ if (gone && !second && existsSync(join(DATA, 'openmarket.db.hurt'))) return startServer(true); if (gone) throw new Error(say('本机服务没有启动（{0}）。记录在 {1}', gone, log)); if (await alive()) { p.ready = true; updater?.say(); return; } await new Promise(r => setTimeout(r, 200)); }
   throw new Error(say('本机服务 30 秒内没有响应。记录在 {0}', log));
 }
 /** 服务意外退出就重新启动，一分钟里连着坏三次才停下来 */
@@ -78,16 +87,22 @@ function startUpdates() {
 function tuck(w) {
   w.hide(); if (!config.told) { tray?.displayBalloon({ iconType: 'info', title: say('OpenMarket 还在后台运行'), content: say('提醒照常工作。要完全退出，在右下角图标上点右键，选“退出”。') }); keep({ told: true }); }
 }
+/** 上次放窗口的那块屏幕可能已经拔掉了。标题栏露不出一截，就只留大小，由系统放到主屏幕中间 */
+function placeOf(b) {
+  if (!b) return {}; const seen = screen.getAllDisplays().some(({ workArea: a }) => Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) >= 160 && b.y >= a.y - 20 && b.y <= a.y + a.height - 60);
+  const main = screen.getPrimaryDisplay().workArea; return seen ? b : { width: Math.min(b.width, main.width), height: Math.min(b.height, main.height), center: true };
+}
 const browse = () => shell.openExternal(url);
 function showWindow() {
-  if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return; }
-  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, ...config.bounds, show: false, title: 'OpenMarket', icon: join(HERE, 'icon.ico'), backgroundColor: '#0f1113', autoHideMenuBar: true, webPreferences: { preload: join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
+  if (win) { if (win.isMinimized()) win.restore(); const to = placeOf(win.getBounds()); if (to.center && !win.isMaximized()) { win.setSize(to.width, to.height); win.center(); } win.show(); win.focus(); return; }
+  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, ...placeOf(config.bounds), show: false, title: 'OpenMarket', icon: join(HERE, 'icon.ico'), backgroundColor: '#0f1113', autoHideMenuBar: true, webPreferences: { preload: join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
   const w = win, web = w.webContents;
   // 复制网址、图片和全屏要用，别的权限都用不到
   web.session.setPermissionRequestHandler((from, what, answer) => answer(from.getURL().startsWith(`${url}/`) && ['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(what)));
   web.setWindowOpenHandler(({ url: to }) => {
     const u = URL.canParse(to) ? new URL(to) : undefined; if (!u || !['http:', 'https:'].includes(u.protocol)) return { action: 'deny' };
     if (u.origin !== url) void shell.openExternal(u.href);
+    else if (u.searchParams.get('own') === '1') another();
     else { if (u.searchParams.get('browser') === 'always') { keep({ open: 'browser' }); menu(); } void browse(); tuck(w); }
     return { action: 'deny' };
   });
@@ -102,6 +117,15 @@ function showWindow() {
   w.on('closed', () => { win = undefined; });
   void w.loadURL(url);
 }
+/** 另开的窗口，自己看自己的。关掉就没了，提醒由后台照看，不受影响 */
+const more = new Set();
+function another() {
+  const b = win?.getNormalBounds(), w = new BrowserWindow({ width: 1200, height: 800, minWidth: 900, minHeight: 600, ...(b && { x: b.x + 40, y: b.y + 40 }), show: false, title: 'OpenMarket', icon: join(HERE, 'icon.ico'), backgroundColor: '#0f1113', autoHideMenuBar: true, webPreferences: { preload: join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
+  more.add(w); w.on('closed', () => more.delete(w)); w.once('ready-to-show', () => w.show());
+  w.webContents.setWindowOpenHandler(({ url: to }) => { const u = URL.canParse(to) ? new URL(to) : undefined; if (u && ['http:', 'https:'].includes(u.protocol)) { if (u.origin !== url) void shell.openExternal(u.href); else if (u.searchParams.get('own') === '1') another(); else void browse(); } return { action: 'deny' }; });
+  w.webContents.on('will-navigate', (e, to) => { if (!URL.canParse(to) || new URL(to).origin !== url) e.preventDefault(); }); w.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') w.reload(); });
+  void w.loadURL(`${url}/?own=1`);
+}
 const openUsual = () => config.open === 'browser' ? browse() : showWindow();
 function menu() {
   const usual = (open, label) => ({ label, type: 'radio', checked: config.open === open, click: () => keep({ open }) });
@@ -113,12 +137,13 @@ function menu() {
 }
 
 const prefs = () => ({ open: config.open, stay: config.stay, boot: app.isPackaged && app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin, installed: app.isPackaged, version: app.getVersion() });
-const ours = e => !!url && e.senderFrame?.url.startsWith(`${url}/`) && e.senderFrame === win?.webContents.mainFrame;
+const ours = e => !!url && e.senderFrame?.url.startsWith(`${url}/`) && [win, ...more].some(w => w && !w.isDestroyed() && e.senderFrame === w.webContents.mainFrame);
 ipcMain.handle('prefs', (e, v) => {
   if (!ours(e)) throw new Error('不认得的页面');
   if (v && typeof v === 'object') { if (v.open === 'window' || v.open === 'browser') keep({ open: v.open }); if (typeof v.stay === 'boolean') keep({ stay: v.stay }); if (v.lang === 'zh' || v.lang === 'en') keep({ lang: v.lang }); if (typeof v.boot === 'boolean' && app.isPackaged) app.setLoginItemSettings({ openAtLogin: v.boot, args: ['--hidden'] }); menu(); }
   return prefs();
 });
+ipcMain.on('folder', e => { if (!ours(e)) return; const to = join(DATA, 'backup', 'auto'); mkdirSync(to, { recursive: true }); void shell.openPath(to); });
 ipcMain.on('quit', e => { if (ours(e)) app.quit(); });
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -128,6 +153,6 @@ else {
   app.on('before-quit', e => { if (leaving && !server) return; leaving = true; if (server) { e.preventDefault(); void stopServer().then(() => app.quit()); } });
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null); nativeTheme.themeSource = 'dark'; mkdirSync(HOME, { recursive: true });
-    startUpdates(); await startServer(); tray = new Tray(join(HERE, 'icon.ico')); tray.setToolTip('OpenMarket'); tray.on('click', () => void openUsual()); menu(); const quiet = process.argv.includes('--hidden') || config.tuck; if (config.tuck) keep({ tuck: false }); if (!quiet) await openUsual();
+    startUpdates(); await startServer(); setInterval(() => void watchProxy(), 10_000); tray = new Tray(join(HERE, 'icon.ico')); tray.setToolTip('OpenMarket'); tray.on('click', () => void openUsual()); menu(); const quiet = process.argv.includes('--hidden') || config.tuck; if (config.tuck) keep({ tuck: false }); if (!quiet) await openUsual();
   }).catch(fail);
 }

@@ -19,7 +19,7 @@ export function LayoutsMenu({ all, current, about, onOpen, off, auto, onAuto, ch
     const act = (f: () => void) => () => { close(); f(); }, item = (label: string, run: () => void, no = false, keys = '', why = '') => <div className="item"><button disabled={no || off} title={no ? why : undefined} onClick={act(run)}><span>{label}</span>{keys && <kbd>{keys}</kbd>}</button></div>;
     return <div className="lays">
       {current ? item('保存布局', onSave, !dirty, keyText('save'), '没有新的改动') : item('保存布局…', () => onAsk('save'), false, keyText('save'))}
-      <Check on={auto} name="自动保存" onClick={() => onAuto(!auto)} />
+      <Check on={auto && !!current} off={!current} why="先保存一次布局，之后的改动才能自动存进去" name={current ? '自动保存' : '自动保存（先保存一次）'} onClick={() => onAuto(!auto)} />
       {item('复制一份…', () => onAsk('copy'), !current, '', '先保存布局')}{item('重命名…', () => onAsk('name'), !current, '', '先保存布局')}
       <hr />{item('新建布局…', () => onAsk('fresh'))}
       {last.length > 0 && <><hr /><h4>最近用过</h4>{last.map(t => <div key={t.id} className={`item two ${t.id === current?.id ? 'on' : ''}`}><button aria-current={t.id === current?.id || undefined} title={t.id === current?.id ? dirty ? `回到“${t.name}”存着的样子` : `${t.name}，正在用` : `打开“${t.name}”`} disabled={off} onClick={act(() => onOpen(t))}><span>{t.name}<small>{about(t)}</small></span></button></div>)}</>}

@@ -9,6 +9,6 @@ public class Again extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         String what = i.getAction();
-        if ((Intent.ACTION_BOOT_COMPLETED.equals(what) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(what)) && Notices.words(c).getBoolean("on", false)) Notices.ended(c);
+        if ((Intent.ACTION_BOOT_COMPLETED.equals(what) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(what)) && Notices.words(c).getBoolean("on", false) && !Notices.words(c).getBoolean("rest", false)) Notices.ended(c);
     }
 }

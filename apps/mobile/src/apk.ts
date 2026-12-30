@@ -6,18 +6,19 @@ export const APK = typeof __APK__ !== 'undefined' && __APK__;
 export const SITE = 'https://dreamlandmx.github.io/OpenMarket/';
 
 export type NoticeState = 'granted' | 'denied' | 'default';
-export interface Info { version: string; notice: NoticeState; /** 后台盯盘正在跑 */ watching: boolean; /** 用户开着它。在通知上点了停止就是 false */ on: boolean; /** 系统答应不为了省电关掉它 */ free: boolean }
+export interface Info { version: string; /** 系统里“字体大小”是几倍 */ font: number; notice: NoticeState; /** 后台盯盘正在跑 */ watching: boolean; /** 用户开着它。在通知上点了停止就是 false */ on: boolean; /** 系统答应不为了省电关掉它 */ free: boolean }
 export interface Got { status: number; type: string; after?: string; /** base64 */ data: string }
 interface Calls {
   info: [undefined, Info]; words: [Record<string, string>, void]; askNotice: [undefined, { notice: NoticeState }]; noticeSettings: [undefined, void];
-  show: [{ title: string; text: string; sound: boolean; open?: string; every?: string }, void]; leave: [undefined, void]; watch: [{ on: boolean }, void]; beat: [{ text: string }, void]; power: [undefined, Info];
+  show: [{ title: string; text: string; sound: boolean; open?: string; every?: string }, void]; leave: [undefined, void]; watch: [{ on: boolean; /** 只是现在没有提醒，先歇着。开关还开着 */ rest?: boolean }, void]; beat: [{ text: string }, void]; power: [undefined, Info];
   save: [{ name: string; type: string; data: string }, { saved: boolean }]; get: [{ url: string; method: string; headers: Record<string, string>; body?: string; /** 之后可以用它断开 */ id?: string }, Got]; cut: [{ id: string }, void]; tint: [{ color: string }, void]; paste: [undefined, { text: string }];
+  album: [{ name: string; type: string; data: string }, void]; share: [{ text: string } | { name: string; type: string; data: string }, void];
 }
 /** 外壳先放进页面里的 */
 interface Native { nativePromise(plugin: string, method: string, o?: object): Promise<unknown>; addListener(plugin: string, event: string, f: (v: never) => void): unknown }
 const native = () => (globalThis as unknown as { Capacitor: Native }).Capacitor;
 export const shell = <K extends keyof Calls>(what: K, ...o: Calls[K][0] extends undefined ? [] : [Calls[K][0]]) => native().nativePromise('Shell', what, o[0] ?? {}) as Promise<Calls[K][1]>;
-export const onShell = <T,>(event: 'back' | 'tap' | 'watch' | 'seen', f: (v: T) => void) => { native().addListener('Shell', event, f as (v: never) => void); };
+export const onShell = <T,>(event: 'back' | 'tap' | 'watch' | 'seen' | 'font', f: (v: T) => void) => { native().addListener('Shell', event, f as (v: never) => void); };
 
 /** 状态栏上的字，跟着深浅色换 */
 function barsFollow() {
@@ -25,7 +26,7 @@ function barsFollow() {
   put(); new MutationObserver(put).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
 }
 
-const base64 = async (b: Blob) => new Promise<string>((done, fail) => { const r = new FileReader(); r.onload = () => done((r.result as string).split(',')[1] ?? ''); r.onerror = () => fail(new Error('文件没有读出来')); r.readAsDataURL(b); });
+export const base64 = async (b: Blob) => new Promise<string>((done, fail) => { const r = new FileReader(); r.onload = () => done((r.result as string).split(',')[1] ?? ''); r.onerror = () => fail(new Error('文件没有读出来')); r.readAsDataURL(b); });
 /** 网页里“下载文件”的写法，在软件里没有反应。换成系统的“保存到”窗口，存哪里由用户选 */
 function savesFiles() {
   const made = new Map<string, Blob>(), { createObjectURL, revokeObjectURL } = URL, { click } = HTMLAnchorElement.prototype;

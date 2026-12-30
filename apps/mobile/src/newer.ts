@@ -2,14 +2,14 @@
 import { APK, shell } from './apk.ts';
 
 const LIST = 'https://api.github.com/repos/DreamlandMX/OpenMarket/releases?per_page=30', FROM = 'https://github.com/DreamlandMX/OpenMarket/releases/download/', LOOKED = 'om.phone.looked', DAY = 864e5;
-interface Release { draft?: boolean; prerelease?: boolean; assets?: { name?: string; browser_download_url?: string }[] }
-export interface Newer { version: string; url: string }
+interface Release { draft?: boolean; prerelease?: boolean; body?: string; assets?: { name?: string; browser_download_url?: string }[] }
+export interface Newer { version: string; url: string; /** 发布页上写的 */ body: string }
 const parts = (v: string) => v.split('.').map(Number);
 export const isNewer = (a: string, b: string) => { const x = parts(a), y = parts(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return (x[i] ?? 0) > (y[i] ?? 0); return false; };
 /** 从发布记录里找比现在新的安装包，取最新的那个 */
 export function newestOf(all: Release[], now: string): Newer | undefined {
   let best: Newer | undefined;
-  for (const r of all) if (!r.draft && !r.prerelease) for (const a of r.assets ?? []) { const version = /^OpenMarket-Android-(\d+\.\d+\.\d+)\.apk$/.exec(a.name ?? '')?.[1], url = a.browser_download_url; if (version && url?.startsWith(FROM) && isNewer(version, best?.version ?? now)) best = { version, url }; }
+  for (const r of all) if (!r.draft && !r.prerelease) for (const a of r.assets ?? []) { const version = /^OpenMarket-Android-(\d+\.\d+\.\d+)\.apk$/.exec(a.name ?? '')?.[1], url = a.browser_download_url; if (version && url?.startsWith(FROM) && isNewer(version, best?.version ?? now)) best = { version, url, body: r.body ?? '' }; }
   return best;
 }
 export async function newer(): Promise<Newer | undefined> {

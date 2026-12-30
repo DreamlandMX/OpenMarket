@@ -2,10 +2,10 @@ import { inputOf } from '../lib/alerts.ts';
 import { ALERT_SORTS, arrangeAlerts, forEach, isAlertSort, MAX_POPS, popsNow, type AlertSort } from '../lib/alertList.ts';
 import { useAside } from '../ui/aside.ts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { alertText, canOwn, isMixed, shortest, HOURS_LABEL, INTERVALS, fitsList, isChannel, isEvent, isMove, isTimeless, MAX_LIST_ALERTS, MAX_LIST_WATCHED, isTone, isUsStock, needsScript, MAX_CONDITIONS, MAX_MESSAGE, PLACEHOLDERS, rulesOf, ruleText, sortIntervals, TONES, TONE_SECONDS, WHEN_LABEL, type Tone, type Alert, type AlertEvent, type AlertHours, type AlertRule, type AlertWhen, type Instrument, type Interval, type Script, type SymbolId, type Drawing, type WatchList } from '@om/shared';
+import { alertText, comma, PRICE_LINE, canOwn, isMixed, shortest, HOURS_LABEL, INTERVALS, fitsList, isChannel, isEvent, isMove, isTimeless, MAX_LIST_ALERTS, MAX_LIST_WATCHED, isTone, isUsStock, needsScript, MAX_CONDITIONS, MAX_MESSAGE, PLACEHOLDERS, rulesOf, ruleText, sortIntervals, TONES, TONE_SECONDS, WHEN_LABEL, type Tone, type Alert, type AlertEvent, type AlertHours, type AlertRule, type AlertWhen, type Instrument, type Interval, type Script, type SymbolId, type Drawing, type WatchList } from '@om/shared';
 import type { Added } from '../chart/indicators.ts';
 import type { Alerts } from '../lib/alerts.ts';
-import { clearEvents, deleteAlert, playTone, putAlert, stopTone, testAlert } from '../lib/api.ts';
+import { getRemind, putRemind, clearEvents, deleteAlert, playTone, putAlert, stopTone, testAlert } from '../lib/api.ts';
 import { seconds, showDay } from '../lib/dates.ts';
 import { feed } from '../lib/feed.ts';
 import { fixed, intervalLabel, sourceOf } from '../lib/labels.ts';
@@ -24,7 +24,7 @@ const itemsOf = (l: WatchList) => l.items.filter(s => !s.startsWith('#')), count
 const clock = (t: number) => `${showDay(t, false, false)} ${seconds(t)}`;
 
 const SORT = 'om.alertsort';
-export function AlertPanel({ active, state, instruments, lists, onNew, onEdit, onPick, onList }: { /** 图上正在看的品种 */ active: Instrument | undefined; lists: readonly WatchList[]; /** 打开一张自选表 */ onList: (id: string) => void; state: Alerts; instruments: Map<SymbolId, Instrument>; onNew: () => void; onEdit: (a: Alert) => void; onPick: Pick }) {
+export function AlertPanel({ active, state, instruments, lists, onNew, onEdit, onPick, onList, onDropped }: { /** 删掉以后，给用户放回来的机会 */ onDropped?: (a: Alert) => void; /** 图上正在看的品种 */ active: Instrument | undefined; lists: readonly WatchList[]; /** 打开一张自选表 */ onList: (id: string) => void; state: Alerts; instruments: Map<SymbolId, Instrument>; onNew: () => void; onEdit: (a: Alert) => void; onPick: Pick }) {
   const [error, setError] = useState(''), [sent, setSent] = useState(''), [tab, pick] = useTab('om.alerttab', ['list', 'log'] as const);
   // 打开记录就算看过了；刚建好的提醒要看得到
   const { seen, events, fresh } = state, count = state.alerts.length, before = useRef(count); useEffect(() => { if (tab === 'log') seen(); }, [tab, events, seen]);
@@ -33,7 +33,7 @@ export function AlertPanel({ active, state, instruments, lists, onNew, onEdit, o
   const run = (job: Promise<unknown>) => { setError(''); job.catch(e => setError((e as Error).message)); };
   const turned = (a: Alert) => { const { until, ...rest } = inputOf(a); return putAlert({ ...rest, on: !a.on, ...(until !== undefined && (a.on || until > Date.now()) && { until }) }); }, toggle = (a: Alert) => run(turned(a));
   const code = (id: SymbolId) => instruments.get(id)?.code ?? id;
-  const status = (a: Alert) => a.error ? '出错' : a.on ? '运行中' : a.until !== undefined && a.until <= Date.now() ? '已到期' : a.hit !== undefined && a.when === 'once' ? '已触发' : '已停用';
+  const status = (a: Alert) => a.error ? '出错' : a.on ? '运行中' : a.until !== undefined && a.until <= Date.now() ? '已到期' : a.hit !== undefined && a.when === 'once' ? '响过了，已停' : a.hit !== undefined ? '响过，后来手动停的' : '手动停的';
   const [text, setText] = useState(''), [mine, setMine] = useState(false), [sort, setSort] = useState<AlertSort>(() => { const v = localStorage.getItem(SORT); return isAlertSort(v) ? v : 'new'; }), [asking, setAsking] = useState(false), [busy, setBusy] = useState(''), /** 刚才一起暂停的，能一次开回来 */ [paused, setPaused] = useState<readonly string[]>([]);
   const whoOf = (a: Alert) => a.list ? lists.find(l => l.id === a.list)?.name ?? '已删除的自选表' : code(a.symbol), going = state.alerts.filter(a => a.on), idle = state.alerts.filter(a => !a.on), back = idle.filter(a => paused.includes(a.id));
   const shown = arrangeAlerts(state.alerts, { text, sort, only: mine && active ? active.id : '' }, a => `${whoOf(a)} ${a.list ? '' : a.symbol} ${a.name ?? ''} ${a.note ?? ''} ${alertText(a)} ${intervalLabel(a.interval)} ${status(a)}`, whoOf, (a, id) => !!lists.find(l => l.id === a.list)?.items.includes(id)), narrowed = shown.length !== count;
@@ -59,6 +59,7 @@ export function AlertPanel({ active, state, instruments, lists, onNew, onEdit, o
     <div className="scroll">
       {(error || state.error) && <p className="note bad" role="alert">{error || state.error}</p>}
       {state.toast ? <p className="note bad" role="alert">{state.toast}</p> : sent && <p className="note" role="status">{sent}</p>}
+      {tab === 'list' && state.gap && state.gap.to - state.gap.from >= 60_000 && Date.now() - state.gap.to < 864e5 && <p className="note" role="status">{`${clock(state.gap.from).slice(5, -3)} 到 ${clock(state.gap.to).slice(5, -3)} 行情中断，没有在看。`}{state.gap.hits ? `补查到 ${state.gap.hits} 条到过价，写在记录里。` : '能补查的都没有到过价。'}{state.gap.left > 0 && `有 ${state.gap.left} 条没法补查。`}</p>}
       {tab === 'list' && state.loaded && !state.alerts.length && <p className="note">还没有提醒。点加号新建，条件满足时会弹出桌面通知，网页关掉也有效。</p>}
       {tab === 'list' && count > 0 && !shown.length && <p className="note">没有符合的提醒。</p>}
       {tab === 'list' && <ul>{shown.map(a => { const list = a.list ? lists.find(l => l.id === a.list) : undefined, total = list ? countOf(list) : 0, left = list ? itemsOf(list).slice(MAX_LIST_WATCHED) : [], told = Object.values(a.marks ?? {}).filter(m => m[0]).length, who = a.list ? `${list?.name ?? '已删除的自选表'}` : code(a.symbol), all = alertText(a), text = a.name || a.note || all, s = status(a); return <li key={a.id} className={`arow ${a.on ? '' : 'off'}`} onContextMenu={e => { e.preventDefault(); setMenu({ id: a.id, x: e.clientX, y: e.clientY }); }}>
@@ -72,7 +73,7 @@ export function AlertPanel({ active, state, instruments, lists, onNew, onEdit, o
         <span className="acts">
           <button aria-label={`${a.on ? '停用' : '启用'} ${text}`} title={a.on ? '停用' : '启用'} onClick={() => toggle(a)}><Icon name={a.on ? 'pause' : 'play'} /></button>
           <button aria-label={`编辑 ${text}`} title="编辑" onClick={() => onEdit(a)}><Icon name="edit" /></button>
-          <button aria-label={`删除 ${text}`} title="删除" onClick={() => run(deleteAlert(a.id))}><Icon name="close" /></button>
+          <button aria-label={`删除 ${text}`} title="删除" onClick={() => run(deleteAlert(a.id).then(() => onDropped?.(a)))}><Icon name="close" /></button>
         </span>
       </li>; })}</ul>}
       {tab === 'log' && !state.events.length && <p className="note">还没有触发过。提醒触发后，时间和价格会记在这里。</p>}
@@ -83,7 +84,7 @@ export function AlertPanel({ active, state, instruments, lists, onNew, onEdit, o
         </button></li>)}</ul>}
     </div>
     {menu && here && <ContextMenu key={`${menu.id} ${menu.x} ${menu.y}`} x={menu.x} y={menu.y} label="提醒" onClose={() => setMenu(null)} items={[
-      { icon: here.on ? 'pause' : 'play', label: here.on ? '停用' : '启用', off: !!busy, run: () => toggle(here) }, { icon: 'edit', label: '编辑', run: () => onEdit(here) }, { icon: 'copy', label: '复制一条', run: () => copy(here) }, { icon: 'trash', label: '删除', run: () => run(deleteAlert(here.id)) },
+      { icon: here.on ? 'pause' : 'play', label: here.on ? '停用' : '启用', off: !!busy, run: () => toggle(here) }, { icon: 'edit', label: '编辑', run: () => onEdit(here) }, { icon: 'copy', label: '复制一条', run: () => copy(here) }, { icon: 'trash', label: '删除', run: () => run(deleteAlert(here.id).then(() => onDropped?.(here))) },
       { icon: 'play', label: '全部重新启用', line: true, off: !idle.length || !!busy, run: startAll }, { icon: 'pause', label: '暂停全部', off: !going.length || !!busy, run: pauseAll }, { icon: 'trash', label: '删除全部没在运行的', off: !idle.length || !!busy, run: () => setAsking(true) }]}><h3>{whoOf(here)}</h3></ContextMenu>}
   </section>;
 }
@@ -139,7 +140,7 @@ function Notices({ value, onSetup, onApply, onBack, onClose }: { value: Told; /*
   useEffect(() => hush, []);
   const hear = () => { if (playing.current) return hush(); if (!isTone(t.ring)) return; playing.current = true; setHeard(''); playTone(t.ring, t.seconds).then(r => setHeard(r.error || null), e => setHeard((e as Error).message)).finally(() => { playing.current = false; }); };
   return <>
-    <div className="dh"><button className="b ic back" aria-label="返回" title="返回，不改" autoFocus onClick={onBack}><Icon name="right" /></button><h2>通知</h2><button className="b ic" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
+    <div className="dh"><button className="b ic back" aria-label="返回" title="返回，改过的会留着" autoFocus onClick={() => onApply(t)}><Icon name="right" /></button><h2>通知</h2><button className="b ic" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
     <div className="form notices">
       <Check on={t.desktop} name="桌面通知" onClick={() => put({ desktop: !t.desktop })} /><p>在屏幕右下角弹出，网页关掉也能收到。</p>
       <Check on={t.popup} name="网页弹窗" onClick={() => put({ popup: !t.popup })} /><p>打开着网页时，在页面角落弹出。</p>
@@ -159,7 +160,7 @@ function Message({ value, title, onApply, onBack, onClose }: { value: { name: st
   const [name, setName] = useState(value.name), [note, setNote] = useState(value.note), area = useRef<HTMLTextAreaElement>(null);
   const add = (k: string) => { const el = area.current!, word = `{{${k}}}`, at = el.selectionStart, next = note.slice(0, at) + word + note.slice(el.selectionEnd); if (next.length > MAX_MESSAGE) return; setNote(next); requestAnimationFrame(() => { el.focus(); el.setSelectionRange(at + word.length, at + word.length); }); };
   return <>
-    <div className="dh"><button className="b ic back" aria-label="返回" title="返回，不改" onClick={onBack}><Icon name="right" /></button><h2>编辑消息</h2><button className="b ic" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
+    <div className="dh"><button className="b ic back" aria-label="返回" title="返回，改过的会留着" onClick={() => onApply({ name: name.trim(), note: note.trim() })}><Icon name="right" /></button><h2>编辑消息</h2><button className="b ic" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
     <div className="form message">
       <label htmlFor="alertname">提醒名称</label><input id="alertname" type="text" maxLength={100} placeholder={title} value={name} onChange={e => setName(e.target.value)} />
       <label htmlFor="alertnote">消息</label><textarea ref={area} id="alertnote" autoFocus rows={6} maxLength={MAX_MESSAGE} value={note} onChange={e => setNote(e.target.value)} />
@@ -174,29 +175,39 @@ function Message({ value, title, onApply, onBack, onClose }: { value: { name: st
 function EditCondition({ start, fresh, check, children, onApply, onRemove, onBack, onClose }: { start: Draft; fresh: boolean; check: (d: Draft) => string; children: (d: Draft, set: (d: Draft) => void) => ReactNode; onApply: (d: Draft) => void; onRemove: () => void; onBack: () => void; onClose: () => void }) {
   const [d, setD] = useState(start), [error, setError] = useState('');
   return <>
-    <div className="dh"><button className="b ic back" aria-label="返回" title="返回，不改" onClick={onBack}><Icon name="right" /></button><h2>{fresh ? '加条件' : '编辑条件'}</h2><button className="b ic" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
+    <div className="dh"><button className="b ic back" aria-label="返回" title={fresh ? '返回，不加' : '返回，改过的会留着'} onClick={() => { if (fresh || JSON.stringify(d) === JSON.stringify(start)) return onBack(); const no = check(d); if (no) setError(no); else onApply(d); }}><Icon name="right" /></button><h2>{fresh ? '加条件' : '编辑条件'}</h2><button className="b ic" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
     <form className="form" id="condition" onSubmit={e => { e.preventDefault(); const bad = check(d); if (bad) setError(bad); else onApply(d); }}>{children(d, v => { setD(v); setError(''); })}{error && <p className="note flush bad" role="alert">{error}</p>}</form>
     <div className="df">{!fresh && <button className="b ic" aria-label="删除这个条件" title="删除这个条件" onClick={onRemove}><Icon name="trash" /></button>}<span className="grow" /><button className="b" onClick={onBack}>取消</button><button className="primary" type="submit" form="condition">{fresh ? '加上' : '应用'}</button></div>
   </>;
 }
 
+/** 不用自己填的几种。没有 draft 的不是一条提醒，是一个开关 */
+const READY = (us: boolean, wide: boolean): { name: string; about: string; draft?: Partial<Draft>; interval?: Interval; when: AlertWhen }[] => [
+  { name: '一天涨跌超过 5%', about: '和昨天的收盘比，涨或跌超过 5% 时提醒', draft: { kind: 'price', cross: 'moveP', amount: '5', bars: '1' }, interval: '1d', when: 'once' },
+  { name: '创 52 周新高', about: us ? '价格高过最近 252 个交易日的最高价时提醒' : '价格高过最近 365 天的最高价时提醒', draft: { kind: 'indicator', code: 'DC', params: [us ? '252' : '365'], feed: undefined, line: PRICE_LINE, cross: 'up', target: 'up' }, interval: '1d', when: 'once' },
+  { name: '成交量突然变大', about: '这根 K 线的成交量是平时的 2 倍以上时提醒，收盘后判断', draft: { kind: 'indicator', code: 'RVOL', params: ['20'], feed: undefined, line: 'v', cross: 'above', target: '', level: '2' }, when: 'close' },
+  ...(us || wide ? [{ name: '财报前一天', about: '自选里的美股，预计公布财报的前一天提醒', when: 'once' as const }] : []),
+];
 interface DialogProps { /** 照着别的复制来的，还没存 */ copied: boolean; alert: Alert | null; instrument: Instrument | undefined; interval: Interval; /** 指标按别的周期算时，提醒也用那个周期 */ first?: Interval | undefined; /** 自己加的周期 */ custom: Interval[]; price: number | undefined; /** 在图上点的价格 */ at?: number; /** 在图上哪个指标或脚本上点的新建 */ on?: Added | Script | Drawing | undefined; /** 直接盯这张自选表 */ to?: string | undefined; lists: readonly WatchList[]; drawings: readonly Drawing[]; /** 图用的是对数坐标 */ log: boolean; indicators: Added[]; scripts: Script[]; /** 图上的脚本画了哪些线 */ lines: readonly PineLines[]; /** 打开外部通知的设置 */ onAway: () => void; onSaved: () => void; onClose: () => void }
 export function AlertDialog({ alert, copied, instrument, interval: now, first: every, custom, price, at, on, to, lists, drawings, log, indicators, scripts, lines, onAway, onSaved, onClose }: DialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null), symbol = alert?.symbol ?? instrument?.id ?? '', source: Source = { indicators, scripts, lines, price: at ?? price, digits: 2, drawings, log };
+  const dialog = useRef<HTMLDialogElement>(null), symbol = alert?.symbol ?? instrument?.id ?? '', source: Source = { indicators, scripts, lines, price: at, now: price, digits: instrument?.pricePrecision ?? 2, drawings, log };
   const [list, setList] = useState(alert ? alert.list ?? '' : to ?? ''), wide = !!list;
   const [drafts, setDrafts] = useState<Draft[]>(() => { if (alert) return rulesOf(alert).map(r => draftOf(r, source)); const d = !on ? draftOf(undefined, source) : 'tool' in on ? draftOnDrawing(on, source) : 'code' in on ? draftOn(on, source) : draftOnScript(on.id, source); return [to ? fitList({ ...d, kind: 'indicator' }, source) : d]; }), [interval, setInterval] = useState(alert?.interval ?? every ?? now), kind = drafts[0]!.kind;
   const [when, setWhen] = useState<AlertWhen>(alert?.when ?? (to || on && !('tool' in on) ? 'close' : 'once')), [until, setUntil] = useState(alert?.until);
   const [{ name, note }, setWords] = useState({ name: alert?.name ?? '', note: alert?.note ?? '' }), [told, setTold] = useState<Told>(() => alert ? toldOf(alert) : lastTold()), [page, setPage] = useState<'' | 'told' | 'note' | number>(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  useAside(dialog);
+  useAside(dialog, true);
 
   // 换了条件种类，触发方式跟着换成合适的
   const first = (d: Draft) => { if (d.kind !== kind) { if (!alert) setWhen(d.kind === 'price' || d.kind === 'drawing' ? 'once' : 'close'); } setDrafts([d]); };
   /** 换成盯整张表时，不合适的条件先换掉 */
   const aim = (id: string) => { setList(id); setError(''); if (id) setDrafts(l => { const next = l.map(d => fitList(d, source)); return next.every((d, i) => d === l[i]) ? l : next; }); };
+  /** 离现价太远，多半是多打或少打了几个零。问一次，再点就照样建 */
+  const [sure, setSure] = useState(''), far = (r: AlertRule | string) => { if (typeof r === 'string' || r.kind !== 'price' || isMove(r.cross) || !price || price <= 0 || !(r.value > 0)) return ''; const k = r.value / price; return k > 1.6 || k < 0.4 ? `${r.value}` : ''; };
   const save = async () => {
     const wrong = rules.find(r => typeof r === 'string'); if (wrong !== undefined) return setError(wrong as string); const { interval, rules: [rule, ...also] } = plan!;
     if (wide && ![rule!, ...also].every(fitsList)) return setError('盯整张表时，只能用指标或涨跌百分比');
     if (until !== undefined && !(until > Date.now())) return setError('到期时间要在现在之后');
+    const off = plan!.rules.map(far).find(Boolean); if (off && sure !== off) { setSure(off); const k = Number(off) / price!; return setError(k > 1 ? `这个价是现价 ${comma(price!)} 的 ${comma(+k.toPrecision(3))} 倍，是不是多打了几个零？没错的话再点一次` : `这个价只有现价 ${comma(price!)} 的 ${comma(+(k * 100).toPrecision(3))}%，是不是少打了几个零？没错的话再点一次`); }
     setBusy(true); setError('');
     try { await putAlert({ id: alert?.id ?? crypto.randomUUID(), symbol, ...(list && { list }), interval, rule: rule!, ...(also.length && { also }), ...(name && { name }), when: use, ...(until !== undefined && { until }), note: note.trim(), sound: told.sound, ...(isTone(told.ring) && { tone: told.ring, seconds: told.seconds }), desktop: told.desktop, popup: told.popup, away: told.away, ...(told.hours && { hours: told.hours }), on: true }); if (told.ring !== 'system') localStorage.setItem(RING, JSON.stringify(told)); onSaved(); }
     catch (e) { setError((e as Error).message); setBusy(false); }
@@ -208,17 +219,21 @@ export function AlertDialog({ alert, copied, instrument, interval: now, first: e
   const atOnce = !slow && when !== 'close' && !rules.some((r, i) => isEvent(typeof r === 'object' && r.kind !== 'script' ? r.cross : drafts[i]!.cross)) && !(kind === 'price' && isMove(drafts[0]!.cross) && wide);
   const fields = (d: Draft, set: (d: Draft) => void, only: boolean) => <Condition draft={d} symbol={symbol} instrument={instrument} source={source} only={only} wide={wide} onChange={set} />, frames = sortIntervals([...INTERVALS, ...custom, interval]),
     /** 几个条件时，每个能看自己的周期 */ pickEvery = (d: Draft, set: (d: Draft) => void) => { const r = ruleOf({ ...d, every: undefined }, source, symbol, true); return typeof r === 'object' && !canOwn(r) ? null : <label className="field"><span>K 线周期</span><select aria-label="这个条件的周期" value={d.every ?? ''} onChange={e => set({ ...d, every: (e.target.value || undefined) as Interval | undefined })}><option value="">和提醒一样（{intervalLabel(interval)}）</option>{frames.map(i => <option key={i} value={i}>{intervalLabel(i)}</option>)}</select></label>; };
+  const [earned, setEarned] = useState(''), remindEarnings = async () => { try { const r = await getRemind(); await putRemind({ ...r, earn: true }); setEarned('已打开：自选里的美股，预计公布财报的前一天会提醒。日期是按去年同一季推算的。在右边“日历”的“经济数据”里能关掉'); } catch (e) { setError((e as Error).message); } };
   const whenName = (w: AlertWhen) => wide && w === 'once' ? '每个品种一次' : slow && w === 'close' ? '每次收盘后' : WHEN_LABEL[w];
   return <dialog ref={dialog} className="small wide alarm" aria-label={copied ? '复制提醒' : alert ? '编辑提醒' : '新建提醒'} onClose={onClose} onCancel={e => { if (page !== '') { e.preventDefault(); setPage(''); } }}>
     {page === 'told' ? <Notices onSetup={onAway} value={told} onApply={t => { setTold(t); setPage(''); }} onBack={() => setPage('')} onClose={() => dialog.current!.close()} /> : page === 'note' ? <Message value={{ name, note }} title={title} onApply={v => { setWords(v); setPage(''); }} onBack={() => setPage('')} onClose={() => dialog.current!.close()} />
-      : typeof page === 'number' ? <EditCondition start={drafts[page] ?? draftOf(undefined, source)} fresh={page >= drafts.length} check={d => { const r = ruleOf(d, source, symbol, true); return typeof r === 'string' ? r : ''; }} onApply={d => { setDrafts(l => page >= l.length ? [...l, d] : l.map((x, i) => i === page ? d : x)); setPage(''); }} onRemove={() => { setDrafts(l => l.filter((_, i) => i !== page)); setPage(''); }} onBack={() => setPage('')} onClose={() => dialog.current!.close()}>{(d, set) => <>{fields(d, set, true)}{pickEvery(d, set)}</>}</EditCondition> : <>
+      : typeof page === 'number' ? <EditCondition start={drafts[page] ?? { ...draftOf(undefined, source), cross: 'above' }} fresh={page >= drafts.length} check={d => { const r = ruleOf(d, source, symbol, true); return typeof r === 'string' ? r : ''; }} onApply={d => { setDrafts(l => page >= l.length ? [...l, d] : l.map((x, i) => i === page ? d : x)); setPage(''); }} onRemove={() => { setDrafts(l => l.filter((_, i) => i !== page)); setPage(''); }} onBack={() => setPage('')} onClose={() => dialog.current!.close()}>{(d, set) => <>{fields(d, set, true)}{pickEvery(d, set)}</>}</EditCondition> : <>
     <div className="dh"><h2>{copied ? '复制提醒' : alert ? '编辑提醒' : '新建提醒'}</h2><button className="b ic" aria-label="关闭" onClick={() => dialog.current!.close()}><Icon name="close" /></button></div>
     <form className="form" id="alert" onSubmit={e => { e.preventDefault(); void save(); }}>
       <label className="field"><span>品种</span><select aria-label="品种" value={list} onChange={e => aim(e.target.value)}><option value="">{instrument ? `${instrument.code} · ${sourceOf(instrument.id)}` : alert?.symbol}</option><optgroup label="整张自选表">{list && !lists.some(l => l.id === list) && <option value={list}>已删除的自选表</option>}{lists.map(l => <option key={l.id} value={l.id} disabled={!countOf(l)}>{l.name}（{countOf(l)} 个）</option>)}</optgroup></select></label>
+      {!alert && !on && drafts.length === 1 && <div className="field readymade"><span>现成的</span><div>{READY(!!instrument && isUsStock(instrument), wide).map(r => <button key={r.name} type="button" className="b text" title={r.about} onClick={() => { if (!r.draft) { void remindEarnings(); return; } setError(''); setDrafts([{ ...draftOf(undefined, source), ...r.draft }]); if (r.interval) setInterval(r.interval); setWhen(r.when); }}>{r.name}</button>)}</div></div>}
+      {earned && <p className="note flush" role="status">{earned}</p>}
       {wide && <p className="note flush">表里每个品种分开判断，以后加进来的也会盯。{countOf(lists.find(l => l.id === list) ?? { id: '', name: '', items: [] }) > MAX_LIST_WATCHED && `只盯前 ${MAX_LIST_WATCHED} 个。`}最多同时开 {MAX_LIST_ALERTS} 条。</p>}
-      {drafts.length === 1 ? fields(drafts[0]!, first, false) : <div className="field conds"><span>条件</span><ul>{drafts.map((_, i) => { const r = rules[i]!, text = typeof r === 'string' ? r : said(r); return <li key={i}>{i > 0 && <small>并且</small>}<div><button type="button" title={text} onClick={() => setPage(i)}>{text}</button><button type="button" className="b ic" aria-label={`删除条件：${text}`} title="删除" onClick={() => setDrafts(l => l.filter((_x, k) => k !== i))}><Icon name="trash" /></button></div></li>; })}</ul></div>}
-      {!timeless && <label className="field"><span>K 线周期</span><select aria-label="K 线周期" value={interval} onChange={e => setInterval(e.target.value as Interval)}>{frames.map(i => <option key={i} value={i}>{intervalLabel(i)}{i === now ? '（和图一样）' : ''}</option>)}</select></label>}
+      {drafts.length === 1 ? fields(drafts[0]!, first, false) : <div className="field conds"><span>条件</span><ul>{drafts.map((_, i) => { const r = rules[i]!, text = typeof r === 'string' ? r : said(r); return <li key={i}>{i > 0 && <small>并且</small>}<div><button type="button" title={text} onClick={() => setPage(i)}>{text}</button><button type="button" className="b ic" aria-label={`编辑条件：${text}`} title="编辑" onClick={() => setPage(i)}><Icon name="edit" /></button><button type="button" className="b ic" aria-label={`删除条件：${text}`} title="删除" onClick={() => setDrafts(l => l.filter((_x, k) => k !== i))}><Icon name="trash" /></button></div></li>; })}</ul></div>}
+      {!timeless && <label className="field" title="这个条件看哪种 K 线。例如“收盘时”是指这种 K 线收盘"><span>K 线周期</span><select aria-label="K 线周期" value={interval} onChange={e => setInterval(e.target.value as Interval)}>{frames.map(i => <option key={i} value={i}>{intervalLabel(i)}{i === now ? '（和图一样）' : ''}</option>)}</select></label>}
       {!alone && drafts.length < MAX_CONDITIONS && <div className="field"><span /><button type="button" className="b addcond" title="几个条件同时满足才提醒" disabled={drafts.length === 1 && typeof rules[0] === 'string'} onClick={() => setPage(drafts.length)}><Icon name="plus" />加条件</button></div>}
+      {good.length > 1 && good.filter(r => typeof r === 'object' && r.kind !== 'script' && isEvent(r.cross)).length > 1 && <p className="note flush bad">两个条件都是“穿过”这一类，要在同一刻发生才会响，几乎等不到。把其中一个改成“大于”或“小于”。</p>}
       {mixed && <p className="note flush">{use === 'close' || slow ? `每根 ${intervalLabel(plan!.interval)} K 线收盘时判断，别的周期看最近收完的那根。` : '按现在的价格判断，没收完的 K 线也算。'}满足后只通知一次，不再满足、又重新满足时才会再通知。</p>}
       {atOnce && <p className="note flush">现在就满足的话，建好马上会提醒。</p>}
       <hr />

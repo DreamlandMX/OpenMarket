@@ -32,7 +32,7 @@ it('足迹图和 TPO 的设置存取一样，没有的选项不要', () => {
   expect(parseChartLook({ footRow: 3, footShow: 'toString', tpoSpan: 'hour', tpoBlock: 7, tpoRows: 0, tpoArea: '70' })).toEqual(USUAL);
 });
 it('提醒线、按钮、名称写法存取一样，没有的写法不要', () => {
-  const v = { ...withColor(USUAL, 'dark', 'alert', '#112233'), alertLines: false, alertOff: true, popHide: true, navBtns: false, legTitle: 'both' as const }; expect(parseChartLook(JSON.parse(JSON.stringify(v)))).toEqual(v); expect(parseChartLook({ legTitle: 'toString', popHide: 1 })).toEqual(USUAL);
+  const v = { ...withColor(USUAL, 'dark', 'alert', '#112233'), alertLines: false, alertOff: true, popStay: true, navBtns: false, legTitle: 'both' as const }; expect(parseChartLook(JSON.parse(JSON.stringify(v)))).toEqual(v); expect(parseChartLook({ legTitle: 'toString', popHide: 1 })).toEqual(USUAL);
 });
 it('线和标签分开存。以前是一个开关的，线开着标签也开', () => {
   expect(parseChartLook({ prevClose: true, edgeLines: true })).toEqual({ ...USUAL, prevClose: true, prevTag: true, edgeLines: true, edgeTags: true });

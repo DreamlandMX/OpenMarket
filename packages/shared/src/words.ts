@@ -43,6 +43,20 @@ function matched(d: Dict, text: string, depth: number, least: number): string {
   for (const { re, to, weight } of rules(d)) { if (weight < least) break; const m = re.exec(text); if (!m || m.slice(1).some(x => x === text)) continue; const s = fill(to, m.slice(1).map(x => say(d, x, depth + 1))); return to.includes('(s)') ? plural(s) : s; }
   return '';
 }
+const SPANS: Record<string, string> = { m: '分', h: '时', d: '日', w: '周', M: '个月' };
+/** 提醒的句子里周期写的是 15m、1d，中文界面写成 15分、日线，和顶栏一样 */
+export const spanWords = (text: string) => text.replace(/(^|[ ，])(\d{1,4})([mhdwM])(?= )/gm, (_, a: string, n: string, u: string) => a + (n === '1' && !'mh'.includes(u) ? `${u === 'M' ? '月' : SPANS[u]}线` : n + SPANS[u]!));
 /** 几行的，或者几个条件连着的 */
 const AND = '，并且 ';
 export const sayLines = (d: Dict, text: string) => text.split('\n').map(line => line.split(AND).map(x => say(d, x)).join(d[AND] ?? AND)).join('\n');
+/** 英文的报错原文换成人话。认不出的英文前面加一句，后面留着原文好查 */
+export function plainError(text: string): string {
+  if (hasHan(text)) return text;
+  if (/fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|network|socket hang up|terminated/i.test(text)) return '没有连上交易所，可能是网络不稳定，会自动再试';
+  if (/rate.?limit|too many|429/i.test(text)) return '交易所说问得太频繁了，等一会儿会自动再试';
+  if (/malformed|not a database|disk image|SQLITE_CORRUPT|disk I\/O/i.test(text)) return '本机的数据文件坏了。重新打开软件会自动用备份恢复';
+  if (/SQLITE_FULL|ENOSPC|disk is full/i.test(text)) return '硬盘满了，存不下。清理一些空间再试';
+  if (/SQLITE_BUSY|database is locked/i.test(text)) return '数据正在被另一个窗口使用，等几秒再试';
+  if (/timeout|timed out|aborted/i.test(text)) return '等了太久没有回应，会自动再试';
+  return text ? `出了点问题（${text}）` : text;
+}

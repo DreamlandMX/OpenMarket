@@ -1,12 +1,12 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Actuals } from './actuals.ts';
-import { COUNTRIES, IMPACTS, nyTime, type EconEvent, type EconPage, type EconRemind, type Impact } from '@om/shared';
+import { COUNTRIES, IMPACTS, nyTime, usDaysOff, type EconEvent, type EconPage, type EconRemind, type Impact } from '@om/shared';
 
-type Kind = 'fomc' | 'cpi' | 'ppi' | 'jobs' | 'jolts' | 'gdp' | 'pce' | 'trade' | 'retail' | 'durable' | 'housing' | 'newhome';
+type Kind = 'fomc' | 'cpi' | 'ppi' | 'jobs' | 'jolts' | 'gdp' | 'pce' | 'trade' | 'retail' | 'durable' | 'housing' | 'newhome' | 'claims' | 'shut' | 'short';
 const KINDS: Record<Kind, { name: string; impact: Impact }> = {
   fomc: { name: '美联储利率决议', impact: 3 }, cpi: { name: 'CPI 消费者物价', impact: 3 }, jobs: { name: '非农就业和失业率', impact: 3 }, pce: { name: 'PCE 物价和个人收支', impact: 3 }, gdp: { name: 'GDP 国内生产总值', impact: 3 }, ppi: { name: 'PPI 生产者物价', impact: 2 }, retail: { name: '零售销售', impact: 2 }, jolts: { name: 'JOLTS 职位空缺', impact: 2 },
-  durable: { name: '耐用品订单', impact: 2 }, housing: { name: '新屋开工和营建许可', impact: 1 }, newhome: { name: '新屋销售', impact: 1 }, trade: { name: '贸易帐', impact: 1 },
+  claims: { name: '初请失业金人数', impact: 2 }, shut: { name: '美股休市', impact: 3 }, short: { name: '美股提前收盘', impact: 2 }, durable: { name: '耐用品订单', impact: 2 }, housing: { name: '新屋开工和营建许可', impact: 1 }, newhome: { name: '新屋销售', impact: 1 }, trade: { name: '贸易帐', impact: 1 },
 };
 /** 官方日程里的一次。note 是这一次特别的名字 */
 export interface Fixed { kind: Kind; time: number; note?: string }
@@ -49,9 +49,15 @@ const LABOR: Record<number, Partial<Record<Kind, string>>> = { 2027: {
 } };
 export const labor = (year: number, kind: Kind): Fixed[] => (LABOR[year]?.[kind]?.split(' ') ?? []).map(d => { const [m, day] = d.split('-').map(Number) as [number, number]; return { kind, time: kind === 'jolts' ? at(year, m, day, 10, 0) : at(year, m, day, 8, 30) }; });
 
+/** 每周四上午 8 点半公布初请失业金，周四放假就提前到周三。美股休市日按交易所的规则算 */
+export function yearly(y: number): Fixed[] {
+  const off = usDaysOff(y), shut = new Set(off.filter(x => !x.early).map(x => x.d)), out: Fixed[] = off.map(x => ({ kind: x.early ? 'short' : 'shut', time: nyTime(x.d + (x.early ? 13 : 9.5) * 36e5), note: `${x.early ? '美股提前收盘' : '美股休市'}：${x.name}` }));
+  for (let d = Date.UTC(y, 0, 1); d < Date.UTC(y + 1, 0, 1); d += 864e5) if (new Date(d).getUTCDay() === 4) out.push({ kind: 'claims', time: nyTime(d - (shut.has(d) ? 864e5 : 0) + 8.5 * 36e5) });
+  return out;
+}
 const LEVEL: Record<string, Impact> = { High: 3, Medium: 2, Low: 1, Holiday: 1 };
 export const parseWeek = (raw: { title: string; country: string; date: string; impact: string; forecast?: string; previous?: string }[]): Loose[] => raw.flatMap(e => { const time = Date.parse(e.date); return Number.isFinite(time) && typeof e.title === 'string' && Object.hasOwn(COUNTRIES, e.country) ? [{ title: e.title.slice(0, 120), country: e.country, time, impact: LEVEL[e.impact] ?? 1, forecast: String(e.forecast ?? '').slice(0, 20), previous: String(e.previous ?? '').slice(0, 20) }] : []; });
-const SAME: [RegExp, Kind][] = [[/^(Core )?CPI\b/, 'cpi'], [/^(Core )?PPI\b/, 'ppi'], [/^(Non-Farm Employment Change|Unemployment Rate|Average Hourly Earnings)/, 'jobs'], [/^JOLTS/, 'jolts'], [/\bGDP\b/, 'gdp'], [/PCE Price|^Personal (Income|Spending)/, 'pce'], [/Retail Sales/, 'retail'], [/Durable Goods/, 'durable'], [/^(Building Permits|Housing Starts)/, 'housing'], [/^New Home Sales/, 'newhome'], [/^Trade Balance/, 'trade'], [/^Federal Funds Rate|^FOMC (Statement|Economic Projections|Press Conference)/, 'fomc']];
+const SAME: [RegExp, Kind][] = [[/^(Core )?CPI\b/, 'cpi'], [/^(Core )?PPI\b/, 'ppi'], [/^(Non-Farm Employment Change|Unemployment Rate|Average Hourly Earnings)/, 'jobs'], [/^JOLTS/, 'jolts'], [/\bGDP\b/, 'gdp'], [/PCE Price|^Personal (Income|Spending)/, 'pce'], [/Retail Sales/, 'retail'], [/Durable Goods/, 'durable'], [/^(Building Permits|Housing Starts)/, 'housing'], [/^New Home Sales/, 'newhome'], [/^Trade Balance/, 'trade'], [/^Unemployment Claims/, 'claims'], [/^Federal Funds Rate|^FOMC (Statement|Economic Projections|Press Conference)/, 'fomc']];
 /** 常见的英文名。没有的照原样显示 */
 const TITLES: Record<string, string> = {
   'CPI m/m': 'CPI 月率', 'CPI y/y': 'CPI 年率', 'Core CPI m/m': '核心 CPI 月率', 'Core CPI y/y': '核心 CPI 年率', 'PPI m/m': 'PPI 月率', 'Core PPI m/m': '核心 PPI 月率', 'Core PCE Price Index m/m': '核心 PCE 物价月率', 'Personal Income m/m': '个人收入月率', 'Personal Spending m/m': '个人支出月率',
@@ -87,7 +93,8 @@ export class Econ {
   async get(): Promise<EconPage> {
     const kept = await this.#load(), stale = this.#jobs().filter(j => this.#stale(j.name, j.fresh)); if (stale.length) this.#busy ??= this.#refresh().finally(() => { this.#busy = undefined; });
     const names = this.#jobs(), fixed = names.filter(j => j.name !== 'week').flatMap(j => (kept[j.name]?.list.length ? kept[j.name]!.list as Fixed[] : j.spare ?? []));
-    return { events: mergeEcon(fixed, (kept.week?.list ?? []) as Loose[]), failed: [...new Set(names.filter(j => this.#bad.has(j.name)).map(j => j.from))], loading: names.some(j => !kept[j.name] && !this.#bad.has(j.name)) };
+    const now = this.#now(), y = new Date(now).getUTCFullYear(), own = [y - 1, y, y + 1].flatMap(yearly).filter(f => f.time > now - 40 * 864e5 && f.time < now + 200 * 864e5);
+    return { events: mergeEcon([...fixed, ...own], (kept.week?.list ?? []) as Loose[]), failed: [...new Set(names.filter(j => this.#bad.has(j.name)).map(j => j.from))], loading: names.some(j => !kept[j.name] && !this.#bad.has(j.name)) };
   }
   async #load() { return this.#kept ??= await readFile(this.#file, 'utf8').then(t => JSON.parse(t) as Record<string, Kept>).catch((): Record<string, Kept> => ({})); }
   #stale(name: string, fresh: number) { const bad = this.#bad.get(name); return this.#now() - (this.#kept?.[name]?.at ?? 0) > fresh && (bad === undefined || this.#now() - bad > AGAIN); }

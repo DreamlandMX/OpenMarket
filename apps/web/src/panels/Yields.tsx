@@ -3,6 +3,7 @@ import { TERMS, YIELD_AREAS, YIELD_FROM, type YieldArea, type YieldDay } from '@
 import { getYields } from '../lib/api.ts';
 import { linesOf } from '../lib/yields.ts';
 import { showDay } from '../lib/dates.ts';
+import { DatePick } from '../ui/DatePick.tsx';
 import { Icon } from '../ui/Icon.tsx';
 
 const NAMES = ['1 个月', '3 个月', '6 个月', '1 年', '2 年', '3 年', '5 年', '7 年', '10 年', '20 年', '30 年'], W = 760, H = 300, L = 46, R = 16, T = 14, B = 30;
@@ -21,7 +22,7 @@ export function Yields({ onClose }: { onClose: () => void }) {
     <div className="dh"><h2>国债收益率曲线</h2><button className="b ic" aria-label="关闭" title="关闭" onClick={() => dialog.current!.close()}><Icon name="close" /></button></div>
     <div className="ybody">
       <div className="ypick"><div className="seg" role="group" aria-label="国家">{AREAS.map(a => { const on = areas.includes(a); return <button key={a} className={on ? 'on' : ''} aria-pressed={on} disabled={on && areas.length === 1} title={on && areas.length === 1 ? '至少留一个' : undefined} onClick={() => setAreas(AREAS.filter(x => x === a ? !on : areas.includes(x)))}>{YIELD_AREAS[a]}</button>; })}</div>
-        <label>看哪天<input type="date" value={day} min={first} max={today} onChange={e => setDay(e.target.value)} /></label>{day && <button className="b text" onClick={() => setDay('')}>回到最新</button>}{busy && <span className="mute" role="status">正在取数据</span>}</div>
+        <label>看哪天<DatePick whole label="看哪天" value={day} {...(first && { min: first })} max={today} onChange={setDay} /></label>{day && <button className="b text" onClick={() => setDay('')}>回到最新</button>}{busy && <span className="mute" role="status">正在取数据</span>}</div>
       {day && !good && <p className="note bad" role="alert">日期要在 {first} 到 {today} 之间</p>}{error && <p className="note bad" role="alert">{error}</p>}
       {moved.length > 0 && <p className="note" role="status">选的那天没有数据，用的是前面最近的一天：{moved.map(l => many ? `${l.name} ${l.d.day}` : l.d.day).join('、')}</p>}{missing.length > 0 && <p className="note bad" role="status">这一天没有数据：{missing.map(a => YIELD_AREAS[a]).join('、')}</p>}
       {!now ? !busy && !error && <p className="note" role="status">没有数据</p> : <>

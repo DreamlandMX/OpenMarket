@@ -10,6 +10,12 @@ const wall = (t: number) => { const p = Object.fromEntries(clock.formatToParts(t
 /** 反过来：纽约墙上的时间是哪一刻 */
 export const nyTime = (w: number) => { const t = w + (w - wall(w)); return t + (w - wall(t)); };
 
+const shifts = new Map<number, number>();
+/** 纽约比 UTC 早多少。每小时只算一次 */
+const shiftAt = (t: number) => { const h = Math.floor(t / 36e5); let v = shifts.get(h); if (v === undefined) { if (shifts.size > 50_000) shifts.clear(); shifts.set(h, v = wall(h * 36e5) - h * 36e5); } return v; };
+/** 算在哪个交易日里，从纽约 9:30 开始算一天 */
+export const usDay = (t: number) => Math.floor((t + shiftAt(t) - 9.5 * 36e5) / DAY);
+
 const easter = (y: number) => { const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - (b >> 2) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, l = (32 + 2 * (b % 4) + 2 * (c >> 2) - h - c % 4) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114; return Date.UTC(y, Math.floor(n / 31) - 1, n % 31 + 1); };
 /** 某月第几个星期几，n 是 -1 时取最后一个 */
 const nth = (y: number, m: number, week: number, n: number) => { if (n < 0) { const e = new Date(Date.UTC(y, m + 1, 0)); return +e - (e.getUTCDay() - week + 7) % 7 * DAY; } const s = new Date(Date.UTC(y, m, 1)); return +s + ((week - s.getUTCDay() + 7) % 7 + (n - 1) * 7) * DAY; };
@@ -18,6 +24,11 @@ const observed = (t: number) => { const d = new Date(t).getUTCDay(); return d ==
 const holidays = (y: number) => { const first = Date.UTC(y, 0, 1); return [
   // 元旦遇到周六时不补休
   new Date(first).getUTCDay() === 6 ? 0 : observed(first), nth(y, 0, 1, 3), nth(y, 1, 1, 3), easter(y) - 2 * DAY, nth(y, 4, 1, -1), observed(Date.UTC(y, 5, 19)), observed(Date.UTC(y, 6, 4)), nth(y, 8, 1, 1), nth(y, 10, 4, 4), observed(Date.UTC(y, 11, 25))]; };
+/** 这一年美股不开门的日子和提前收盘的日子。d 是当天 0 点（UTC 表示的纽约日期） */
+export function usDaysOff(y: number): { d: number; early: boolean; name: string }[] {
+  const names = ['元旦', '马丁·路德·金日', '总统日', '耶稣受难日', '阵亡将士纪念日', '六月节', '独立日', '劳动节', '感恩节', '圣诞节'], shut = holidays(y).flatMap((d, n) => d ? [{ d, early: false, name: names[n]! }] : []), short = [[Date.UTC(y, 6, 3), '独立日前一天'], [nth(y, 10, 4, 4) + DAY, '感恩节后一天'], [Date.UTC(y, 11, 24), '平安夜']] as const;
+  return [...shut, ...short.flatMap(([d, name]) => closeHour(d) === 13 ? [{ d, early: true, name }] : [])].sort((a, b) => a.d - b.d);
+}
 /** 这一天几点收盘，不开市是 0。d 是当天 0 点 */
 function closeHour(d: number): number {
   const at = new Date(d), y = at.getUTCFullYear(), w = at.getUTCDay();

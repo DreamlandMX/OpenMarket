@@ -6,7 +6,7 @@ A free, open-source market viewer for your computer and phone. Live charts for U
 
 [Website](https://dreamlandmx.github.io/OpenMarket/home/en/) · [Open the web app](https://dreamlandmx.github.io/OpenMarket/?app) · [Download](https://github.com/DreamlandMX/OpenMarket/releases)
 
-**The current version is 0.2.1, for Windows, Android and iPhone.** It is still fairly new and may have small problems. Alerts sent to email, phone, Telegram and Discord are experimental and have not been tested with a real account on each service, so press "Send a test" before you rely on them. Report problems in [Issues](https://github.com/DreamlandMX/OpenMarket/issues), and check screenshots for personal information before you post them.
+**The current version is 0.2.2, for Windows, Android and iPhone.** It is still fairly new and may have small problems. Alerts sent to email, phone, Telegram and Discord are experimental and have not been tested with a real account on each service, so press "Send a test" before you rely on them. Report problems in [Issues](https://github.com/DreamlandMX/OpenMarket/issues), and check screenshots for personal information before you post them.
 
 **Please note:** US stock prices here come from perpetual contracts on crypto exchanges. They are not official quotes from US stock exchanges, and the two can differ.
 

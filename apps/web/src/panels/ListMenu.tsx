@@ -4,11 +4,11 @@ import { ImportList, type ImportDone } from './ImportList.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Menu } from '../ui/Menu.tsx';
 
-interface Props { market: ReadonlyMap<string, import('@om/shared').Instrument>; lists: WatchList[]; current: WatchList | undefined; onOpen: (id: string) => void; onSave: (l: WatchList) => void; onDrop: (id: string) => void; onExport: () => void; onImport: (file: File | import('../lib/listFile.ts').LinkPreview) => Promise<ImportDone | string>; /** 给整张表建提醒 */ onAlert: (id: string) => void; /** 加一条分组线。自动分组时不能加，是空的 */ onSection: (() => void) | null }
+interface Props { market: ReadonlyMap<string, import('@om/shared').Instrument>; lists: WatchList[]; current: WatchList | undefined; onOpen: (id: string) => void; onSave: (l: WatchList) => void; onDrop: (id: string) => void; onExport: () => void; /** 导出成 TradingView 能导入的样子 */ onForeign?: (() => void) | undefined; onImport: (file: File | import('../lib/listFile.ts').LinkPreview) => Promise<ImportDone | string>; /** 给整张表建提醒 */ onAlert: (id: string) => void; /** 加一条分组线。自动分组时不能加，是空的 */ onSection: (() => void) | null }
 const count = (l: WatchList) => l.items.filter(s => !s.startsWith('#')).length;
 
 /** 自选表的名字，点开能换一张，也能新建、改名、复制和删除 */
-export function ListMenu({ market, lists, current, onOpen, onSave, onDrop, onExport, onImport, onAlert, onSection }: Props) {
+export function ListMenu({ market, lists, current, onOpen, onSave, onDrop, onExport, onForeign, onImport, onAlert, onSection }: Props) {
   const [importing, setImporting] = useState(false), [naming, setNaming] = useState(''), [dropping, setDropping] = useState<WatchList | null>(null), [emptying, setEmptying] = useState<WatchList | null>(null), names = lists.map(l => l.name), full = lists.length >= MAX_LISTS;
   if (!current) return <h2>自选列表</h2>;
   const add = (l: Omit<WatchList, 'id'>) => { const id = crypto.randomUUID(); onSave({ id, ...l }); onOpen(id); setNaming(id); };
@@ -33,7 +33,7 @@ export function ListMenu({ market, lists, current, onOpen, onSave, onDrop, onExp
         <div className="item"><button disabled={full} title={full ? `最多 ${MAX_LISTS} 张` : undefined} onClick={act(() => add({ name: copyName(current.name, names), items: [...current.items] }))}><Icon name="copy" /><span>复制这张表</span></button></div>
         <div className="item"><button disabled={!onSection} title={onSection ? '加在正在看的品种上面，名字可以马上改' : '现在是自动分组，换回自己分的组才能加'} onClick={act(() => onSection?.())}><Icon name="section" /><span>添加分组</span></button></div>
         <div className="item"><button disabled={!count(current)} title={count(current) ? '设一次条件，表里的品种一起盯' : '这张表是空的'} onClick={act(() => onAlert(current.id))}><Icon name="bell" /><span>给整张表建提醒</span></button></div>
-        <div className="item"><button disabled={!current.items.length} title={current.items.length ? '存成文本文件，颜色和备注也在里面' : '这张表是空的'} onClick={act(onExport)}><Icon name="exportfile" /><span>导出这张表</span></button></div>
+        <div className="item"><button disabled={!current.items.length} title={current.items.length ? '存成文本文件，颜色和备注也在里面' : '这张表是空的'} onClick={act(onExport)}><Icon name="exportfile" /><span>导出这张表</span></button></div>{onForeign && <div className="item"><button disabled={!current.items.length} title="存成 TradingView 的“导入列表”认得的样子。颜色和备注它不收" onClick={act(onForeign)}><Icon name="exportfile" /><span>导出给 TradingView 用</span></button></div>}
         <div className="item"><button disabled={full} title={full ? `最多 ${MAX_LISTS} 张` : '从 TradingView 公开链接或文件新建自选表'} onClick={act(() => setImporting(true))}><Icon name="importfile" /><span>从链接或文件导入</span></button></div>
         <hr />
         <div className="item"><button disabled={!current.items.length} title={current.items.length ? undefined : '已经是空的'} onClick={act(() => setEmptying(current))}><Icon name="eraser" /><span>清空这张表</span></button></div>

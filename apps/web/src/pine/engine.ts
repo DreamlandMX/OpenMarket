@@ -1,6 +1,7 @@
 import type { Chart } from 'klinecharts';
 import { useEffect } from 'react';
 import { type Candle, type Instrument, type Interval, type Outer, type Script, nextTime, outside, scriptName } from '@om/shared';
+import { kitOf } from './library.ts';
 import { BARS, isStrategy } from './backtest.ts';
 import { heikin } from '../chart/heikin.ts';
 import { MAX_PANES, resizePanes, slotCount, subPanes, type FromPine } from '../chart/indicators.ts';
@@ -82,7 +83,7 @@ export class ScriptEngine {
   /** 正在回放，图上最后一根以后的都不能给脚本看 */
   #past = false;
 
-  constructor(shelf: ScriptShelf, css: (name: string) => string, spawn: () => Port, group?: unknown) { this.#member.group = group; this.#shelf = shelf; this.#css = css; this.#spawn = spawn; this.#state = { ...this.#state, deals: shelf.deals }; shelf.join(this.#member); }
+  constructor(shelf: ScriptShelf, css: (name: string) => string, spawn: () => Port, group?: unknown) { this.#member.group = group; this.#shelf = shelf; this.#css = css; this.#spawn = spawn; this.#state = { ...this.#state, deals: shelf.deals }; shelf.join(this.#member); if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.#back); }
 
   state = () => this.#state;
   subscribe = (f: () => void) => { this.#listeners.add(f); return () => { this.#listeners.delete(f); }; };
@@ -137,7 +138,7 @@ export class ScriptEngine {
   }
 
   /** 标签页关了，以后不用再通知 */
-  quit() { for (const id of [...this.#runs.keys()]) this.#stop(id); this.#cancel(); this.#shelf.leave(this.#member); }
+  quit() { for (const id of [...this.#runs.keys()]) this.#stop(id); this.#cancel(); this.#shelf.leave(this.#member); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.#back); }
 
   // —— 修改脚本 ——
 
@@ -262,6 +263,8 @@ export class ScriptEngine {
 
   // —— 运行 ——
 
+  /** 窗口收起来或被挡住时，跟着行情的重算先停，回来马上补上。脚本提醒在后台另外算，不受影响 */
+  readonly #back = () => { if (!document.hidden) for (const id of [...this.#late]) this.#wake(id); };
   #all() { if (this.#key) for (const s of this.#state.scripts) if (s.on) this.#start(s.id, 'restart'); }
   #kill(r: Run) { clearTimeout(r.next); clearTimeout(r.limit); r.next = undefined; r.request = 0; r.again = 'no'; if (r.busy) { r.worker?.terminate(); r.worker = undefined; r.busy = false; } }
   #stop(id: string) {
@@ -272,6 +275,7 @@ export class ScriptEngine {
   }
   #start(id: string, how: 'restart' | 'now' | 'live') {
     if (!this.#key || !this.#chart) return;
+    if (how === 'live' && typeof document !== 'undefined' && document.hidden) return void this.#late.add(id);
     if (this.#rests(id)) { this.#late.add(id); /* 代码或品种换了，旧图不能留着 */ if (how === 'restart' && this.#state.runs[id]?.result) { this.#mark(id, { result: undefined, raw: undefined, old: undefined }); this.#hide(id); } return; }
     this.#late.delete(id); let r = this.#runs.get(id);
     if (!r) this.#runs.set(id, r = { request: 0, busy: false, again: 'no', waiting: 0, started: 0, ended: 0, ms: 0, first: 0, last: 0, for: undefined, count: 0, trimmed: false, quiet: false, kept: 0, tries: 0, settled: false });
@@ -387,7 +391,7 @@ export class ScriptEngine {
   #show(id: string) {
     this.#wake(id); const k = this.#chart, s = this.#script(id), run = this.#state.runs[id], full = run?.result, price = this.#active?.pricePrecision ?? 2; if (!k || !s || !run || !full) return;
     const result = this.#docked.has(id) ? { ...full, drawings: { main: { ...full.drawings.main, tables: [] }, sub: { ...full.drawings.sub, tables: [] } } } : full;
-    const theme = this.#theme(), pane = paneId(id), over = `${pane}_main`, visible = !s.hidden && !this.#quiet.has(id), before = subPanes(k).length, count = run.bars ?? 0;
+    const theme = { ...this.#theme(), kit: !!kitOf(s.source) }, pane = paneId(id), over = `${pane}_main`, visible = !s.hidden && !this.#quiet.has(id), before = subPanes(k).length, count = run.bars ?? 0;
     const d = result.drawings.main, onMain = result.main || !!result.backtest || result.layers.some(l => l.main) || Object.values(d).some(x => x.length);
     if (result.main) dropPart(k, pane); else showPart(k, pane, pane, viewOf(result, false, run.first, count, theme), visible, price, this.#homes);
     if (onMain) showPart(k, over, 'candle_pane', viewOf(result, true, run.first, count, theme, this.#state.deals), visible, price); else dropPart(k, over);

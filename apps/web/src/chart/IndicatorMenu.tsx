@@ -1,7 +1,8 @@
+import { titleOf } from '../pine/library.ts';
 import { useEffect, useState } from 'react';
 import { ContextMenu, type ContextItem, type MenuEntry } from '../ui/ContextMenu.tsx';
 import { Icon } from '../ui/Icon.tsx';
-import { scriptName, type Script } from '@om/shared';
+import { type Script } from '@om/shared';
 import { nameOf, MAIN, type Added } from './indicators.ts';
 import type { Chart } from 'klinecharts';
 import type { LegendActions } from './IndicatorLegend.tsx';
@@ -18,7 +19,7 @@ export interface PaneSpot { pane: string; /** 从上到下的全部格子，K �
 export const folding = ({ pane, stack }: PaneSpot): Stacking => ({ ...stack, shut: stack.shut.includes(pane) ? stack.shut.filter(x => x !== pane) : [...stack.shut, pane] });
 const moving = ({ pane, all, stack }: PaneSpot, d: -1 | 1): Stacking => ({ ...stack, order: shiftPane(all, pane, d) });
 /** 格子的名字就是它主人的名字 */
-export const paneName = (items: readonly Added[], scripts: readonly Script[]) => (pane: string) => { const a = items.find(x => `ind_${x.id}` === pane), s = scripts.find(x => `pine_${x.id}` === pane); return a ? nameOf(a, items) : s ? scriptName(s.source) : ''; };
+export const paneName = (items: readonly Added[], scripts: readonly Script[]) => (pane: string) => { const a = items.find(x => `ind_${x.id}` === pane), s = scripts.find(x => `pine_${x.id}` === pane); return a ? nameOf(a, items) : s ? titleOf(s.source) : ''; };
 /** 去掉一些格子并进别处的记录 */
 const loose = ({ into: old = {}, ...s }: Stacking, gone: readonly string[]): Stacking => { const into = Object.entries(old).filter(([id]) => !gone.includes(id)); const { apart = [], ...rest } = s, own = apart.filter(x => !gone.includes(x)); return { ...rest, ...(own.length && { apart: own }), merged: (s.merged ?? []).filter(x => !gone.includes(x)), ...(into.length && { into: Object.fromEntries(into) }) }; };
 /** 并进 K 线图或者别的指标那一格。收起的也一起展开，已经并进来的跟着一起走 */

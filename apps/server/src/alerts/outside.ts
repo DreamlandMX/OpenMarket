@@ -7,7 +7,7 @@ import { CHANNELS, OUTSIDE_FIELDS, type Channel, type OutsideState, type SentLog
 /** 一条要发出去的。经济数据的提醒没有品种 */
 export interface Away { title: string; text: string; time: number; symbol?: string; code?: string; interval?: string; price?: string; /** 提醒记录里的编号 */ event?: number }
 type Values = Record<string, string>;
-interface Saved { all: boolean; channels: Partial<Record<Channel, { on: boolean; values: Values }>> }
+interface Saved { all: boolean; /** 自己动过“所有提醒都发” */ chose?: boolean; channels: Partial<Record<Channel, { on: boolean; values: Values }>> }
 interface Job { note: Away; tries: number; log?: SentLog }
 interface Line { jobs: Job[]; busy: boolean; timer?: NodeJS.Timeout | undefined; sent?: number; error?: string }
 /** 重试也没用的错，比如密码不对 */
@@ -44,7 +44,7 @@ export class Outside {
   constructor(file?: string, get: typeof fetch = fetch, mail: SendMail = sendMail, waits: readonly number[] = WAITS) {
     this.#file = file; this.#fetch = get; this.#mail = mail; this.#waits = waits;
     if (file) try { const old = JSON.parse(readFileSync(`${file}.log`, 'utf8')) as SentLog[]; if (Array.isArray(old)) this.#logs = old.slice(-LOGS).map(l => ({ ...l, to: Object.fromEntries(Object.entries(l.to).map(([c, x]) => [c, x.state === 'wait' || x.state === 'retry' ? { ...x, state: 'off' as const, error: '软件关掉了，没有发完' } : x])) })); this.#next = Math.max(0, ...this.#logs.map(l => l.id)) + 1; } catch { /* 还没有发过 */ }
-    if (file) try { const v = JSON.parse(readFileSync(file, 'utf8')) as Saved; this.#saved = { all: v.all === true, channels: Object.fromEntries(NAMES.flatMap(c => { const s = v.channels?.[c]; return s?.values ? [[c, { on: s.on === true, values: Object.fromEntries(Object.entries(s.values).filter(([k, x]) => Object.hasOwn(OUTSIDE_FIELDS[c], k) && typeof x === 'string')) }]] : []; })) }; } catch { /* 第一次用，还没有 */ }
+    if (file) try { const v = JSON.parse(readFileSync(file, 'utf8')) as Saved; this.#saved = { all: v.all === true, ...(v.chose && { chose: true }), channels: Object.fromEntries(NAMES.flatMap(c => { const s = v.channels?.[c]; return s?.values ? [[c, { on: s.on === true, values: Object.fromEntries(Object.entries(s.values).filter(([k, x]) => Object.hasOwn(OUTSIDE_FIELDS[c], k) && typeof x === 'string')) }]] : []; })) }; } catch { /* 第一次用，还没有 */ }
   }
   /** 最近每次触发发得怎么样，新的在前 */
   #logs: SentLog[] = []; #next = 1; #later: NodeJS.Timeout | undefined;
@@ -60,7 +60,7 @@ export class Outside {
       return [c, { on: !!s?.on, values: Object.fromEntries(fields.filter(([, f]) => !f.secret).map(([k, f]) => [k, s?.values[k] ?? f.usual ?? ''])), filled: fields.filter(([k, f]) => f.secret && s?.values[k]).map(([k]) => k), waiting: l.jobs.length, ...(l.sent && { sent: l.sent }), ...(l.error && { error: l.error }) }];
     })) as OutsideState['channels'] };
   }
-  setAll(all: boolean) { this.#keep({ ...this.#saved, all }); }
+  setAll(all: boolean) { this.#keep({ ...this.#saved, all, chose: true }); }
   /** 没送来的秘密照旧，空的是清掉。返回哪里不对。关着的时候可以没填完 */
   set(c: Channel, on: boolean, given: Values): string {
     const fields = OUTSIDE_FIELDS[c], old = this.#saved.channels[c]?.values ?? {}, values: Values = {};
@@ -68,7 +68,9 @@ export class Outside {
     // 换了服务器，原来的密码不能跟着送过去
     const place = c === 'mail' ? 'host' : c === 'push' ? 'server' : c === 'hook' ? 'url' : ''; if (place && old[place] && values[place] !== old[place]) for (const [k, f] of Object.entries(fields)) if (f.secret && k !== place && given[k] === undefined) values[k] = '';
     const bad = wrongValues(c, values); if (on && bad) return bad;
-    this.#keep({ ...this.#saved, channels: { ...this.#saved.channels, [c]: { on, values } } }); const l = this.#lines.get(c)!; delete l.error; if (!on) this.#drop(c, l); return '';
+    // 填好第一个就默认都发，不然试发收得到，真的提醒却不来。自己选过的照他选的
+    const first = on && !this.#saved.chose && !NAMES.some(n => this.#saved.channels[n]?.on);
+    this.#keep({ ...this.#saved, ...(first && { all: true }), channels: { ...this.#saved.channels, [c]: { on, values } } }); const l = this.#lines.get(c)!; delete l.error; if (!on) this.#drop(c, l); return '';
   }
   /** 清空这一项填过的全部内容 */
   forget(c: Channel) { const { [c]: _, ...channels } = this.#saved.channels; this.#keep({ ...this.#saved, channels }); const l = this.#lines.get(c)!; this.#drop(c, l); delete l.error; delete l.sent; }
@@ -116,7 +118,7 @@ export class Outside {
     const after = Number(r.headers.get('retry-after')); throw new Refused(r.status === 401 || r.status === 403 || r.status === 404 ? `对方不认，代码 ${r.status}。检查填的内容对不对` : `对方返回错误，代码 ${r.status}`, r.status < 500 && r.status !== 429 && r.status !== 408, after > 0 ? after * 1000 : undefined);
   }
   async #one(c: Channel, v: Values, n: Away) {
-    const title = n.title.replace(/[\r\n]+/g, ' '), when = new Date(n.time).toLocaleString('sv-SE', { hour12: false }), body = [...n.price ? [`现价 ${n.price}`] : [], n.text, when].filter(Boolean).join('\n'), all = `${title}\n${body}`;
+    const title = n.title.replace(/[\r\n]+/g, ' '), when = new Date(n.time).toLocaleString('sv-SE', { hour12: false }), body = [...n.price ? [`现价 ${n.price.replace(/\B(?=(\d{3})+(?!\d))(?<!\.\d*)/g, ',')}`] : [], n.text, when].filter(Boolean).join('\n'), all = `${title}\n${body}`;
     if (c === 'mail') return this.#mail(v, title, body);
     if (c === 'push') { await this.#post(v.server!.replace(/\/+$/, ''), JSON.stringify({ topic: v.topic, title, message: body, tags: ['bell'] }), v.token ? { authorization: `Bearer ${v.token}` } : {}); return; }
     if (c === 'telegram') { await this.#post(`https://api.telegram.org/bot${v.token}/sendMessage`, JSON.stringify({ chat_id: v.chat, text: all.slice(0, 4000) })); return; }

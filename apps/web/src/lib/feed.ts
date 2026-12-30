@@ -28,18 +28,22 @@ class Feed {
   /** 参数是数据源名称，"*" 表示全部 */
   readonly resync = new Emitter<string>();
   /** 每次变化都换新对象，React 靠引用判断更新 */
-  state: { connected: boolean; providers: Record<string, FeedStatus> } = { connected: false, providers: {} };
+  state: { connected: boolean; providers: Record<string, FeedStatus>; /** 真实时间比这台电脑多多少毫秒 */ off: number } = { connected: false, providers: {}, off: 0 };
 
-  constructor() { this.#connect(); }
+  // 测试里没有网页地址，不连
+  constructor() { if (typeof location !== 'undefined') this.#connect(); }
 
   #setState(s: Partial<Feed['state']>) { this.state = { ...this.state, ...s }; this.statusChanged.emit(); }
   #send(op: 'sub' | 'unsub', topic: Topic) { if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(JSON.stringify({ op, ...topic } satisfies ClientMessage)); }
+
+  /** 品种名单变了。刚才没有名单时订不上的再订一次，订着的后台会略过 */
+  renew() { for (const { topic } of this.#topics.values()) this.#send('sub', topic); }
 
   #connect() {
     const ws = this.#ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?window=${WINDOW}`);
     ws.onopen = () => {
       this.#delay = 500;
-      this.#setState({ connected: true });
+      this.#setState({ connected: true, off: 0 });
       for (const { topic } of this.#topics.values()) this.#send('sub', topic);
       if (this.#opened) { this.resync.emit('*'); this.changed.emit({ what: 'all' }); }
       this.#opened = true;
@@ -52,6 +56,7 @@ class Feed {
       else if (m.type === 'trades') this.#dispatch({ channel: 'trades', symbol: m.symbol }, m);
       else if (m.type === 'quote') { this.quotes.set(m.symbol, m.quote); this.#burst.hit(m.symbol); }
       else if (m.type === 'status') this.#setState({ providers: { ...this.state.providers, [m.provider]: m.status } });
+      else if (m.type === 'clock') this.#setState({ off: m.off });
       else if (m.type === 'resync') this.resync.emit(m.provider);
       else if (m.type === 'changed') this.changed.emit(m);
       else if (m.type === 'alerts') this.alertsChanged.emit();

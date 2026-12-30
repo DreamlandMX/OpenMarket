@@ -51,8 +51,10 @@ export class Actuals {
   /** 把已经有的填进去，缺的在后面慢慢取 */
   async fill(events: readonly EconEvent[]): Promise<EconEvent[]> {
     const kept = await this.#load(), now = this.#now(), due = events.filter(e => e.time <= now && e.time > now - KEEP && seriesFor(e).length && this.#wants(kept[e.id], e.time)); if (due.length && !this.#busy) { this.#busy = true; void this.#work(due.reverse()).finally(() => { this.#busy = false; }); }
+    // 还没公布的，把最近一次公布的写成“上次”
+    const last = new Map<string, EconEvent>(); for (const e of events) if (e.time <= now && kept[e.id]?.values.length) last.set(e.id.split(' ')[0]!, e);
     return events.map(e => {
-      if (e.time > now) return e; const list = seriesFor(e); if (!list.length || e.time <= now - KEEP) return e.parts?.length || list.length ? { ...e, actual: 'none' as const } : e;
+      if (e.time > now) { const values = e.country === 'USD' ? kept[last.get(e.id.split(' ')[0]!)?.id ?? '']?.values ?? [] : [], had = e.parts ?? []; return !values.length || had.some(p => p.previous) ? e : { ...e, parts: had.length ? had.map(p => { const v = values.find(v => v.name === p.name); return v ? { ...p, previous: v.actual } : p; }) : values.map(v => ({ name: v.name, forecast: '', previous: v.actual })) }; } const list = seriesFor(e); if (!list.length || e.time <= now - KEEP) return e.parts?.length || list.length ? { ...e, actual: 'none' as const } : e;
       const k = kept[e.id], parts = [...e.parts ?? []]; for (const v of k?.values ?? []) { const s = list.find(x => x.name === v.name), n = parts.findIndex(p => p.name === v.name || s?.same?.test(p.name)), extra = { actual: v.actual, ...(v.revised && { revised: v.revised }) }; if (n < 0) parts.push({ name: v.name, forecast: '', previous: v.previous, ...extra }); else parts[n] = { ...parts[n]!, previous: parts[n]!.previous || v.previous, ...extra }; }
       return { ...e, ...(parts.length && { parts }), ...(!k?.done && { actual: !k ? 'load' as const : k.failed ? 'failed' as const : now - e.time > GIVE_UP ? 'none' as const : 'wait' as const }) };
     });

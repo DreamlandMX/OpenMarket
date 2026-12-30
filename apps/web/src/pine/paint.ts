@@ -4,7 +4,7 @@ import { compact, fixed } from '../lib/labels.ts';
 import type { Art } from './looks.ts';
 import type { Cell, Color, Drawings, Layer, Line, Plot, Result, Table } from './result.ts';
 
-export interface Theme { accent: string; ink: string; mute: string; panel: string; raise: string; line: string; up: string; down: string }
+export interface Theme { accent: string; ink: string; mute: string; panel: string; raise: string; line: string; up: string; down: string; /** 是自带的脚本：红和绿跟着涨跌颜色走，标签挤在一起时只留最近的 */ kit?: boolean }
 export interface Bar { timestamp: number; open: number; high: number; low: number; close: number }
 export interface Frame {
   g: CanvasRenderingContext2D; width: number; height: number; bars: Bar[]; from: number; to: number; /** 一根 K 线占的宽度 */ space: number;
@@ -184,10 +184,17 @@ export function paint(f: Frame, r: Result, main: boolean) {
       rows.forEach((t, i) => text(t, x, top + i * 14, 11, i === 2 ? (o.profit! > 0 ? T.up : o.profit! < 0 ? T.down : T.mute) : T.ink)); used[side] += h + 2;
     }
   }
-  for (const o of art.labels) {
+  /** 自带脚本的标签：挤在一起时留最近的，别的缩成一个点；靠右边的往里收，不切掉字 */
+  const taken: [number, number, number, number][] = [], kitTag = (x: number, y: number, dir: string, s: string, c: string | null, ink: string, px: number) => {
+    g.font = font(px, '600'); const rows = s.split('\n'), w = Math.max(10, ...rows.map(t => g.measureText(t).width)) + 10, h = rows.length * (px + 4) + 6, bare = !!c && /^#[0-9a-f]{6}00$/i.test(c), l = dir === 'left' ? x + 6 : dir === 'right' ? x - w - 6 : x - w / 2, t = dir === 'up' ? y + 6 : dir === 'down' ? y - h - 6 : y - h / 2, over = Math.max(0, l + w + 4 - W);
+    if (bare) { if (taken.some(([a, b, d, e]) => l - over < d && l - over + w > a && t < e && t + h > b)) return boxed(x - 2, y - 2, 4, 4); taken.push([l - over, t, l - over + w, t + h]); return tag(x - over, y, dir, s, T.panel, ink, px); }
+    if (taken.some(([a, b, d, e]) => l < d && l + w > a && t < e && t + h > b)) { if (c) { g.fillStyle = c; g.beginPath(); g.arc(x, y + (dir === 'up' ? 5 : dir === 'down' ? -5 : 0), 3, 0, Math.PI * 2); g.fill(); } return boxed(x - 4, y - 8, 8, 16); }
+    taken.push([l, t, l + w, t + h]); return tag(x, y, dir, s, c, ink, px);
+  };
+  for (const o of T.kit ? art.labels.toReversed() : art.labels) {
     const n = o.time ? indexAt(bars, o.x) : o.x + shift, x = X(n), b = bars[Math.min(bars.length - 1, Math.max(0, Math.round(n)))]; if (!(x > -300 && x < W + 300) || !b) continue;
     const y = o.place === 'ab' ? Y(b.high) - s * 4 : o.place === 'be' ? Y(b.low) + s * 4 : Y(o.y), c = solid(o.color), px = sizeOf(o.size), dir = /^label_(?:(?:upper|lower)_)?(\w+)$/.exec(o.style)?.[1]; if (!has(y)) continue;
-    if (/^label_/.test(o.style)) hit('labels', o, tag(x, y, turn(/upper/.test(o.style) ? 'up' : /lower/.test(o.style) ? 'down' : dir!), o.text, c, solid(o.ink, T.panel) ?? 'transparent', px));
+    if (/^label_/.test(o.style)) hit('labels', o, (T.kit ? kitTag : tag)(x, y, turn(/upper/.test(o.style) ? 'up' : /lower/.test(o.style) ? 'down' : dir!), o.text, c, solid(o.ink, T.panel) ?? 'transparent', px));
     else {
       const plain = /^(none|text_outline)$/.test(o.style), rows = o.text.split('\n'), high = o.text && o.ink !== null ? rows.length * (px + 4) : 0; g.font = font(px); const half = Math.max(8, high ? Math.max(...rows.map(t => g.measureText(t).width)) / 2 : 0); hit('labels', o, plain ? boxed(x - half, y - high / 2, half * 2, high) : boxed(x - half, y - 8, half * 2, 16 + high));
       if (!plain && c) symbol(g, o.style.replaceAll('_', ''), x, y, 6, c);
@@ -201,7 +208,7 @@ export const money = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.a
 /** 脚本没指定文字颜色时库给的是纯黑，深色背景上看不清 */
 const readable = (c: Color, t: Theme) => !c || /^#0{6}(ff)?$/i.test(c) ? t.ink : adapt(c, t);
 /** chart.fg_color 是图表的文字颜色，库里固定成浅灰，浅色主题下看不清，换成当前主题的 */
-export const adapt = <C extends Color | undefined>(c: C, t: Pick<Theme, 'ink'>) => c && /^#d1d4dc([0-9a-f]{2})?$/i.test(c) && /^#[0-9a-f]{6}$/i.test(t.ink) ? t.ink + c.slice(7) : c;
+export const adapt = <C extends Color | undefined>(c: C, t: Pick<Theme, 'ink'> & Partial<Pick<Theme, 'up' | 'down' | 'kit'>>) => c && t.kit && t.up && t.down && /^#(089981|f23645)/i.test(c) ? (/^#0/.test(c) ? t.up : t.down) + c.slice(7) : c && /^#d1d4dc([0-9a-f]{2})?$/i.test(c) && /^#[0-9a-f]{6}$/i.test(t.ink) ? t.ink + c.slice(7) : c;
 
 const sum = (v: number[], from: number, count = 1) => v.slice(from, from + count).reduce((a, b) => a + b, 0);
 /** 每列多宽、每行多高。合并的格子不撑大单独一列，不够宽时才平摊到它占的几列 */
@@ -221,12 +228,14 @@ export function tableSize(o: Pick<Table, 'rows'>, W: number, H: number, measure:
 function tables({ g, width: W, height: H, theme: T }: Frame, art: Drawings, main: boolean, hit: (art: Art, o: { mark?: string }, at: Pick<Hit, 'size' | 'on'>) => void) {
   for (const o of art.tables) {
     const lines = (s: string) => s.split('\n'), { w, h } = tableSize(o, W, H, c => { g.font = font(sizeOf(c.size)); return Math.max(...lines(c.text).map(t => g.measureText(t).width)); });
-    const tw = w.reduce((a, b) => a + b, 0), th = h.reduce((a, b) => a + b, 0); if (!tw || !th) continue;
-    const x0 = /right/.test(o.place) ? Math.round(W - tw - 8) : /center/.test(o.place) ? Math.round((W - tw) / 2) : 8, y0 = /top/.test(o.place) ? (/left/.test(o.place) ? main ? 76 : 26 : 8) : /middle/.test(o.place) ? Math.round((H - th) / 2) : Math.round(H - th - 8);
-    hit('tables', o, boxed(x0, y0, tw, th)); g.fillStyle = o.fill ?? T.raise; g.fillRect(x0, y0, tw, th);
-    let y = y0;
+    const fw = w.reduce((a, b) => a + b, 0), fh = h.reduce((a, b) => a + b, 0); if (!fw || !fh) continue;
+    /** 太大时缩小一点，不切掉也不盖住半张图 */
+    const floor = main && !/right/.test(o.place) && /top/.test(o.place) ? 84 : 16, k = Math.max(0.6, Math.min(1, (H - floor) / fh, W * 0.7 / fw)), tw = fw * k, th = fh * k;
+    const x0 = /right/.test(o.place) ? Math.round(W - tw - 8) : /center/.test(o.place) ? Math.round((W - tw) / 2) : 8, y0 = /top/.test(o.place) ? (/right/.test(o.place) ? /* 左上角那行行情写到这里时，往下让一行 */ main && x0 < 560 ? 36 : 8 : main ? 76 : 26) : /middle/.test(o.place) ? Math.round((H - th) / 2) : Math.round(H - th - 8);
+    hit('tables', o, boxed(x0, y0, tw, th)); g.save(); g.translate(x0, y0); g.scale(k, k); g.fillStyle = o.fill ?? T.raise; g.fillRect(0, 0, fw, fh);
+    let y = 0;
     o.rows.forEach((r, i) => {
-      let x = x0;
+      let x = 0;
       r.forEach((c, j) => {
         const cw = c ? sum(w, j, c.cols) : 0, ch = c ? sum(h, i, c.rows) : 0;
         if (c && cw && ch) {
@@ -241,7 +250,8 @@ function tables({ g, width: W, height: H, theme: T }: Frame, art: Drawings, main
       });
       y += h[i]!;
     });
-    if (o.frame && o.frameWidth) { g.strokeStyle = o.frame; g.lineWidth = o.frameWidth; g.strokeRect(x0, y0, tw, th); }
+    if (o.frame && o.frameWidth) { g.strokeStyle = o.frame; g.lineWidth = o.frameWidth; g.strokeRect(0, 0, fw, fh); }
+    g.restore();
   }
 }
 

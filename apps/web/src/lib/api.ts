@@ -2,12 +2,13 @@ import { takeEarly } from './early.ts';
 import type { Me, SyncState, UpdateAct, UpdatePrefs, UpdateState, Channel, EconPage, EconRemind, OptionBoard, OptionCoin, OutsideState, Payouts, YieldDay, YieldArea, Dividend, Ipo, SentLog, DrawingPatch, FlowPage, Alert, AlertEvent, AlertInput, Candle, Drawing, Flags, HistoryPage, Instrument, Notes, Script, SymbolId, Template, WatchList, Company, Earning, OiPeriod, PointPage, QuoteBoard, Tone, BackupInfo, DiskFreed, DiskUse, PagePatch, PageSettings, SavedPage, ScanInterval, ScanResult, ScriptScan } from '@om/shared';
 import { WINDOW } from './elsewhere.ts';
 import { EN, house, houseBack, say } from './words.ts';
+import { plainError } from '../../../../packages/shared/src/words.ts';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try { res = (init ? undefined : await takeEarly(path)) ?? await fetch(path, { ...init, headers: { ...init?.headers, 'x-om-window': WINDOW } }); } catch { throw new Error('连不上本机服务，请确认 OpenMarket 正在运行'); }
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error((body?.error && say(body.error)) ?? `请求失败（${res.status}）`);
+  if (!res.ok) throw new Error((body?.error && say(plainError(body.error))) ?? `请求失败（${res.status}）`);
   return body as T;
 }
 const query = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString();
@@ -32,10 +33,10 @@ export const putImage = (body: Blob) => request<{ id: string }>('/api/images', {
 export const getScripts = () => request<Script[]>('/api/scripts');
 export const putScript = (s: Script) => { const body = JSON.stringify(s); return request<unknown>(`/api/scripts/${s.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body, keepalive: body.length < 20_000 }); };
 export const deleteScript = (id: string) => request<unknown>(`/api/scripts/${id}`, { method: 'DELETE' });
-export interface AlertState { alerts: Alert[]; /** 最新的在前 */ events: AlertEvent[]; /** 桌面通知发不出去的原因 */ toast: string; /** 提醒声音多大，0 到 100 */ volume: number }
-export const getAlerts = () => request<AlertState>('/api/alerts').then(s => EN ? { ...s, toast: say(s.toast), events: s.events.map(eventIn), alerts: s.alerts.map(a => a.error ? { ...a, error: say(a.error) } : a) } : s);
+export interface AlertState { alerts: Alert[]; /** 最新的在前 */ events: AlertEvent[]; /** 桌面通知发不出去的原因 */ toast: string; /** 提醒声音多大，0 到 100 */ volume: number; /** 最近一次行情中断。left 是没法补查的条数 */ gap?: { from: number; to: number; hits: number; left: number } }
+export const getAlerts = () => request<AlertState>('/api/alerts').then(s => ({ ...s, toast: say(s.toast), events: s.events.map(eventIn), alerts: s.alerts.map(a => a.error ? { ...a, error: say(a.error) } : a) }));
 /** 触发时后台写好的中文，换成现在的语言 */
-export const eventIn = (e: AlertEvent): AlertEvent => EN ? { ...e, title: say(e.title), text: say(e.text) } : e;
+export const eventIn = (e: AlertEvent): AlertEvent => ({ ...e, title: say(e.title), text: say(e.text) });
 export const putAlert = (a: AlertInput) => request<unknown>(`/api/alerts/${a.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(a) });
 export const deleteAlert = (id: string) => request<unknown>(`/api/alerts/${id}`, { method: 'DELETE' });
 export const clearEvents = () => request<unknown>('/api/alert-events', { method: 'DELETE' });
@@ -84,6 +85,16 @@ export const forgetOutside = (id: Channel) => request<OutsideState>(`/api/outsid
 export const testOutside = (id: Channel) => request<{ error: string }>(`/api/outside/${id}/test`, { method: 'POST' });
 export const findChats = () => request<{ chats: { id: string; name: string }[]; error: string }>('/api/outside-chats');
 export const scanScript = (script: string, symbols: SymbolId[], interval: ScanInterval, signal?: AbortSignal) => request<ScriptScan>('/api/scan-script', send('POST', { script, symbols, interval }, signal));
+export const getNet = () => request<import('@om/shared').NetState>('/api/net');
+export const putNet = (mode: import('@om/shared').NetMode, url: string) => request<import('@om/shared').NetState>('/api/net', send('PUT', { mode, url }));
+export const testNet = () => request<import('@om/shared').NetTry[]>('/api/net/test', { method: 'POST' });
+/** 还没连上的几家马上再试 */
+export const retryMarket = () => request<{ done: true }>('/api/retry', { method: 'POST' });
+export const getRecovered = () => request<{ got: import('@om/shared').Recovered | null }>('/api/recovered');
+export const dropRecovered = () => request<unknown>('/api/recovered', { method: 'DELETE' });
+/** 全部内容做成一个文件，能带到别的电脑或手机 */
+export const getBackupFile = () => request<{ app: 'openmarket'; at: number }>('/api/backup-file');
+export const takeBackupFile = (file: unknown) => request<{ page: PageSettings | null }>('/api/backup-file', send('POST', file));
 export const getBackups = () => request<{ list: BackupInfo[]; /** 自动备份没存成的原因 */ error: string }>('/api/backups');
 export const getUpdate = () => request<UpdateState | null>('/api/update');
 export const actUpdate = (body: { act: UpdateAct } | { set: Partial<UpdatePrefs> }) => request<UpdateState | null>('/api/update', send('POST', body));

@@ -5,13 +5,14 @@ import { APK, shell } from './apk.ts';
 
 const worker = new Worker(new URL('./engine.ts', import.meta.url), { type: 'module', name: 'engine' }), waiting = new Map<number, { done: (v: any) => void; fail: (e: Error) => void }>(), lines = new Map<number, Line>();
 let next = 0; const post = (m: Ask, move?: Transferable[]) => worker.postMessage(m, move ?? []);
-export const hooks: { broken: (why: string) => void; note: (n: Extract<Tell, { note: unknown }>['note']) => void; play: (b: ArrayBuffer) => void; stop: () => void; beat: (b: Beat) => void } = { broken() {}, note() {}, play() {}, stop() {}, beat() {} };
+export const hooks: { broken: (why: string) => void; note: (n: Extract<Tell, { note: unknown }>['note']) => void; play: (b: ArrayBuffer) => void; stop: () => void; beat: (b: Beat) => void; hurt: () => void } = { broken() {}, note() {}, play() {}, stop() {}, beat() {}, hurt() {} };
 /** 每个品种最后一次收到报价的时间，检查用 */
 export const beats = new Map<string, number>();
 worker.onmessage = ({ data: m }: MessageEvent<Tell>) => {
   if ('line' in m) { const q = /^\{"type":"quote","symbol":"([^"]+)"/.exec(m.text); if (q) beats.set(q[1]!, performance.now()); /* 名单刚变，路上那份是旧的 */ if (/^\{"type":"changed","what":"(instruments|all)"/.test(m.text)) same.clear(); lines.get(m.line)?.hear(m.text); return; }
   if (APK && 'far' in m) { if ('drop' in m) { void shell('cut', { id: String(m.far) }); return; } shell('get', { ...m.ask, id: String(m.far) }).then(got => post({ far: m.far, got }), e => post({ far: m.far, error: String((e as { code?: string })?.code ?? (e as Error)?.message ?? e) })); return; }
   if ('beat' in m) return hooks.beat(m.beat); if ('far' in m) return;
+  if ('hurt' in m) return hooks.hurt();
   if ('note' in m) return hooks.note(m.note); if ('play' in m) return hooks.play(m.play); if ('stop' in m) return hooks.stop();
   const w = waiting.get(m.id); waiting.delete(m.id); if ('answer' in m) w?.done(m.answer); else if (m.error !== undefined) w?.fail(new Error(m.error)); else w?.done(m.value);
 };
@@ -58,11 +59,12 @@ globalThis.Worker = new Proxy(Work, { construct: (T, a: [URL, WorkerOptions?]) =
 /* 图标和图上的图片。图标直接从图标站显示，一个个试；自己放的图片从引擎里拿 */
 const found = new Map<string, Promise<string>>(), NONE = 'data:,';
 /** 图标站答应别的网页用的（OPEN 里的），截图里也能画 */
-const OPEN = new Set<string>(), /** 试过，这两家不答应 */ CLOSED = ['app.hyperliquid.xyz', 'bin.bnbstatic.com'];
+const OPEN = new Set<string>(), /** 试过，这两家不答应。安卓软件里由外壳取来，存在自己手里就能画 */ CLOSED = ['app.hyperliquid.xyz', 'bin.bnbstatic.com'];
+const fetched = async (url: string) => { const r = await shell('get', { url, method: 'GET', headers: {} }), type = r.type.split(';')[0]!; if (r.status !== 200 || !type.startsWith('image/')) throw new Error(`HTTP ${r.status}`); return URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data), c => c.charCodeAt(0))], { type })); };
 const tried = (url: string, open: boolean) => new Promise<boolean>(done => { const i = new Image(); if (open) i.crossOrigin = 'anonymous'; i.onload = () => done(true); i.onerror = () => done(false); i.referrerPolicy = 'no-referrer'; put.call(i, 'src', url); });
 async function pictureOf(url: string): Promise<string> {
   if (url.startsWith('/api/images/')) { const r = await fetch(url); return r.ok ? URL.createObjectURL(await r.blob()) : NONE; }
-  for (const u of await engine.icons(new URL(url, location.href).searchParams.get('symbol') ?? '')) { if (!CLOSED.includes(new URL(u).hostname) && await tried(u, true)) { OPEN.add(u); return u; } if (await tried(u, false)) return u; } return NONE;
+  for (const u of await engine.icons(new URL(url, location.href).searchParams.get('symbol') ?? '')) { if (APK && CLOSED.includes(new URL(u).hostname)) try { return await fetched(u); } catch { /* 取不到就照网页那样直接显示 */ } if (!CLOSED.includes(new URL(u).hostname) && await tried(u, true)) { OPEN.add(u); return u; } if (await tried(u, false)) return u; } return NONE;
 }
 const put = Element.prototype.setAttribute, own = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
 function point(i: HTMLImageElement, url: string) {

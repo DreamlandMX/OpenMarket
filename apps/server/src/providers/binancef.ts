@@ -11,7 +11,9 @@ const trade = (t: any): Trade => ({ id: String(t.a), time: t.T, price: +t.p, siz
 
 /** 币安的 USDT 永续合约。有的国家和地区不开放，那里连不上，也就不显示。现货在 binance.ts，用的是另一个公共域名 */
 export class BinanceFutures implements MarketProvider {
-  id = 'binancef'; readonly regional = true;
+  id = 'binancef';
+  /** 他们的 3 日线从另一天数起，和别家对不上，改用日线合成 */
+  missing: readonly Interval[] = ['3d']; readonly regional = true;
   readonly #rest: string; /** 盘口走 public，别的走 market，不能混 */ readonly #market: LazyStream; readonly #public: LazyStream;
   // 官方上限是每分钟 2400
   readonly #limit = new WeightLimiter(1500, 300);

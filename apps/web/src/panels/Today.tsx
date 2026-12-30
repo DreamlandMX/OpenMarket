@@ -5,7 +5,7 @@ import { awayText, calendarOf, companiesIn } from '../lib/calendar.ts';
 import { showClock, useZone, day } from '../lib/dates.ts';
 import { useEcon } from '../lib/econ.ts';
 import { feed, useQuote } from '../lib/feed.ts';
-import { dayMove, percentOf, tone } from '../lib/labels.ts';
+import { dayMove, fixed, percentOf, sourceOf, tone } from '../lib/labels.ts';
 import { bigOnes, movers } from '../lib/today.ts';
 import { say } from '../lib/words.ts';
 import { Badge, Icon } from '../ui/Icon.tsx';
@@ -17,7 +17,7 @@ export function Today({ instruments, byId, list, events, onPick, onClose }: Prop
   const dialog = useRef<HTMLDialogElement>(null), end = () => dialog.current!.close(), go = (id: SymbolId) => { onPick(id); end(); }; useZone();
   useEffect(() => { dialog.current!.showModal(); /* 不让焦点框落在关闭按钮上 */ dialog.current!.focus(); }, []);
   const [now, setNow] = useState(Date.now), ids = list?.items ?? []; useEffect(() => { const t = setInterval(() => setNow(Date.now()), 3000); return () => clearInterval(t); }, []);
-  const big = useMemo(() => bigOnes(instruments), [instruments]), { up, down } = movers(ids, byId, id => feed.quotes.get(id)), today = day(now, false);
+  const big = useMemo(() => bigOnes(instruments, ids), [instruments, list]), { up, down } = movers(ids, byId, id => feed.quotes.get(id)), today = day(now, false);
   const econ = useEcon(), main = econ.events.filter(e => e.impact >= 2 && day(e.time, false) === today).slice(0, 8);
   const { stocks } = useMemo(() => companiesIn(ids, byId), [list, byId]), [rows, setRows] = useState<Record<SymbolId, Earning | null>>({});
   useEffect(() => { if (!stocks.length) return; const gone = new AbortController(); let timer = 0; const load = () => getEarnings(stocks.slice(0, 100).map(i => i.id), gone.signal).then(r => { setRows(o => ({ ...o, ...r.rows })); if (r.left) timer = window.setTimeout(load, 2000); }, () => {}); void load(); return () => { gone.abort(); clearTimeout(timer); }; }, [stocks]);
@@ -39,8 +39,8 @@ export function Today({ instruments, byId, list, events, onPick, onClose }: Prop
 }
 function Listen({ id }: { id: SymbolId }) { useQuote(id); return null; }
 function Big({ name, i, onPick }: { name: string; i: Instrument; onPick: () => void }) {
-  const q = useQuote(i.id), d = dayMove(i, q), t = tone(d ?? 0); return <button className="tcard" onClick={onPick}><small>{name}</small><b>{q ? q.last.toLocaleString('en-US', { minimumFractionDigits: i.pricePrecision, maximumFractionDigits: i.pricePrecision }) : '—'}</b><span className={t}>{d === undefined ? '—' : percentOf(i, d, q!.prev)}</span><Spark id={i.id} last={q?.last} tone={t} /></button>;
+  const q = useQuote(i.id), d = dayMove(i, q), t = tone(d ?? 0); return <button className="tcard" onClick={onPick}><small>{name} · {sourceOf(i.id)}</small><b>{q ? q.last.toLocaleString('en-US', { minimumFractionDigits: i.pricePrecision, maximumFractionDigits: i.pricePrecision }) : '—'}</b><span className={t}>{d === undefined ? '—' : percentOf(i, d, q!.prev)}</span><Spark id={i.id} last={q?.last} tone={t} /></button>;
 }
 function Row({ i, onPick }: { i: Instrument; onPick: () => void }) {
-  const q = useQuote(i.id), d = dayMove(i, q), t = tone(d ?? 0); return <button className="trow" onClick={onPick}><span><Badge code={i.code} id={i.id} />{i.code}</span><Spark id={i.id} last={q?.last} tone={t} /><span>{q ? q.last.toFixed(i.pricePrecision) : '—'}</span><b className={t}>{d === undefined ? '—' : percentOf(i, d, q!.prev)}</b></button>;
+  const q = useQuote(i.id), d = dayMove(i, q), t = tone(d ?? 0); return <button className="trow" onClick={onPick}><span><Badge code={i.code} id={i.id} />{i.code}<small>{sourceOf(i.id)}</small></span><Spark id={i.id} last={q?.last} tone={t} /><span>{q ? fixed(q.last, i.pricePrecision) : '—'}</span><b className={t}>{d === undefined ? '—' : percentOf(i, d, q!.prev)}</b></button>;
 }

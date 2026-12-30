@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Store } from '../src/db/store.ts';
 import { History } from '../src/market/history.ts';
-import { nextTime } from '@om/shared';
+import { intervalMs, nextTime } from '@om/shared';
 import { Fake } from './fake.ts';
 
 const MIN = 60_000, T0 = Date.UTC(2026, 11, 1);
@@ -108,6 +108,11 @@ describe('自选列表', () => {
     for (const c of all.slice(0, -1)) expect(c.volume).toBe((nextTime('13m', c.time) - c.time) / MIN);
     expect(all.some(c => c.volume < 13 && (c.time + c.volume * MIN) % (1440 * MIN) === 0)).toBe(true);
     expect(store.candles('hl:BTC', '13m', [0, Infinity])).toEqual([]);
+  });
+  it('冷门周期给图看时一页少给几根，让普通的图先取；提醒要的还是给全', async () => {
+    fake.start0 = 0; const a = await h.page(fake, 'hl:BTC', '777m', undefined, 500, { short: true }), n = fake.calls.reduce((s, c) => s + (c.range[1] - c.range[0]) / intervalMs(c.interval), 0);
+    expect(a.candles.length).toBeGreaterThan(5); expect(a.candles.length).toBeLessThan(60); expect(a.hasMore).toBe(true); expect(n).toBeLessThan(15_000);
+    expect((await h.page(fake, 'hl:BTC', '777m', undefined, 40)).candles).toHaveLength(40); expect((await h.page(fake, 'hl:BTC', '1h', undefined, 300, { short: true })).candles).toHaveLength(300);
   });
   it('8 小时线由 4 小时线合成', async () => {
     const { candles } = await h.page(fake, 'hl:BTC', '8h', undefined, 3);

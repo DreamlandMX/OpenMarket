@@ -18,8 +18,8 @@ it('几个周期一起走，大周期的走完了才出来', async () => {
 it('播放时跟着走，带头的退出就都退出', async () => {
   await all[0]!.start(600 * M); await flush(); all[0]!.toggle(); await vi.advanceTimersByTimeAsync(10_000); expect(last(0)).toBe(610); expect(last(1)).toBe(605); all[0]!.exit(); await flush(); expect(all.every(r => !r.active && !r.state().following)).toBe(true); expect(shown).toEqual([[], [], []]); expect(t.driver(1)).toBe(all[1]);
 });
-it('跟着的换品种后接着跟，带头的换品种就都结束', async () => {
-  await all[0]!.start(600 * M); await flush(); keys[1] = 'D'; all[1]!.check(); await flush(); await flush(); expect(all[1]!.state()).toMatchObject({ on: true, following: true }); expect(last(1)).toBe(595); keys[0] = 'E'; all[0]!.check(); await flush(); expect(all.every(r => !r.state().on)).toBe(true);
+it('跟着的换品种后接着跟，带头的换品种也接着放', async () => {
+  await all[0]!.start(600 * M); await flush(); keys[1] = 'D'; all[1]!.check(); await flush(); await flush(); expect(all[1]!.state()).toMatchObject({ on: true, following: true }); expect(last(1)).toBe(595); keys[0] = 'E'; all[0]!.check(); await flush(); await flush(); expect(all.every(r => r.state().on)).toBe(true); expect(t.driver(1)).toBe(all[0]); all[0]!.step(); await flush(); expect(last(1)).toBe(595);
 });
 it('有一张取不到就留着实时的，不反复去取，别的照常', async () => {
   fail[1] = true; await all[0]!.start(600 * M); await flush(); expect(all[1]!.state()).toMatchObject({ on: false, following: true, error: '断网' }); const n = loads; all[0]!.step(); all[0]!.step(); await flush(); expect(loads).toBe(n); expect(last(2)).toBe(585); all[0]!.exit(); await flush(); expect(all[1]!.state()).toMatchObject({ following: false, error: '' });

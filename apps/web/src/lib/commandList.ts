@@ -1,4 +1,4 @@
-import { DATA_INDICATORS, INDICATORS, scriptName, type Script, type Template } from '@om/shared';
+import { DATA_INDICATORS, INDICATORS, type Script, type Template } from '@om/shared';
 import { SCALES, type Scale } from '../chart/axis.ts';
 import type { DrawingLayer } from '../chart/drawings.ts';
 import type { Switch } from '../chart/look.ts';
@@ -6,7 +6,7 @@ import { CHART_TYPES, type ChartType } from '../chart/styles.ts';
 import type { Command } from '../panels/Commands.tsx';
 import { SYNCS } from '../panels/LayoutMenu.tsx';
 import { TOOLS } from '../panels/tools.ts';
-import { LIBRARY, type LibraryItem } from '../pine/library.ts';
+import { titleOf, LIBRARY, type LibraryItem } from '../pine/library.ts';
 import { keyText } from './keys.ts';
 import { intervalLabel, shortInterval } from './labels.ts';
 import { LAYOUTS, type Grid, type Layout, type Sync } from './panes.ts';
@@ -32,7 +32,7 @@ export function commandList(c: Context): Command[] {
     ...(Object.keys(TOOLS) as (keyof typeof TOOLS)[]).map((t): Command => ({ id: `tool:${t}`, group: '画图工具', name: TOOLS[t].name, alias: TOOLS[t].use, ...(keyText(t) && { key: keyText(t)! }), run: () => c.layer.pick(t) })),
     ...[...INDICATORS, ...DATA_INDICATORS].map((d): Command => ({ id: `ind:${d.code}`, group: '添加指标', name: d.name, alias: `${d.code} ${d.alias ?? ''} ${d.about}`, run: () => c.onIndicator(d.code) })),
     ...LIBRARY.map((i): Command => ({ id: `kit:${i.name}`, group: i.group, name: i.name, alias: `${i.alias} ${i.about}`, run: () => c.onKit(i) })),
-    ...c.scripts.map((x): Command => ({ id: `script:${x.id}`, group: '我的脚本', name: scriptName(x.source), on: x.on, run: () => c.onScript(x) })),
+    ...c.scripts.map((x): Command => ({ id: `script:${x.id}`, group: '我的脚本', name: titleOf(x.source), on: x.on, run: () => c.onScript(x) })),
     ...(Object.keys(CHART_TYPES) as ChartType[]).map((t): Command => ({ id: `type:${t}`, group: '图形', name: CHART_TYPES[t], on: view.type === t, run: () => c.set({ type: t }) })),
     ...c.intervals.map((i): Command => ({ id: `iv:${i}`, group: '周期', name: intervalLabel(i), alias: shortInterval(i), on: view.interval === i, run: () => c.set({ interval: i }) })),
     ...(Object.keys(SCALES) as Scale[]).map((k): Command => ({ id: `scale:${k}`, group: '价格轴', name: SCALES[k], ...(keyText(k) && { key: keyText(k)! }), on: view.scale === k, run: () => c.onScale(k) })),

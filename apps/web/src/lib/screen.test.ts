@@ -32,7 +32,7 @@ test('MACD、布林带、新高新低、放量：没算出来的不算符合', (
 });
 test('存几套条件：坏的去掉，一样的认得出，说得清在筛什么', () => {
   const f = parseFilters('{"kind":"stock","move":"up","tech":{"on":true,"peak":"h60","surge":"x2"}}'), [s, ...rest] = parseScreens(JSON.stringify([{ id: 'a', name: '突破', f }, { id: 'b', name: '' }, 5, { name: 'x' }])); expect(rest).toEqual([]); expect(s!.f).toEqual(f); expect(parseScreens('{')).toEqual([]);
-  expect(sameScreen(f, { ...f, text: 'nv', map: true })).toBe(true); expect(sameScreen(f, { ...f, floor: 1e6 })).toBe(false); expect(sameScreen(FIRST, { ...FIRST, tech: { ...FIRST.tech, rsi: 'low30' } })).toBe(true); expect(aboutScreen(f)).toBe('美股合约，上涨，创 60 根新高，放量 2 倍以上'); expect(aboutScreen(FIRST)).toBe('不限');
+  expect(sameScreen(f, { ...f, text: 'nv', map: true })).toBe(true); expect(sameScreen(f, { ...f, floor: 1e6 })).toBe(false); expect(sameScreen(FIRST, { ...FIRST, tech: { ...FIRST.tech, rsi: 'low30' } })).toBe(true); expect(aboutScreen(f)).toBe('股票合约，上涨，创 60 根新高，放量 2 倍以上'); expect(aboutScreen(FIRST)).toBe('不限');
 });
 
 test('自己打的数：能写万、亿、k、m，看不懂的不当成 0', () => { for (const [a, b] of [['35', 35], [' 1,000 ', 1000], ['1000万', 1e7], ['1.5亿', 1.5e8], ['2.5m', 2.5e6], ['-3%', -3], ['−3', -3], ['', null], ['abc', undefined], ['5-3', undefined], ['.5', 0.5]] as const) expect(readNumber(a), a).toBe(b); });

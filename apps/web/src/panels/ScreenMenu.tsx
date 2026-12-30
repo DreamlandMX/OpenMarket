@@ -10,7 +10,7 @@ const KEY = 'om.screens';
 export function ScreenMenu({ now, onUse }: { now: Filters; onUse: (f: Filters) => void }) {
   const [all, setAll] = useState(() => parseScreens(localStorage.getItem(KEY))), [doing, setDoing] = useState<{ id: string; what: 'name' | 'cover' | 'drop' } | null>(null), [text, setText] = useState(''), name = text.trim(), current = all.find(s => sameScreen(s.f, now));
   const keep = (list: Screen[]) => { setAll(list); localStorage.setItem(KEY, JSON.stringify(list)); }, wrong = (v: string, own?: string) => !v ? '' : !isListName(v) ? '名字最多 20 个字' : v !== own && all.some(s => s.name === v) ? '已经有同名的条件' : '', bad = all.length >= MAX_SCREENS ? `最多 ${MAX_SCREENS} 套，请先删除一些` : wrong(name), body = { ...now, text: '' };
-  return <Menu label="存好的筛选条件" width={312} className="text screens" trigger={<><Icon name="bookmark" /><span>{current?.name ?? '条件'}</span><Icon name="down" /></>} onClose={() => setDoing(null)}>{close => <div className="tpls">
+  return <Menu label="存好的筛选条件" width={312} className="text screens" trigger={<><Icon name="bookmark" /><span>{current?.name ?? '存好的条件'}</span><Icon name="down" /></>} onClose={() => setDoing(null)}>{close => <div className="tpls">
     <h4>存好的筛选条件</h4>
     {all.length ? <div className="lists">{all.map(s => {
       if (doing?.id === s.id && doing.what === 'name') return <Rename key={s.id} from={s.name} wrong={v => wrong(v, s.name)} onDone={v => { setDoing(null); if (v && v !== s.name) keep(all.map(x => x.id === s.id ? { ...x, name: v } : x)); }} />;

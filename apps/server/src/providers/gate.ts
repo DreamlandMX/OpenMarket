@@ -1,5 +1,6 @@
 import { intervalMs, isValidCandle, OrderBook, type Book, type Candle, type Instrument, type InstrumentKind, type Interval, type Level, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
+import { Sizes } from './sizes.ts';
 import { fetchJson, WeightLimiter, type FetchOpts } from './http.ts';
 import { LazyStream } from './lazy.ts';
 import { cnName } from './names.ts';
@@ -24,7 +25,7 @@ export class Gate implements MarketProvider {
   // 官方上限是 10 秒 200 次
   readonly #limit = new WeightLimiter(720, 60);
   /** 数量按张算，一张是多少 */
-  readonly #size = new Map<string, number>(); #kept: readonly string[] = [];
+  readonly #size = new Sizes('Gate', () => this.listInstruments()); #kept: readonly string[] = [];
   readonly #before = new Map<string, { at: number; price: Promise<number> }>();
 
   constructor(rest = 'https://api.gateio.ws/api/v4/futures/usdt', ws = 'wss://fx-ws.gateio.ws/v4/ws/usdt', now: () => number = Date.now) {
@@ -52,11 +53,10 @@ export class Gate implements MarketProvider {
 
   async listInstruments(): Promise<Instrument[]> {
     return (await this.#get('contracts')).filter(s => HINT[s.contract_type] && !SKIP.has(s.name.replace(/_USDT$/, '')) && !s.in_delisting && (s.status ?? 'trading') === 'trading' && +s.mark_price > 0).map((s): Instrument => {
-      const code = plainCode(s.name.replace(/_USDT$/, '')), step = +s.mark_price_round || +s.order_price_round; this.#size.set(s.name, +s.quanto_multiplier || 1);
+      const code = plainCode(s.name.replace(/_USDT$/, '')), step = +s.mark_price_round || +s.order_price_round; this.#size.set(s.name, +s.quanto_multiplier);
       return { id: `gate:${s.name}`, code, name: cnName(code, true), kind: tradfiKind(code, HINT[s.contract_type]), underlying: code, priceTick: step, pricePrecision: digitsOf(step), volumePrecision: digitsOf(+s.quanto_multiplier || 1), session: '24x7', marked: true };
     });
   }
-  async #sizeOf(symbol: string) { if (!this.#size.size) await this.listInstruments(); return this.#size.get(symbol) ?? 1; }
 
   earliest(interval: Interval, now: number) { return Math.max(Date.UTC(2025, 0, 1), now - KEPT * intervalMs(interval)); }
 
@@ -78,36 +78,38 @@ export class Gate implements MarketProvider {
   }
   async #quote(t: any) { return this.#read(t, await this.#prev(t.contract).catch(() => NaN)); }
   #read(t: any, prev: number): Quote | undefined {
-    const last = +(t?.mark_price ?? 0); if (!(last > 0)) return;
-    return { last, prev, turnover: +t.volume_24h_quote, mark: last, oracle: +t.index_price, funding: +t.funding_rate, openInterest: +t.total_size * (this.#size.get(t.contract) ?? 1) };
+    const last = +(t?.mark_price ?? 0); if (!(last > 0)) return; const size = this.#size.get(t.contract);
+    return { last, prev, turnover: +t.volume_24h_quote, mark: last, oracle: +t.index_price, funding: +t.funding_rate, ...(size !== undefined && { openInterest: +t.total_size * size }) };
   }
   /** 几百个品种的 24 小时前价格要一个一个取。在后台慢慢取，一次只排几个，不耽误开图；取到以前涨跌是空的 */
-  readonly #known = new Map<string, number>(); #filling = false;
+  readonly #known = new Map<string, { at: number; price: number }>(); #filling = false;
   async #fill(names: string[]) {
     if (this.#filling) return; this.#filling = true; const queue = names.filter(n => { const had = this.#before.get(n); return !had || this.#now() - had.at >= KEEP; });
-    await Promise.all(Array.from({ length: 4 }, async () => { for (let n = queue.shift(); n && !this.#over; n = queue.shift()) { const name = n; await this.#prev(name).then(v => this.#known.set(name, v), () => {}); } })); this.#filling = false;
+    await Promise.all(Array.from({ length: 4 }, async () => { for (let n = queue.shift(); n && !this.#over; n = queue.shift()) { const name = n; await this.#prev(name).then(price => this.#known.set(name, { at: this.#before.get(name)?.at ?? this.#now(), price }), () => {}); } })); this.#filling = false;
   }
   #over = false;
   async allQuotes() {
-    await this.#sizeOf(''); const want = new Set(this.#kept), rows = (await this.#get('tickers')).filter(t => want.has(t.contract));
-    void this.#fill(rows.map(t => t.contract)); return rows.flatMap((t): [string, Quote][] => { const q = this.#read(t, this.#known.get(t.contract) ?? NaN); return q ? [[t.contract, q]] : []; });
+    await this.#size.some(); const want = new Set(this.#kept), rows = (await this.#get('tickers')).filter(t => want.has(t.contract));
+    void this.#fill(rows.map(t => t.contract)); return rows.flatMap((t): [string, Quote][] => { /* 放久了的不能再用，宁可先空着 */ const k = this.#known.get(t.contract), q = this.#read(t, k && this.#now() - k.at < KEEP + 5 * 60_000 ? k.price : NaN); return q ? [[t.contract, q]] : []; });
   }
   subscribeQuote(symbol: string, on: (q: Quote) => void) {
     let live = true, turn = 0; const give = (rows: any[]) => { const mine = ++turn; void this.#quote(rows[0]).then(q => { if (live && q && mine === turn) on(q); }); };
     // 没有变化时很久才推一次，先取一份
-    void this.#sizeOf(symbol).then(() => this.#get('tickers', { contract: symbol })).then(rows => { if (!turn) give(rows); }).catch(e => console.warn('最新价获取失败', symbol, e.message));
+    void this.#size.some().then(() => this.#get('tickers', { contract: symbol })).then(rows => { if (!turn) give(rows); }).catch(e => console.warn('最新价获取失败', symbol, e.message));
     const stop = this.#stream.subscribe(`tickers ${symbol}`, give); return () => { live = false; stop(); };
   }
 
   /** 每次给完整的前 50 档 */
   subscribeBook(symbol: string, _step: number, on: (b: Book | null) => void) {
-    const book = new OrderBook(), levels = (x: any[]): Level[] => x.map(l => [+l.p, +l.s * (this.#size.get(symbol) ?? 1)]);
-    return this.#stream.subscribe(`order_book ${symbol}`, d => { book.reset(levels(d.bids ?? []), levels(d.asks ?? [])); on(book); });
+    return this.#size.when(symbol, size => {
+      const book = new OrderBook(), levels = (x: any[]): Level[] => x.map(l => [+l.p, +l.s * size]);
+      return this.#stream.subscribe(`order_book ${symbol}`, d => { book.reset(levels(d.bids ?? []), levels(d.asks ?? [])); on(book); });
+    });
   }
   /** 数量是正的为主动买入 */
-  #trades(symbol: string, rows: any[]): Trade[] { return rows.map(t => ({ id: String(t.id), time: t.create_time_ms > 1e11 ? Math.floor(t.create_time_ms) : Math.floor(t.create_time * 1000), price: +t.price, size: Math.abs(+t.size) * (this.#size.get(symbol) ?? 1), buy: +t.size > 0 })).sort((a, b) => a.time - b.time || +a.id - +b.id); }
-  subscribeTrades(symbol: string, on: (t: Trade[]) => void) { return this.#stream.subscribe(`trades ${symbol}`, (rows: any[]) => on(this.#trades(symbol, rows))); }
-  async recentTrades(symbol: string) { await this.#sizeOf(symbol); return this.#trades(symbol, await this.#get('trades', { contract: symbol, limit: '100' })); }
+  #trades(size: number, rows: any[]): Trade[] { return rows.map(t => ({ id: String(t.id), time: t.create_time_ms > 1e11 ? Math.floor(t.create_time_ms) : Math.floor(t.create_time * 1000), price: +t.price, size: Math.abs(+t.size) * size, buy: +t.size > 0 })).sort((a, b) => a.time - b.time || +a.id - +b.id); }
+  subscribeTrades(symbol: string, on: (t: Trade[]) => void) { return this.#size.when(symbol, size => this.#stream.subscribe(`trades ${symbol}`, (rows: any[]) => on(this.#trades(size, rows)))); }
+  async recentTrades(symbol: string) { return this.#trades(await this.#size.need(symbol), await this.#get('trades', { contract: symbol, limit: '100' })); }
 
   get idle() { return this.#stream.idle; }
   status() { return this.#stream.status; }

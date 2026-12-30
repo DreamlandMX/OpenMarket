@@ -1,5 +1,5 @@
-import { useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
-import type { DrawingTool } from '@om/shared';
+import { useEffect, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
+import { isOpen, type DrawingTool } from '@om/shared';
 import { DrawBar as Desktop, useDrawings } from '../../../web/src/panels/DrawBar.tsx';
 import { CURSOR_ICON, CURSORS, type Cursor } from '../../../web/src/chart/cursor.ts';
 import { zoom } from '../../../web/src/chart/zoom.ts';
@@ -7,6 +7,7 @@ import { GROUPS, TOOLS } from '../../../web/src/panels/tools.ts';
 import { Icon, ToolIcon } from '../../../web/src/ui/Icon.tsx';
 import type { ToolIcon as Name } from '../../../web/src/ui/toolIcons.ts';
 import { useBox } from '../box.ts';
+import { finishOpen } from '../finish.ts';
 import { desk, layer as open, then } from './state.ts';
 import { Sheet, Switch, Tile } from './ui.tsx';
 export * from '../../../web/src/panels/DrawBar.tsx';
@@ -14,8 +15,11 @@ export * from '../../../web/src/panels/DrawBar.tsx';
 /** 画线页，和正在画时图下面那一条 */
 export function DrawBar(p: ComponentProps<typeof Desktop>) {
   desk.draw = p; const { layer } = p, s = useDrawings(layer), box = useSyncExternalStore(zoom.subscribe, zoom.state), shown = useBox(open) === 'draw';
-  const busy = s.tool ? `${TOOLS[s.tool].name}：${TOOLS[s.tool].hint}` : box.on ? '在图上拖一个框，放大那一段' : '';
-  return <>{busy && !shown && <div className="ph-busy" role="status"><span>{busy}</span><button type="button" onClick={() => { if (s.tool) layer.pick(null); zoom.turn(false); }}>{s.pen || s.keep || s.tool === 'eraser' ? '完成' : '取消'}</button></div>}{shown && <DrawSheet {...p} />}</>;
+  const open1 = s.tool && s.tool !== 'eraser' && s.tool !== 'ruler' && isOpen(s.tool) ? s.tool : null, [less, setLess] = useState(0); useEffect(() => { setLess(0); }, [s.tool]);
+  const busy = less > 0 ? `还要再点 ${less} 个点` : s.tool ? `${TOOLS[s.tool].name}：${TOOLS[s.tool].hint}` : box.on ? '在图上拖一个框，放大那一段' : '';
+  // 手机的键盘上按回车是换行，所以给一个完成按钮。按下时输入框失去焦点，就保存了
+  const write = s.editing && (s.editing.tool === 'table' ? '逗号分列，换行就是下一行' : '写好后点完成，或者点一下图');
+  return <>{write && !shown && <div className="ph-busy" role="status"><span>{write}</span><button type="button" onClick={() => (document.activeElement as HTMLElement | null)?.blur()}>完成</button></div>}{busy && !shown && <div className="ph-busy" role="status"><span>{busy}</span>{open1 && <button type="button" onClick={() => { const n = finishOpen(open1); setLess(n); if (n) setTimeout(() => setLess(0), 2500); }}>完成</button>}<button type="button" className={open1 ? 'ph-quiet' : ''} onClick={() => { if (s.tool) layer.pick(null); zoom.turn(false); }}>{s.pen || s.keep || s.tool === 'eraser' ? '完成' : '取消'}</button></div>}{shown && <DrawSheet {...p} />}</>;
 }
 /** 手机上地方小，说明默认不显示，和电脑版的开关分开记 */
 const NOTES = 'om.phone.notes';

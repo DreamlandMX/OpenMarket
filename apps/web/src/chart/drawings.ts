@@ -32,6 +32,8 @@ interface Clock { timestampToDataIndex(t: number): number; dataIndexToTimestamp(
 const GROUP = 'om-drawings', PANE = 'candle_pane', PICKED = 'om_picked', NONE: ReadonlySet<string> = new Set();
 
 export type { Tool };
+/** 会延长到画面以外的 */
+const ENDLESS: ReadonlySet<string> = new Set(['ray', 'extended', 'hline', 'hray', 'vline', 'cross', 'regress', 'pitchfork', 'schiff', 'mschiff', 'fib', 'fibext', 'fibchan', 'fibtime', 'fibfan', 'fibttime', 'fibcirc', 'fibspiral', 'fibarcs', 'fibwedge', 'pitchfan', 'gannbox', 'gannsqf', 'gannsq', 'gannfan', 'cyclic', 'tcycle', 'sine', 'avwap', 'long', 'short', 'forecast', 'text', 'note', 'pnote', 'pin', 'table', 'callout', 'comment', 'plabel', 'image']);
 const isDrawTool = (tool: Tool | null): tool is DrawingTool => tool !== null && tool !== 'ruler' && tool !== 'eraser';
 
 export interface DrawingState {
@@ -321,6 +323,13 @@ export class DrawingLayer {
   position(d: Drawing) {
     const p = d.points.at(-1)!, at = this.#chart?.convertToPixel({ timestamp: p.time, value: p.value }, { paneId: PANE }) as Partial<Coordinate> | undefined;
     return { x: at?.x ?? 0, y: at?.y ?? 0 };
+  }
+
+  /** 整条线都在画面外。会一直延长出去的不算 */
+  unseen(d: Drawing): boolean {
+    const k = this.#chart, size = k?.getSize(PANE, 'main'); if (!k || !size || ENDLESS.has(d.tool) || d.extend) return false;
+    const at = (k.convertToPixel(d.points.map(p => ({ timestamp: p.time, value: p.value })), { paneId: PANE }) as Partial<Coordinate>[]).map(p => ({ x: p.x ?? NaN, y: p.y ?? NaN })); if (!at.length || at.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return false;
+    return at.every(p => p.x < 0) || at.every(p => p.x > size.width) || at.every(p => p.y < 0) || at.every(p => p.y > size.height);
   }
 
   /** 按当前数据重画全部，切换主题后也要调用 */

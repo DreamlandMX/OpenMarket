@@ -38,7 +38,7 @@ it('从后台回来时马上断开冻住的连接', async () => {
 it('Coinbase 只认订阅和取消，心跳就取消一个没订阅过的，不会动到正在看的', async () => {
   await start(); const { Coinbase } = await import('../../server/src/providers/coinbase.ts'), { CoinbaseFutures } = await import('../../server/src/providers/coinbasef.ts'), urls: string[] = [], Real = globalThis.WebSocket;
   vi.stubGlobal('WebSocket', class extends Real { constructor(url: string) { urls.push(url); super(`ws://127.0.0.1:${(server.address() as AddressInfo).port}`); } });
-  const both = [new Coinbase(), new CoinbaseFutures()]; for (const p of both) p.subscribeTrades('A-B', () => {}); vi.unstubAllGlobals(); for (const p of both) p.stop();
+  const both = [new Coinbase(), new CoinbaseFutures()]; vi.stubGlobal('fetch', async () => { throw new Error('测试里不联网'); }); for (const p of both) p.subscribeQuote('A-B', () => {}); vi.unstubAllGlobals(); for (const p of both) p.stop();
   expect(urls).toHaveLength(2); for (const u of urls) { const m = askOf(u); expect(JSON.parse(m).type, u).toBe('unsubscribe'); expect(m).toContain('heartbeat'); }
   expect(askOf('wss://data-stream.binance.vision/stream')).toContain('LIST_SUBSCRIPTIONS');
 });

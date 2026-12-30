@@ -48,9 +48,16 @@ export class Compare {
   /** place 把标签排开，不盖住现价和别的标签 */
   constructor(source: Source, css: (name: string) => string, changed: () => void, place: (axis: YAxis) => Tag[]) { this.#source = source; this.#css = css; this.#changed = changed; this.#place = place; }
   get on() { return this.#items.length > 0; }
+  /** 从大家都有数据的那一根算起。上市晚的不会从半路按 0% 起步 */
+  #common = false;
+  get common() { return this.#common; }
+  share(on: boolean) { if (on === this.#common) return; this.#common = on; this.draw(); this.#changed(); }
+  /** 0% 是第几根 */
+  #zero(v: Screen) { if (!this.#common) return v.from; let at = v.from; for (const c of this.#items) if (!c.hidden) { const s = this.#all.get(c.id); if (s && !(s.hasMore && (s.first === undefined || s.first > (v.bars[v.from]?.timestamp ?? 0)))) at = Math.max(at, startOf(v.bars, s.closes, v.from, v.to)); } return at; }
+  #base(v: Screen) { return v.bars[this.#zero(v)]?.close; }
 
   attach(k: Chart) {
-    this.#chart = k; owners.set(k, this); alongside.set(k, { on: () => this.on, range: () => this.#range() });
+    this.#chart = k; owners.set(k, this); alongside.set(k, { on: () => this.on, range: () => this.#range(), base: () => this.#common ? this.#base(this.#view()) : undefined });
     return () => { cancelAnimationFrame(this.#frame); for (const id of [...this.#all.keys()]) this.#drop(id); for (const id of this.#sent.keys()) foreign.delete(`${this.#tag} ${id}`); this.#sent.clear(); this.#interval = null; owners.delete(k); alongside.delete(k); this.#chart = null; };
   }
   set(items: Compared[], interval: Interval, codes: (id: SymbolId) => string) {
@@ -95,10 +102,10 @@ export class Compare {
     const s = this.#all.get(id), left = v.bars[v.from]?.timestamp; if (!s || left === undefined) return { closes: new Map(), start: -1, note: 'loading' };
     // 前面的还没取到，这时算出来的起点不对，先不画
     if (s.hasMore && (s.first === undefined || s.first > left)) return { closes: s.closes, start: -1, note: 'loading' };
-    const start = startOf(v.bars, s.closes, v.from, v.to); return { closes: s.closes, start, note: start < 0 ? 'none' : '' };
+    const own = startOf(v.bars, s.closes, v.from, v.to), zero = this.#zero(v), start = own < 0 || own >= zero ? own : startOf(v.bars, s.closes, zero, v.to); return { closes: s.closes, start, note: start < 0 ? 'none' : '' };
   }
   #shown(): { v: Screen; list: Shown[] } {
-    const v = this.#view(), base = v.bars[v.from]?.close; if (!base) return { v, list: [] };
+    const v = this.#view(), base = this.#base(v); if (!base) return { v, list: [] };
     return { v, list: this.#items.filter(c => !c.hidden).flatMap(c => { const { closes, start } = this.#start(c.id, v), s = this.#all.get(c.id); return s && start >= 0 ? [{ c, s, closes, start, to: this.#to(c.id, v, base, closes, start) }] : []; }) };
   }
   /** 普通品种和比值：起点对齐，涨跌幅一样就一样高。价差可能是零和负数，没有涨跌幅，只能把它这一段的高低撑满主图这一段的高低 */
@@ -164,11 +171,11 @@ export class Compare {
   }
   /** 左上角的数值。at 是光标下的第几根，没有光标时看最后一根 */
   readings(at: number): { from: number | undefined; main: number | undefined; rows: Reading[] } {
-    const v = this.#view(), base = v.bars[v.from], hover = !!v.bars[at], i = hover ? at : v.bars.length - 1, now = v.bars[i];
-    return { from: base?.timestamp, main: base?.close && now ? now.close / base.close - 1 : undefined, rows: this.#items.map(item => {
+    const v = this.#view(), zero = this.#zero(v), base = v.bars[zero], hover = !!v.bars[at], i = hover ? at : v.bars.length - 1, now = v.bars[i];
+    return { from: base?.timestamp, main: base?.close && now && i >= zero ? now.close / base.close - 1 : undefined, rows: this.#items.map(item => {
       const { closes, start, note } = this.#start(item.id, v), value = start < 0 || hover && i < start ? undefined : this.#move(item.id, v, closes, start, i, !hover), s = this.#all.get(item.id), t = now?.timestamp;
       const lines = !s || t === undefined ? [] : overlays(item).map(a => { const d = indicatorOf(a.code)!, row = this.#rows(s, a, item.lines).get(t); return { id: a.id, name: nameOf(a, item.lines!), values: d.lines.flatMap(l => row?.[l.key] === undefined ? [] : [row[l.key]!]) }; });
-      return { item, value, text: value === undefined ? '' : moveText(item.id, value), lines, since: start > v.from ? v.bars[start]!.timestamp : undefined, note, error: this.#all.get(item.id)?.error ?? '' };
+      return { item, value, text: value === undefined ? '' : moveText(item.id, value), lines, since: start > zero ? v.bars[start]!.timestamp : undefined, note, error: this.#all.get(item.id)?.error ?? '' };
     }) };
   }
 

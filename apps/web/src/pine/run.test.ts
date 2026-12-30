@@ -6,6 +6,7 @@ import { explain } from './messages.ts';
 import type { Marks, Plot } from './result.ts';
 import { follow, runScript, type Fetch } from './run.ts';
 import { SAMPLES } from './samples.ts';
+import { Stepper } from './step.ts';
 
 const inst = (id: string, code: string, underlying: string): Instrument => ({ id, code, name: code, kind: 'stock-perp', underlying, priceTick: 0.01, pricePrecision: 2, volumePrecision: 2, session: '24x7' });
 const NVDA = inst('bitget:NVDAUSDT', 'NVDA', 'NVDA'), BTC: Instrument = { ...inst('binance:BTCUSDT', 'BTC/USDT', 'BTC'), kind: 'crypto-spot' }, HL = inst('hl:BTC', 'BTC', 'BTC'), ALL = [HL, BTC, NVDA];
@@ -128,3 +129,9 @@ it('往前补了历史会重算；太慢的脚本只算最近一段，并说明�
   expect(plot(r, 'n').values).toHaveLength(r.count!); expect(r.warnings.join()).toContain(`只算了最近 ${r.count} 根`);
   const again = await runScript(job([...BARS.slice(0, -1), { ...BARS.at(-1)!, close: 1 }], slow), none, { budget: 300 }); expect(again.count).toBe(r.count); expect(plot(again, 'n').values.at(-1)).toBe(r.count);
 }, 30_000);
+
+it('每根新 K 线存档时不带着上一份存档，开多久内存都不会一直涨', async () => {
+  const chained: boolean[] = [], was = Stepper.prototype._snapshotVarState, spy = vi.spyOn(Stepper.prototype, '_snapshotVarState').mockImplementation(function (this: Stepper, c) { const r = was.call(this, c); chained.push((c as { _varSnapshot?: unknown })._varSnapshot !== undefined); return r; });
+  try { const src = '//@version=6\nindicator("a")\nvar a = array.new<float>()\na.push(close)\nplot(a.size(), "a")'; for (let n = 250; n < 260; n++) await runScript({ source: src, inputs: {}, bars: pack(BARS.slice(0, n), '15m'), info: infoOf(NVDA), timeframe: '15' }, none, { slow: 0 }); } finally { spy.mockRestore(); }
+  expect(chained.length).toBeGreaterThanOrEqual(10); expect(chained.some(x => x)).toBe(false);
+});

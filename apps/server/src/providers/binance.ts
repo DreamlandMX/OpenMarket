@@ -12,6 +12,8 @@ const decimals = (step: string) => step.includes('.') ? step.replace(/0+$/, '').
 /** 主接口在本机所在地区返回 451，这里用官方的公共行情域名，只有现货 */
 export class Binance implements MarketProvider {
   id = 'binance';
+  /** 他们的 3 日线从另一天数起，和别家对不上，改用日线合成 */
+  missing: readonly Interval[] = ['3d'];
   readonly #rest: string; readonly #stream: Stream;
   // 官方上限是每分钟 6000
   readonly #limit = new WeightLimiter(4000, 600);

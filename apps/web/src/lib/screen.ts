@@ -1,7 +1,7 @@
 import { EN } from './words.ts';
-import { MAX_SCAN, MAX_SCRIPT_SCAN, type ScanResult, type ScriptRow, type ScriptScan, isListId, isListName, isScanInterval, type Instrument, type Quote, type ScanInterval, type SymbolId, type Tech, scriptName, signalsOf, type Script } from '@om/shared';
+import { assetKey, MAX_SCAN, MAX_SCRIPT_SCAN, type ScanResult, type ScriptRow, type ScriptScan, isListId, isListName, isScanInterval, type Instrument, type Quote, type ScanInterval, type SymbolId, type Tech, scriptName, signalsOf, type Script } from '@om/shared';
 
-export const KINDS = { all: '全部', stock: '美股合约', perp: '加密合约', spot: '加密现货', other: '指数、商品、外汇' } as const;
+export const KINDS = { all: '全部', stock: '股票合约', perp: '加密合约', spot: '加密现货', other: '指数、商品、外汇' } as const;
 export type Kind = keyof typeof KINDS;
 export const kindOf = (i: Pick<Instrument, 'kind'>): Exclude<Kind, 'all'> => i.kind === 'stock' || i.kind === 'stock-perp' ? 'stock' : i.kind === 'crypto-perp' ? 'perp' : i.kind === 'crypto-spot' ? 'spot' : 'other';
 export const MOVES = { any: '不限', up: '上涨', down: '下跌', up5: '涨超 5%', down5: '跌超 5%', up10: '涨超 10%', down10: '跌超 10%' } as const;
@@ -32,10 +32,10 @@ export type SortKey = 'code' | 'last' | 'change' | 'swing' | 'place' | 'turnover
 export type TechKey = 'rsi' | 'off20' | 'band' | 'surge' | 'score';
 export const TECH_KEYS: readonly SortKey[] = ['rsi', 'off20', 'band', 'surge', 'score'];
 const SORTS: SortKey[] = ['code', 'last', 'change', 'swing', 'place', 'turnover', 'funding'];
-export interface Filters { kind: Kind; move: MoveFilter; floor: number; text: string; /** 只看哪张自选表。空的是全部品种 */ mine: string; sort: SortKey; down: boolean; map: boolean; tech: TechFilters; /** 自己填的条件 */ rules: Rule[]; /** 满足一个就行，不用全部满足 */ any: boolean; /** 自己填的那几行展开着。收起来照样算 */ open: boolean }
+export interface Filters { kind: Kind; move: MoveFilter; floor: number; text: string; /** 只看哪张自选表。空的是全部品种 */ mine: string; sort: SortKey; down: boolean; map: boolean; tech: TechFilters; /** 自己填的条件 */ rules: Rule[]; /** 满足一个就行，不用全部满足 */ any: boolean; /** 自己填的那几行展开着。收起来照样算 */ open: boolean; /** 同一个品种在几家都有时，只列成交额最高的那一家 */ merge: boolean }
 /** 正在看的那张自选表，和全部自选表 */
 export const LIST_NOW = 'now', LIST_ALL = '*';
-export const FIRST: Filters = { kind: 'all', move: 'any', floor: 0, text: '', mine: '', sort: 'turnover', down: true, map: false, tech: PLAIN, rules: [], any: false, open: true };
+export const FIRST: Filters = { kind: 'all', move: 'any', floor: 0, text: '', mine: '', sort: 'turnover', down: true, map: false, tech: PLAIN, rules: [], any: false, open: true, merge: true };
 export interface ScreenRow { i: Instrument; q: Quote; /** 24 小时涨跌，百分之几 */ change: number; /** 24 小时最高到最低，占现价百分之几。数据源没给时没有 */ swing?: number; /** 现价在 24 小时高低之间的位置，0 到 100 */ place?: number; /** 换成美元 */ turnover: number; /** 每 8 小时的资金费率，百分之几 */ funding?: number; tech?: Tech; /** 自定义条件用到的各个周期的指标 */ techs?: Partial<Record<ScanInterval, Tech>>; /** 脚本的结果，键见 scriptKey */ ran?: Record<string, ScriptRow> }
 
 const DOLLARS = new Set(['USD', 'USDT', 'USDC', 'FDUSD', 'TUSD', 'USDP', 'USD1', 'DAI', 'BUSD', 'BFUSD', 'USDE', 'RLUSD', 'XUSD', 'USDS', 'U']);
@@ -60,9 +60,16 @@ export function screen(rows: readonly ScreenRow[], f: Filters, mine: ReadonlySet
 }
 export function parseFilters(raw: string | null): Filters { try { return filtersOf(JSON.parse(raw ?? '{}')); } catch { return FIRST; } }
 function filtersOf(v: any): Filters {
-  const one = <T extends object>(all: T, x: unknown) => (typeof x === 'string' && Object.hasOwn(all, x) ? x : 'any') as keyof T; { const t = v.tech ?? {}, on = t.on === true, tech: TechFilters = { on, every: isScanInterval(t.every) ? t.every : '1d', rsi: one(RSIS, t.rsi) as TechFilters['rsi'], ma: one(MAS, t.ma) as TechFilters['ma'], grade: one(GRADES, t.grade) as TechFilters['grade'], macd: one(MACDS, t.macd) as TechFilters['macd'], band: one(BANDS, t.band) as TechFilters['band'], peak: one(PEAKS, t.peak) as TechFilters['peak'], surge: one(SURGES, t.surge) as TechFilters['surge'] }; return { rules: Array.isArray(v.rules) ? v.rules.flatMap(ruleOf).slice(0, MAX_RULES) : [], kind: Object.hasOwn(KINDS, v.kind) ? v.kind : 'all', move: Object.hasOwn(MOVES, v.move) ? v.move : 'any', floor: Object.hasOwn(FLOORS, v.floor) ? +v.floor : 0, text: '', mine: v.mine === true ? LIST_NOW : v.mine && (v.mine === LIST_NOW || v.mine === LIST_ALL || isListId(v.mine)) ? v.mine : '', any: v.any === true, open: v.open !== false, sort: [...SORTS, ...on ? TECH_KEYS : []].includes(v.sort) ? v.sort : 'turnover', down: v.down !== false, map: v.map === true, tech }; }
+  const one = <T extends object>(all: T, x: unknown) => (typeof x === 'string' && Object.hasOwn(all, x) ? x : 'any') as keyof T; { const t = v.tech ?? {}, on = t.on === true, tech: TechFilters = { on, every: isScanInterval(t.every) ? t.every : '1d', rsi: one(RSIS, t.rsi) as TechFilters['rsi'], ma: one(MAS, t.ma) as TechFilters['ma'], grade: one(GRADES, t.grade) as TechFilters['grade'], macd: one(MACDS, t.macd) as TechFilters['macd'], band: one(BANDS, t.band) as TechFilters['band'], peak: one(PEAKS, t.peak) as TechFilters['peak'], surge: one(SURGES, t.surge) as TechFilters['surge'] }; return { rules: Array.isArray(v.rules) ? v.rules.flatMap(ruleOf).slice(0, MAX_RULES) : [], kind: Object.hasOwn(KINDS, v.kind) ? v.kind : 'all', move: Object.hasOwn(MOVES, v.move) ? v.move : 'any', floor: Object.hasOwn(FLOORS, v.floor) ? +v.floor : 0, text: '', mine: v.mine === true ? LIST_NOW : v.mine && (v.mine === LIST_NOW || v.mine === LIST_ALL || isListId(v.mine)) ? v.mine : '', any: v.any === true, open: v.open !== false, merge: v.merge !== false, sort: [...SORTS, ...on ? TECH_KEYS : []].includes(v.sort) ? v.sort : 'turnover', down: v.down !== false, map: v.map === true, tech }; }
 }
 
+/** 正在起作用的条件有几个。怎么排、看列表还是热力图不算 */
+export const countOf = (f: Filters) => +(f.kind !== 'all') + +(f.move !== 'any') + +(f.floor > 0) + +!!f.mine + +!!f.text.trim() + (f.tech.on ? (['rsi', 'ma', 'grade', 'macd', 'band', 'peak', 'surge'] as const).filter(k => f.tech[k] !== 'any').length : 0) + f.rules.filter(ruleReady).length;
+/** 同一个品种只留成交额最高的那一家，别的几家收在它下面。先后照原来的 */
+export function merged(rows: readonly ScreenRow[]): { row: ScreenRow; rest: ScreenRow[]; key: string }[] {
+  const all = new Map<string, ScreenRow[]>(); for (const r of rows) { const key = `${kindOf(r.i)} ${assetKey(r.i)}`, had = all.get(key); if (had) had.push(r); else all.set(key, [r]); }
+  return [...all].map(([key, list]) => { const row = list.reduce((a, b) => (b.turnover || 0) > (a.turnover || 0) ? b : a); return { key, row, rest: list.filter(r => r !== row).sort((a, b) => (b.turnover || 0) - (a.turnover || 0)) }; });
+}
 /** 取了名字存起来的一套条件 */
 export interface Screen { id: string; name: string; f: Filters }
 export const MAX_SCREENS = 20;

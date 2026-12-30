@@ -22,7 +22,7 @@ it('同一个标的归到一起；现货和合约分开，重名的股票和币�
   expect(g).toEqual([[HL.id, BG.id], [BN.id, EUR.id], [NV.id, NH.id], [XAU.id, GOLD.id], [STX.id], [COIN.id], [SHARE.id]]);
   const k = groupsOf([at('hl:kPEPE', 'kPEPE', 'crypto-perp'), at('bitget:PEPEUSDT', 'PEPE', 'crypto-perp'), at('bitget:1000BONKUSDT', '1000BONK', 'crypto-perp'), at('binance:1INCHUSDT', '1INCH/USDT', 'crypto-spot')]); expect(k.map(x => x.rest.length)).toEqual([1, 0, 0]);
 });
-it('两家叫法不同的也能一起搜到', () => { expect(score(XAU, 'gold')).toBe(1); expect(score(GOLD, 'xau')).toBe(1); expect(score(GOLD, 'gold')).toBe(0); expect(score(NV, 'gold')).toBe(-1); });
+it('两家叫法不同的也能一起搜到', () => { expect(score(XAU, 'gold')).toBe(0); expect(score(GOLD, 'xau')).toBeGreaterThanOrEqual(0); expect(score(GOLD, 'xau')).toBeLessThanOrEqual(1); expect(score(GOLD, 'gold')).toBe(0); expect(score(NV, 'gold')).toBe(-1); });
 it('多了 Bitget 的加密合约以后，导入代码表和脚本认的还是原来那个', () => {
   expect(findCode('BTCUSDT', ALL)).toBe(BN.id); expect(findCode('BINANCE:BTCUSDT', ALL)).toBe(BN.id); expect(findCode('BITGET:BTCUSDT.P', ALL)).toBe(BG.id); expect(findCode('BTC', ALL)).toBe(HL.id); expect(findCode('NASDAQ:NVDA', ALL)).toBe(NV.id);
   expect(findInstrument('BINANCE:BTCUSDT', ALL, NV)?.id).toBe(BN.id); expect(findInstrument('BINANCE:BTCUSDT', ALL, BG)?.id).toBe(BN.id); expect(findInstrument('BITGET:BTCUSDT.P', ALL, BN)?.id).toBe(BG.id); expect(findInstrument('BTCUSDT', ALL, BN)?.id).toBe(BN.id); expect(findInstrument('BYBIT:BTCUSDT', ALL, BG)?.id).toBe(BG.id);

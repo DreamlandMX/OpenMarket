@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { capCoin, pairOf } from '@om/shared';
 import { drawn, type ToolIcon as ToolIconName } from './toolIcons.ts';
 
@@ -7,6 +7,8 @@ const PATHS = {
   search: 'M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3M12 12l4 4',
   down: 'm6 8 3 3 3-3',
   up: 'm6 10 3-3 3 3',
+  totop: 'M4 3.500h10M9 15V6.500M5.500 10 9 6.500l3.500 3.500',
+  tobottom: 'M4 14.500h10M9 3v8.500M5.500 8 9 11.500 12.500 8',
   fold: 'm4.500 11 4.500-4 4.500 4',
   unfold: 'm4.500 7 4.500 4 4.500-4',
   memo: 'M3.500 2.500h11v13h-11zM6 6h6M6 9h6M6 12h3.500',
@@ -74,7 +76,7 @@ const PATHS = {
   axisleft: 'M2.500 3.500h13v11h-13zM7 3.500v11M4 7h1.500M4 11h1.500',
   scale_index: 'M4 2v14h12M4 9h2M8 9h2M12 9h2M5 12l4-5 3 2 4-5',
   replay: 'M8.500 4.500 3 9l5.500 4.500zM15 4.500 9.500 9l5.500 4.500z',
-  step: 'M4 4 11 9l-7 5zM14 4v10',
+  step: 'M4 4 11 9l-7 5zM14 4v10', stepback: 'M14 4 7 9l7 5zM4 4v10',
   keys: 'M2.500 5h13v8.500h-13zM5 8h.01M7.700 8h.01M10.400 8h.01M13 8h.01M6 11h6',
   filter: 'M2.500 4h13l-5 6v4.500l-3-1.500v-3z',
   bookmark: 'M5 2.500h8v13l-4-3-4 3z',
@@ -97,7 +99,7 @@ const PATHS = {
   indicator: 'M2 15.500h14M2.500 11.500l3.500-5 3 3.500 3-7 3.500 5',
   chart: 'M2.500 15.500h13M3 12l3.500-4 3 2.500L15 4',
   book: 'M9 2.500v13M9 4.500H3M9 8H5.500M9 10h6M9 13.500h3.500',
-  left: 'm10 6-3 3 3 3',
+  left: 'm10 6-3 3 3 3', farback: 'm9 5-4 4 4 4M13.500 5l-4 4 4 4',
   minus: 'M3 9h12',
   reset: 'M4 9a5 5 0 1 0 1.700-3.750M4 3.500V6.500h3',
   full: 'M3 7V3h4M11 3h4v4M15 11v4h-4M7 15H3v-4',
@@ -125,6 +127,8 @@ const PATHS = {
   scale_normal: 'M4 2v14h12M4 13L15 4',
   scale_log: 'M4 2v14h12M4 14C5 8 8 5 15 4',
   scale_percent: 'M14 4L4 14M5 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4M13 15a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
+  folder: 'M2 14.500V4h5l1.500 2H16v8.500z',
+  signal: 'M2.500 7.500a9.200 9.200 0 0 1 13 0M5 10.200a5.700 5.700 0 0 1 8 0M7.400 12.700a2.300 2.300 0 0 1 3.200 0M9 15v.200',
   flip: 'M6 15V3M3 6l3-3 3 3M12 3v12M9 12l3 3 3-3',
   fit: 'M9 2v5M6.500 4.500L9 2l2.500 2.500M9 16v-5M6.500 13.500L9 16l2.500-2.500M3 9h12',
 } as const;
@@ -150,7 +154,7 @@ export function Badge({ code, id }: { code: string; id?: string }) {
   return <OneBadge code={code} {...(id && { id })} />;
 }
 function OneBadge({ code, id }: { code: string; id?: string }) {
-  const [state, setState] = useState<{ id: string | undefined; ok: boolean | null }>({ id, ok: null }), ok = state.id === id ? state.ok : null;
+  const [state, setState] = useState<{ id: string | undefined; ok: boolean | null }>({ id, ok: null }), ok = state.id === id ? state.ok : null, again = useRef(false);
   return <i className={`badge ${ok ? 'logo' : ''}`} aria-hidden="true">{!ok && code[0]}
-    {id && ok !== false && <img key={id} src={`/api/icon?symbol=${encodeURIComponent(id)}`} alt="" loading="lazy" draggable={false} onLoad={() => setState({ id, ok: true })} onError={() => setState({ id, ok: false })} />}</i>;
+    {id && ok !== false && <img key={id} src={`/api/icon?symbol=${encodeURIComponent(id)}`} alt="" loading="lazy" draggable={false} onLoad={() => setState({ id, ok: true })} onError={() => { setState({ id, ok: false }); /* 断网时没取到，过一会儿再取一次 */ if (!again.current) { again.current = true; setTimeout(() => setState(s => s.id === id && s.ok === false ? { id, ok: null } : s), 30_000); } }} />}</i>;
 }

@@ -7,7 +7,7 @@ import { pictures } from '../../../web/src/chart/snapshot.ts';
 import { chartStyles } from '../../../web/src/chart/styles.ts';
 import { getPage } from '../../../web/src/lib/api.ts';
 import { axisDate, isWhole, zoneOf } from '../../../web/src/lib/dates.ts';
-import { fixed, intervalLabel, tone } from '../../../web/src/lib/labels.ts';
+import { fixed, intervalLabel, moneyOf, tone } from '../../../web/src/lib/labels.ts';
 import { recent } from '../../../web/src/lib/recent.ts';
 import { EN } from '../../../web/src/lib/words.ts';
 import { Badge } from '../../../web/src/ui/Icon.tsx';
@@ -26,11 +26,12 @@ type State = 'loading' | 'ready' | 'empty' | 'error';
 interface Props { i: Instrument; interval: Interval; /** 自选里能换的品种 */ all: readonly Instrument[]; onSymbol: (id: SymbolId) => void; onSpan: (i: Interval) => void; onClose: () => void; /** 用这个品种和周期打开大图 */ onBig: () => void }
 /** 自选页上的半屏小图：只有 K 线，没有指标和画线，不碰大图 */
 export function Peek({ i, interval, all, onSymbol, onSpan, onClose, onBig }: Props) {
-  const { q, span, text, tone: t } = useShown(i), row = useRef<HTMLDivElement>(null), first = useRef(true);
+  const money = moneyOf(i), { q, span, text, tone: t } = useShown(i), row = useRef<HTMLDivElement>(null), first = useRef(true);
   // 正在看的那个品种要露出来
   useEffect(() => { const box = row.current, on = box?.querySelector<HTMLElement>('[aria-pressed=true]'); if (box && on) box.scrollTo({ left: on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2, behavior: first.current || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }); first.current = false; }, [i.id]);
   return <Sheet title={`${i.code} 小图`} kind="ph-peek" onClose={onClose} head={<><Badge code={i.code} id={i.id} /><span className="ph-mininame"><b>{i.code}</b><small>{i.name}</small></span>
-    <span className="ph-minival"><b>{q ? <TickPrice key={i.id} value={q.last} digits={i.pricePrecision} /> : '—'}</b><small>{span} <i className={t}>{text}</i></small></span></>}>
+    <span className="ph-minival"><b>{q ? <TickPrice key={i.id} value={q.last} digits={i.pricePrecision} /> : '—'}{q && money && <em className="ph-unit">{money.unit}</em>}</b><small>{span} <i className={t}>{text}</i></small></span></>}>
+    {money?.note && <p className="ph-abroad">{money.note}</p>}
     <Bars i={i} interval={interval} onBig={onBig} />
     <div className="ph-peekfoot ph-own"><div className="ph-peekspans" role="group" aria-label="周期">{SPANS.map(s => <button key={s} type="button" aria-pressed={s === interval} onClick={() => onSpan(s)}>{intervalLabel(s)}</button>)}</div>
       <div ref={row} className="ph-peeklist" role="group" aria-label="自选">{all.map(x => <button key={x.id} type="button" aria-pressed={x.id === i.id} onClick={() => onSymbol(x.id)}><Badge code={x.code} id={x.id} />{x.code}</button>)}</div></div>

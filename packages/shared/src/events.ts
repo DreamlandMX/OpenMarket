@@ -9,9 +9,9 @@ export const COUNTRIES: Record<string, string> = { USD: '美国', EUR: '欧元�
 /** failed 是这次没取到的来源 */
 export interface EconPage { events: EconEvent[]; failed: string[]; /** 还没取过，正在取 */ loading: boolean }
 /** 事件开始前提醒。minutes 是提前几分钟，impact 是至少多重要 */
-export interface EconRemind { on: boolean; minutes: number; impact: Impact; /** 只管美国的 */ us: boolean; /** 也发到邮箱、手机这些地方 */ away: boolean }
+export interface EconRemind { on: boolean; minutes: number; impact: Impact; /** 只管美国的 */ us: boolean; /** 也发到邮箱、手机这些地方 */ away: boolean; /** 自选里的公司，预计公布财报的前一天提醒 */ earn?: boolean }
 export const REMIND_MINUTES = [5, 15, 30, 60] as const, USUAL_REMIND: EconRemind = { on: false, minutes: 15, impact: 3, us: true, away: false };
-export function isEconRemind(v: unknown): v is EconRemind { const r = v as EconRemind; return !!r && typeof r === 'object' && typeof r.on === 'boolean' && typeof r.us === 'boolean' && typeof r.away === 'boolean' && (REMIND_MINUTES as readonly number[]).includes(r.minutes) && [1, 2, 3].includes(r.impact); }
+export function isEconRemind(v: unknown): v is EconRemind { const r = v as EconRemind; return !!r && typeof r === 'object' && typeof r.on === 'boolean' && typeof r.us === 'boolean' && typeof r.away === 'boolean' && (r.earn === undefined || typeof r.earn === 'boolean') && (REMIND_MINUTES as readonly number[]).includes(r.minutes) && [1, 2, 3].includes(r.impact); }
 
 /** 下一次分红。last 是最近一次已经确认的除息日，next 是按以前的规律推算的 */
 export interface Dividend { last: { day: string; amount: number }; next?: { day: string; amount: number }; /** 一年几次 */ times: number }

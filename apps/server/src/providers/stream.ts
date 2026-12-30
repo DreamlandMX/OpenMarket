@@ -1,3 +1,4 @@
+import type { Agent } from 'node:https';
 import { WebSocket } from 'ws';
 import type { FeedStatus } from '@om/shared';
 import type { Unsubscribe } from './provider.ts';
@@ -16,6 +17,10 @@ export interface StreamOptions {
 interface Message { topic: string; data: unknown }
 type Handler = (data: any) => void;
 
+const all = new Set<Stream>(); let agent: Agent | undefined;
+/** 代理换了：都断开，按新的重新连 */
+export function redial(by: Agent | undefined) { agent = by; for (const s of all) s.redial(); }
+
 /** 自动重连的行情连接：同一主题只向上游订阅一次，重连后恢复全部订阅。 */
 export class Stream {
   readonly #o: StreamOptions; readonly #topics = new Map<string, Set<Handler>>();
@@ -28,9 +33,10 @@ export class Stream {
   get status() { return this.#status; }
   onStatus(f: (s: FeedStatus) => void) { this.#onStatus.push(f); }
   onResync(f: () => void) { this.#onResync.push(f); }
-  start() { if (this.#stopped) { this.#stopped = false; this.#connect(); } }
+  start() { if (this.#stopped) { this.#stopped = false; all.add(this); this.#connect(); } }
+  redial() { if (this.#stopped) return; this.#attempt = 0; if (this.#ws && this.#ws.readyState !== WebSocket.CLOSED) this.#ws.terminate(); else { clearTimeout(this.#retry); this.#connect(); } }
   stop() {
-    this.#stopped = true;
+    this.#stopped = true; all.delete(this);
     clearTimeout(this.#retry); clearTimeout(this.#flush); clearInterval(this.#beat);
     this.#ws?.terminate(); this.#ws = null;
   }
@@ -70,7 +76,7 @@ export class Stream {
   #set(s: FeedStatus) { if (s !== this.#status) { this.#status = s; this.#onStatus.forEach(f => f(s)); } }
 
   #connect() {
-    const ws = this.#ws = new WebSocket(this.#o.url, { handshakeTimeout: 8000 }), every = this.#o.pingEvery ?? 8000; let opened = Infinity;
+    const ws = this.#ws = new WebSocket(this.#o.url, { handshakeTimeout: 8000, /* ws 自己不认代理，要把带代理的那个给它 */ ...(agent && this.#o.url.startsWith('wss:') && { agent }) }), every = this.#o.pingEvery ?? 8000; let opened = Infinity;
     const seen = () => { this.#lastSeen = Date.now(); /* 连稳了才算好，免得一连上就断时一秒重连一次 */ if (this.#lastSeen - opened > 10_000) this.#attempt = 0; if (ws.readyState === WebSocket.OPEN) this.#set('live'); };
     const ping = () => { if (this.#o.ping) ws.send(this.#o.ping); else ws.ping(); };
     ws.on('open', () => {

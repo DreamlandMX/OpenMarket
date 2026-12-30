@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Interval } from '@om/shared';
 import { clock, day, isWhole, parseStamp } from '../lib/dates.ts';
+import { DatePick } from '../ui/DatePick.tsx';
 import { Icon } from '../ui/Icon.tsx';
 
 /** 选一个日期，让图跳过去 */
@@ -11,7 +12,7 @@ export function GoTo({ interval, together, onTogether, onGo, onClose }: { /** �
   return <dialog ref={dialog} className="small goto" aria-label="跳到日期" onClose={onClose} onClick={e => { if (e.target === dialog.current) dialog.current!.close(); }}>
     <div className="dh"><h2>{whole ? '跳到某一天' : '跳到某个时间'}</h2><button className="b ic" type="button" aria-label="关闭" onClick={() => dialog.current!.close()}><Icon name="close" /></button></div>
     <form onSubmit={e => { e.preventDefault(); if (ok) { onGo(time); dialog.current!.close(); } }}>
-      <input autoFocus type={whole ? 'date' : 'datetime-local'} aria-label={whole ? '日期' : '日期和时间'} max={max} value={text} onChange={e => setText(e.target.value)} />
+      <DatePick autoFocus whole={whole} label={whole ? '日期' : '日期和时间'} max={max} value={text} onChange={setText} />
       <button className="primary" disabled={!ok}>跳过去</button>
     </form>
     {together !== null && <label className="synced"><input type="checkbox" checked={together} onChange={e => onTogether(e.target.checked)} />几张图一起跳</label>}

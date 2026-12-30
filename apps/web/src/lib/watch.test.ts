@@ -17,3 +17,9 @@ test('多选：Ctrl 加上或去掉一个，Shift 选中间一段', () => {
   const rows = ['a', 'b', 'c', 'd'], pick = (now: string[], id: string, last: string, range: boolean) => [...pickRows(rows, new Set(now), id, last, range)].sort();
   expect(pick([], 'b', '', false)).toEqual(['b']); expect(pick(['a', 'b'], 'b', 'a', false)).toEqual(['a']); expect(pick(['d'], 'b', 'd', true)).toEqual(['b', 'c', 'd']); expect(pick([], 'c', '没有了', true)).toEqual(['c']);
 });
+test('移到最上面、最下面：分了组的另有本组的，几个一起移时先后不变', async () => {
+  const { moveTo } = await import('./watch.ts'), l = ['#甲', 'a', 'b', 'c', '#乙', 'd', 'e', 'f'], go = (ids: string[], e: Parameters<typeof moveTo>[2], from = l) => moveTo(from, ids, e).join('');
+  expect(go(['e'], 'top')).toBe('#甲eabc#乙df'); expect(go(['b'], 'bottom')).toBe('#甲ac#乙defb'); expect(go(['e'], 'groupTop')).toBe('#甲abc#乙edf'); expect(go(['a'], 'groupBottom')).toBe('#甲bca#乙def'); expect(go(['d'], 'groupBottom')).toBe('#甲abc#乙efd');
+  expect(go(['f', 'b'], 'top')).toBe('#甲bfac#乙de'); expect(go(['a', 'd'], 'groupTop')).toBe(l.join('')); expect(go(['f', 'e'], 'groupTop')).toBe('#甲abc#乙efd');
+  const plain = ['x', 'y', '#乙', 'z']; expect(go(['z'], 'top', plain)).toBe('zxy#乙'); expect(go(['y'], 'groupTop', plain)).toBe('yx#乙z'); expect(go(['x'], 'groupBottom', plain)).toBe('yx#乙z'); expect(go(['x', 'y', 'z'], 'top', plain)).toBe('#乙xyz'); expect(go(['没有'], 'top', plain)).toBe(plain.join(''));
+});

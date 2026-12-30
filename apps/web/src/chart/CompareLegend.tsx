@@ -17,7 +17,7 @@ export function CompareLegend({ compare, name, main, instruments, interval, at, 
   const { connected, providers } = useFeedState(), r = compare.readings(at), when = (t: number) => stamp(t, isWhole(interval));
   const change = (v: number) => <b className={tone(v)}>{percent(v)}</b>;
   return <div className="cmps" role="group" aria-label="品种对比">
-    <div className="ind" title={average ? '主图是平均 K 线，涨跌幅按图上的平均价算' : '从画面最左边那根 K 线算起'}><span>{name(main.id)}{average && '（平均价）'}</span>{r.main !== undefined && change(r.main)}{r.from !== undefined && <span className="mute">从 {when(r.from)} 算起</span>}</div>
+    <div className="ind" title={average ? '主图是平均 K 线，涨跌幅按图上的平均价算' : '从画面最左边那根 K 线算起'}><span>{name(main.id)}{average && '（平均价）'}</span>{r.main !== undefined && change(r.main)}{r.from !== undefined && <span className="mute">从 {when(r.from)} 算起</span>}{(compare.common || r.rows.some(x => !x.item.hidden && x.since !== undefined)) && <button className="b text shared" aria-pressed={compare.common} title="有的品种上市晚，前面没有数据。从大家都有数据的那天算，涨跌幅才能放在一起比" onClick={() => compare.share(!compare.common)}>{compare.common ? '改回从画面左边算' : '从共同起点算'}</button>}</div>
     {r.rows.map(({ item, value, text, lines, since, note, error }) => {
       const i = instruments.get(item.id), code = name(item.id), down = connected && providersOf(item.id).some(p => providers[p] === 'offline');
       return <div key={item.id} className={`ind ${item.hidden ? 'off' : ''}`} role="group" aria-label={`对比 ${code}`} onContextMenu={e => { e.preventDefault(); setMenu({ id: item.id, x: e.clientX, y: e.clientY }); }}>

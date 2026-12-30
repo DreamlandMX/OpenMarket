@@ -249,4 +249,12 @@ it('隐藏着但开着回测或参数窗口时照样算，关掉就停', async (
   const one = engine.hold('a'), two = engine.hold('a'); expect(ports).toHaveLength(1); await flush(); ports[0]!.done(); one(); one(); const n = ports[0]!.sent.length; feed(); vi.advanceTimersByTime(5000); expect(ports[0]!.sent.length).toBeGreaterThan(n); ports[0]!.done();
   two(); const m = ports[0]!.sent.length; for (let i = 0; i < 5; i++) { feed(); vi.advanceTimersByTime(5000); } expect(ports[0]!.sent).toHaveLength(m);
 });
+it('窗口收起来时不跟着行情重算，回来马上补一次', async () => {
+  const page = Object.assign(new EventTarget(), { hidden: false }); vi.stubGlobal('document', page);
+  try {
+    const e = new ScriptEngine(shelf, () => '#000', () => { const p = new Fake(); ports.push(p); return p; }); e.attach(chart); e.market([A]); await e.load(); e.feed(A, '1m'); await flush(); const p = ports.at(-1)!; p.done(); vi.advanceTimersByTime(60_000); if (e.state().runs.a!.busy) p.done(); const n = p.sent.length;
+    page.hidden = true; for (let i = 0; i < 5; i++) { e.feed(A, '1m'); vi.advanceTimersByTime(5000); } expect(p.sent.length).toBe(n);
+    page.hidden = false; page.dispatchEvent(new Event('visibilitychange')); expect(p.sent.length).toBe(n + 1); e.quit();
+  } finally { vi.unstubAllGlobals(); }
+});
 it('隐藏时改了代码，旧图不留着', async () => { feed(); await flush(); ports[0]!.done(); engine.put(script('a', { hidden: true })); engine.put(script('a', { hidden: true, source: 'new' })); expect(run().result).toBeUndefined(); engine.put(script('a', { source: 'new' })); expect(ports.at(-1)!.last.source).toBe('new'); });

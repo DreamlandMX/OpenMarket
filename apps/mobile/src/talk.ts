@@ -14,6 +14,8 @@ export interface Calls {
   write(rows: number): Promise<{ ms: number; ok: boolean }>;
   /** 电脑最近一次送来新数据是什么时候。0 是没有 */
   fromPc(): Promise<number>;
+  /** 省流量：页面上的报价隔几秒才更新一次 */
+  thrift(on: boolean): Promise<void>;
   /** 去哪里找这个品种的图标，一个个试 */
   icons(id: string): Promise<string[]>;
 }
@@ -21,14 +23,16 @@ export interface Calls {
 export interface FarGot { status: number; type: string; after?: string; data: string }
 export interface FarAsk { url: string; method: string; headers: Record<string, string>; body?: string }
 /** 引擎每分钟报一次：开着几条提醒，最后一次收到行情是什么时候 */
-export interface Beat { alerts: number; heard: number }
+export interface Beat { alerts: number; /** 开着“公布前提醒” */ econ: boolean; heard: number }
 export type Ask = { far: number; got?: FarGot; error?: string } | { id: number; call: keyof Calls; args: unknown[] } | { id: number; ask: Asked } | { cut: number } | { line: number; open: string } | { line: number; text: string } | { line: number; close: true };
 export type Tell =
   /** 不让网页读的网站，请外壳去取 */
   | { far: number; ask: FarAsk } | { far: number; drop: true } | { beat: Beat }
+  /** 用的时候发现数据文件坏了，重新打开会换好 */
+  | { hurt: true }
   | { id: number; value?: unknown; error?: string }
   | { id: number; answer: Answer }
   | { line: number; text: string }
-  | { note: { title: string; text: string; sound: boolean; /** 点了以后打开哪张图 */ open?: string; every?: string } }
+  | { note: { title: string; text: string; sound: boolean; /** 点了以后打开哪张图 */ open?: string; every?: string; /** 没有对应的提醒记录，页面不会自己弹出卡片 */ alone?: true } }
   /** 要放的声音，是一段 wav。stop 是马上停 */
   | { play: ArrayBuffer } | { stop: true };

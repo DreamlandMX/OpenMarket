@@ -147,6 +147,7 @@ const isFrom = (v: unknown): v is From => {
   if (typeof v === 'string') return Object.hasOwn(PRICES, v); const f = v as Partial<Record<'id' | 'line' | 'pine' | 'main' | 'name', unknown>> | null; if (!f || typeof f !== 'object' || typeof f.line !== 'string') return false;
   return typeof f.pine === 'string' ? f.id === undefined && typeof f.main === 'boolean' && typeof f.name === 'string' : typeof f.id === 'string';
 };
+const kept = () => { try { return localStorage.getItem(HEIGHTS); } catch { return null; } };
 export const loadIndicators = () => parse(localStorage.getItem(KEY));
 export const saveIndicators = (s: IndicatorSettings) => localStorage.setItem(KEY, JSON.stringify(s));
 
@@ -156,14 +157,15 @@ export function score(d: IndicatorDef, q: string) {
   if (!text) return 0;
   const code = d.code.toLowerCase(), words = `${d.name} ${d.alias ?? ''}`.toLowerCase();
   if (code === text || words.split(' ').includes(text)) return 0;
-  return code.startsWith(text) ? 1 : words.includes(text) ? 2 : code.includes(text) ? 3 : d.about.toLowerCase().includes(text) ? 4 : -1;
+  // 名字开头就是的排前面，别的叫法里带着的在后面
+  return code.startsWith(text) || d.name.toLowerCase().startsWith(text) ? 1 : words.includes(text) ? 2 : code.includes(text) ? 3 : d.about.toLowerCase().includes(text) ? 4 : -1;
 }
 
 type Row = Record<string, number>;
 /** 对比品种上的指标不按主图的 K 线算，到这里取算好的 */
 export const foreign = new Map<string, (bars: readonly { timestamp: number }[]) => Row[]>();
 export interface Rows { key: string; /** 数据变一次就换一个 */ rev: number }
-interface Extra { mute: string; /** 成交量分布要用的颜色 */ tones?: Tones; /** 图表库改设置时会跳过 undefined、把对象合在一起，所以没有时写 null，来源存成一串字，不然旧的会留下来 */ rows: Rows | null; feed: string; /** 不画的线 */ off: readonly string[]; /** 不分深浅 */ plain: boolean; /** 变弱时用的淡色 */ ease: string | null; /** 抛物线转向在价格下面和上面时的颜色 */ side: readonly [string, string] | null; /** 成交量柱单独选过的颜色 */ up?: string | null; down?: string | null }
+interface Extra { mute: string; /** 美股品种，VWAP 从开盘算 */ us?: boolean; /** 成交量分布要用的颜色 */ tones?: Tones; /** 图表库改设置时会跳过 undefined、把对象合在一起，所以没有时写 null，来源存成一串字，不然旧的会留下来 */ rows: Rows | null; feed: string; /** 不画的线 */ off: readonly string[]; /** 不分深浅 */ plain: boolean; /** 变弱时用的淡色 */ ease: string | null; /** 抛物线转向在价格下面和上面时的颜色 */ side: readonly [string, string] | null; /** 成交量柱单独选过的颜色 */ up?: string | null; down?: string | null }
 const feedIn = (e: unknown): Feed | undefined => { const f = (e as Extra | undefined)?.feed; return f ? JSON.parse(f) as Feed : undefined; };
 /** 一根大周期的 K 线占着图上好几根，和前一根比就总是没变，所以比前一根大还是小要事先算好 */
 export const MOVE = '$move ';
@@ -191,9 +193,9 @@ const figure = (code: string) => (l: Line): IndicatorFigure<Row> => ({
 });
 for (const d of ALL) registerIndicator<Row, number, Extra>({
   name: PREFIX + d.code, shortName: d.code, figures: d.lines.map(figure(d.code)), shouldFormatBigNumber: d.unit === 'volume', ...(d.code === 'VOL' && { minValue: 0 }),
-  shouldUpdate: (a, b) => { const x = a.extendData as Extra | undefined, y = b.extendData as Extra, calc = String(a.calcParams) !== String(b.calcParams) || String(x?.off) !== String(y.off) || JSON.stringify([x?.feed, x?.rows]) !== JSON.stringify([y.feed, y.rows]); return { calc, draw: calc || JSON.stringify([x, a.precision, a.visible, a.zLevel, a.styles]) !== JSON.stringify([y, b.precision, b.visible, b.zLevel, b.styles]) }; },
+  shouldUpdate: (a, b) => { const x = a.extendData as Extra | undefined, y = b.extendData as Extra, calc = String(a.calcParams) !== String(b.calcParams) || String(x?.off) !== String(y.off) || JSON.stringify([x?.feed, x?.rows, x?.us ?? false]) !== JSON.stringify([y.feed, y.rows, y.us ?? false]); return { calc, draw: calc || JSON.stringify([x, a.precision, a.visible, a.zLevel, a.styles]) !== JSON.stringify([y, b.precision, b.visible, b.zLevel, b.styles]) }; },
   calc: (bars, { calcParams, extendData }) => {
-    const other = (extendData as Extra | undefined)?.rows, rows: Row[] = other ? foreign.get(other.key)?.(bars) ?? bars.map(() => ({})) : compute(d, bars as Parameters<IndicatorDef['calc']>[0], calcParams, feedIn(extendData));
+    const other = (extendData as Extra | undefined)?.rows, rows: Row[] = other ? foreign.get(other.key)?.(bars) ?? bars.map(() => ({})) : compute(d, bars as Parameters<IndicatorDef['calc']>[0], calcParams, feedIn(extendData), (extendData as Extra | undefined)?.us);
     if (!other && (d.code === 'SAR' || d.lines.some(l => l.tone === 'candle'))) rows.forEach((r, i) => { r[OPEN] = bars[i]!.open; r[CLOSE] = bars[i]!.close; });
     // 不画的线连数值也去掉，免得占着纵轴的地方
     const off = (extendData as Extra | undefined)?.off ?? []; if (off.length) return rows.map(r => { const v = { ...r }; for (const key of off) delete v[key]; return v; });
@@ -229,7 +231,7 @@ export function settle(k: Chart, id: string, slot: string, homes: ReadonlyMap<st
 /** 那条线自己的颜色，淡一半多 */
 const faint = (d: IndicatorDef, a: Added, colors: readonly string[]) => { const n = d.lines.findIndex(l => l.key === easeOf(a.code)), c = n < 0 ? undefined : /^#[\da-f]{6}/i.exec(colors[n]!)?.[0]; return c ? `${c}66` : null; };
 /** 让图上的指标和列表一致 */
-export function syncIndicators(k: Chart, items: Added[], price: number, css: (name: string) => string, volume: { up?: string | undefined; down?: string | undefined; /** 不分深浅 */ plain?: boolean } = {}, homes: ReadonlyMap<string, string> = new Map(), /** 脚本那条线从哪取，还没算出来时没有 */ outer: (f: FromPine) => Feed | undefined = () => undefined, /** 对比品种的数值从哪取 */ rowsOf: (a: Added) => Rows | undefined = () => undefined) {
+export function syncIndicators(k: Chart, items: Added[], price: number, css: (name: string) => string, volume: { up?: string | undefined; down?: string | undefined; /** 不分深浅 */ plain?: boolean } = {}, homes: ReadonlyMap<string, string> = new Map(), /** 脚本那条线从哪取，还没算出来时没有 */ outer: (f: FromPine) => Feed | undefined = () => undefined, /** 对比品种的数值从哪取 */ rowsOf: (a: Added) => Rows | undefined = () => undefined, us = false) {
   // 脚本还没算出来时，套在它上面的先不放
   const shown = items.filter(a => { if (isOverlay(a, items)) return false; const f = pineOf(a, items); return !f || !!outer(f); }), ids = new Set(shown.map(a => a.id)), old = k.getIndicators().filter(i => i.name.startsWith(PREFIX)), paint = (c: string) => c.startsWith('--') ? css(c) : c;
   let panes = false;
@@ -243,7 +245,7 @@ export function syncIndicators(k: Chart, items: Added[], price: number, css: (na
     const of = (type: Line['type']) => d.lines.flatMap((l, i) => l.type === type ? [i] : []);
     const lines = of(undefined), dots = of('dot').map(i => colors[i]!);
     const next: IndicatorCreate<Row, number, Extra> = {
-      id: a.id, name: PREFIX + a.code, ...at, calcParams: a.params, visible: !a.hidden, precision: digits(unitOf(a, items), a.of?.digits ?? price), extendData: { mute: css('--mute'), ...(isProfile(a.code) && { tones: { up: volume.up ?? css('--up'), down: volume.down ?? css('--down'), ink: css('--ink'), panel: css('--panel') } }), rows: rowsOf(a) ?? null, feed: JSON.stringify(feedOf(a, items, f => outer(f)!)) ?? '', off: d.lines.filter((_, i) => isOff(a, i)).map(l => l.key), plain: volume.plain === true, ease: volume.plain ? null : faint(d, a, colors), side: a.code === 'SAR' && !a.colors[0] && !volume.plain ? [css('--up'), css('--down')] : null, ...(a.code === 'VOL' && { up: volume.up ? `${volume.up}80` : null, down: volume.down ? `${volume.down}80` : null }) },
+      id: a.id, name: PREFIX + a.code, ...at, calcParams: a.params, visible: !a.hidden, precision: digits(unitOf(a, items), a.of?.digits ?? price), extendData: { mute: css('--mute'), us, ...(isProfile(a.code) && { tones: { up: volume.up ?? css('--up'), down: volume.down ?? css('--down'), ink: css('--ink'), panel: css('--panel') } }), rows: rowsOf(a) ?? null, feed: JSON.stringify(feedOf(a, items, f => outer(f)!)) ?? '', off: d.lines.filter((_, i) => isOff(a, i)).map(l => l.key), plain: volume.plain === true, ease: volume.plain ? null : faint(d, a, colors), side: a.code === 'SAR' && !a.colors[0] && !volume.plain ? [css('--up'), css('--down')] : null, ...(a.code === 'VOL' && { up: volume.up ? `${volume.up}80` : null, down: volume.down ? `${volume.down}80` : null }) },
       styles: {
         ...(lines.length && { lines: lines.map(i => ({ style: a.lines?.[i]?.dash ? 'dashed' as const : 'solid' as const, smooth: false, size: widthOf(a, i), color: colors[i]!, dashedValue: [5, 4] })) }),
         ...(dots.length && { circles: dots.map(color => ({ style: 'fill' as const, borderStyle: 'solid' as const, borderSize: 0, borderDashedValue: [2, 2], upColor: color, downColor: color, noChangeColor: color })) }),
@@ -259,14 +261,28 @@ export function syncIndicators(k: Chart, items: Added[], price: number, css: (na
 export const subPanes = (k: Chart) => [...new Set(k.getIndicators().map(i => i.paneId))].filter(id => id !== MAIN);
 /** 有几个自己占一格的，并进别处的也算 */
 export const slotCount = (k: Chart) => new Set(k.getIndicators().map(slotNow).filter(s => s !== MAIN)).size;
+/** 手动拖过高度的格子，存的是占整张图几分之几。换品种、刷新、放大再还原都按它 */
+const HEIGHTS = 'om.paneheights';
+export const heightsIn = (text: string | null): Record<string, number> => { try { const v = JSON.parse(text ?? '{}') as unknown; return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => typeof n === 'number' && n > 0.02 && n < 0.95)) : {}; } catch { return {}; } };
+/** 每格该多高。wish 是拖过的比例，没拖过的平分。K 线至少留 keep 那么高，放不下就一起变矮 */
+export function shareOut(subs: readonly string[], wish: Readonly<Record<string, number>>, total: number, shut: number): Map<string, number> {
+  const usual = Math.min(100, Math.max(40, (Math.min(total * 0.55, total - 196) - shut * 30) / subs.length)), want = subs.map(id => (wish[id] ? wish[id]! * total : usual));
+  const room = total - 26 - shut * 30 - Math.min(170, total * (subs.some(id => wish[id]) ? 0.25 : 0.45)), sum = want.reduce((a, b) => a + b, 0), by = sum > room ? Math.max(0, room) / sum : 1;
+  return new Map(subs.map((id, i) => [id, Math.max(26, Math.round(want[i]! * by))]));
+}
+/** 拖完分隔线，记下现在每格多高 */
+export function keepHeights(k: Chart) {
+  const total = k.getSize()?.height ?? 0, all = subPanes(k), stateOf = (id: string) => (k.getPaneOptions(id) as { state?: string } | null)?.state; if (!total || all.some(id => stateOf(id) === 'maximize')) return;
+  const now = all.filter(id => stateOf(id) !== 'minimize').map(id => [id, +((k.getSize(id)?.height ?? 0) / total).toFixed(4)] as const).filter(([, h]) => h > 0), old = Object.entries(heightsIn(localStorage.getItem(HEIGHTS))).filter(([id]) => !now.some(([x]) => x === id));
+  localStorage.setItem(HEIGHTS, JSON.stringify(Object.fromEntries([...old, ...now].slice(-60))));
+}
 /** 下方的格子最多占一半多一点的高度，格子多了就都变矮。图很矮时先保证 K 线 */
 export function resizePanes(k: Chart) {
   // 收起来的只占一行，剩下的分。有一格占满整张图时先不分，还原时再分
   const all = subPanes(k), stateOf = (id: string) => (k.getPaneOptions(id) as { state?: string } | null)?.state; if (all.some(id => stateOf(id) === 'maximize')) return;
   const shut = all.filter(id => stateOf(id) === 'minimize'), subs = all.filter(id => !shut.includes(id)), total = k.getSize()?.height ?? 0;
   if (!subs.length || !total) return;
-  const height = Math.round(Math.min(100, Math.max(40, (Math.min(total * 0.55, total - 190) - shut.length * 30) / subs.length)));
-  for (const id of subs) k.setPaneOptions({ id, height, minHeight: 30 });
+  for (const [id, height] of shareOut(subs, heightsIn(kept()), total, shut.length)) k.setPaneOptions({ id, height, minHeight: 26 });
 }
 
 export function format(d: Pick<IndicatorDef, 'unit'>, v: number | undefined, price: number) {

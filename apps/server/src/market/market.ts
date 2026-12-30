@@ -16,10 +16,10 @@ const RETRY = [3_000, 10_000, 30_000, 60_000];
 export class Market {
   readonly #providers: Map<string, MarketProvider>; readonly #store: Store; readonly #history: History; readonly #depth = new Depth(); readonly #flows: Flows; readonly #ratio: Ratio; readonly #resync = new Set<(provider: string) => void>();
   readonly #instruments = new Map<SymbolId, Instrument>(); readonly #timers: NodeJS.Timeout[] = [];
-  #archiving = false; #stopped = false; #ready: Promise<unknown> = Promise.resolve();
+  readonly #now: () => number; #archiving = false; #stopped = false; #ready: Promise<unknown> = Promise.resolve();
 
   constructor(store: Store, providers: MarketProvider[], now?: () => number) {
-    this.#store = store; this.#flows = new Flows(store, now); this.#history = new History(store, now);
+    this.#store = store; this.#now = now ?? Date.now; this.#flows = new Flows(store, now); this.#history = new History(store, now);
     this.#providers = new Map(providers.map(p => [p.id, p]));
     for (const p of providers) p.onResync(() => { this.#depth.refill(p); this.#resync.forEach(f => f(p.id)); });
     this.#ratio = new Ratio({
@@ -49,7 +49,9 @@ export class Market {
   }
   stop() { this.#stopped = true; this.#depth.stop(); this.#timers.forEach(clearInterval); for (const p of this.#providers.values()) p.stop(); }
 
-  async #refresh(p: MarketProvider, /** 连着失败几次了 */ failed = 0) {
+  /** 用户点了重试，或者换了代理：还没有名单的几家马上再要一次 */
+  async retry() { await Promise.all([...this.#providers.values()].filter(p => !this.#lists.get(p.id)?.length).map(p => this.#refresh(p, 0, true))); }
+  async #refresh(p: MarketProvider, /** 连着失败几次了 */ failed = 0, /** 只试这一次，原来排着的重试照旧 */ once = false) {
     try {
       const list = await p.listInstruments();
       this.#tried.add(p.id); if (!list.length || this.#stopped) return;
@@ -61,7 +63,7 @@ export class Market {
       if (shut) this.#lists.set(p.id, []);
       if (p.regional) { this.#settle(); console.info(shut ? '所在的地区不开放' : '暂时连不上', p.id); return; }
       const wait = RETRY[Math.min(failed, RETRY.length - 1)]!; console.warn(`品种列表更新失败，${wait / 1000} 秒后重试`, p.id, why);
-      if (!this.#stopped) setTimeout(() => void this.#refresh(p, failed + 1), wait).unref();
+      if (!this.#stopped && !once) setTimeout(() => void this.#refresh(p, failed + 1), wait).unref();
     }
   }
 
@@ -88,7 +90,7 @@ export class Market {
         const p = this.#providers.get(providerOf(id));
         if (this.#stopped) return;
         if (p?.id !== 'hl' || !this.#instruments.has(id)) continue;
-        const now = Date.now();
+        const now = this.#now();
         await this.#history.range(p, id, interval, [p.earliest(interval, now, nativeOf(id)), now], { background: true }).catch(e => console.warn('存档失败', id, interval, e.message));
       }
     } finally { this.#archiving = false; }
@@ -110,7 +112,7 @@ export class Market {
   async quotes(now = Date.now()): Promise<QuoteBoard> {
     await this.#ready; const list = [...this.#providers.values()].filter(p => p.allQuotes && [...this.#instruments.keys()].some(id => providerOf(id) === p.id)), ok = await Promise.all(list.map(p => {
       const b = this.#boards.get(p.id) ?? { at: 0, quotes: [] }; this.#boards.set(p.id, b); if (now - b.at < 10_000) return true;
-      return b.busy ??= p.allQuotes!().then(all => { b.quotes = all.map(([s, q]): [SymbolId, Quote] => [`${p.id}:${s}`, q]).filter(([id]) => this.#instruments.has(id)); b.at = Date.now(); return true; }, e => { console.warn('全部行情没有取到', p.id, (e as Error).message); return false; }).finally(() => { b.busy = undefined; });
+      return b.busy ??= p.allQuotes!().then(all => { b.quotes = all.map(([s, q]): [SymbolId, Quote] => { const id = `${p.id}:${s}`, ago = this.#ago.get(id); return [id, ago?.price && this.#now() - ago.at < 15 * 6e4 ? { ...q, prev: ago.price } : q]; }).filter(([id]) => this.#instruments.has(id)); b.at = Date.now(); return true; }, e => { console.warn('全部行情没有取到', p.id, (e as Error).message); return false; }).finally(() => { b.busy = undefined; });
     }));
     return { quotes: Object.fromEntries(list.flatMap(p => this.#boards.get(p.id)!.quotes)), failed: list.filter((_, i) => !ok[i]).map(p => p.id), at: Date.now() };
   }
@@ -132,12 +134,21 @@ export class Market {
     if (to !== undefined && to <= CAP_START) return { candles: [], hasMore: false };
     const { candles, hasMore } = await this.#ratio.page(this.#pair(id)!, interval, to, limit, opts), kept = candles.filter(c => c.time >= CAP_START); return { candles: kept, hasMore: hasMore && kept.length === candles.length };
   }
-  page(id: SymbolId, interval: Interval, to: number | undefined, limit: number, opts?: FetchOpts): Promise<HistoryPage> { if (isCap(id)) return this.#share(id, interval, to, limit, opts); const l = this.#pair(id); return l ? this.#ratio.page(l, interval, to, limit, opts) : this.#history.page(this.#provider(id), id, interval, to, limit, opts); }
+  page(id: SymbolId, interval: Interval, to: number | undefined, limit: number, opts?: FetchOpts): Promise<HistoryPage> { if (isCap(id)) return this.#share(id, interval, to, limit, opts); const l = this.#pair(id); return l ? this.#ratio.page(l, interval, to, limit, /* 两边合成的根数可能不一样，少给会对不上 */ { ...opts, short: false }) : this.#history.page(this.#provider(id), id, interval, to, limit, opts); }
   /** 本机存着的最近一页，不联网。合成的品种要两边一起算，没有存 */
   stored(id: SymbolId, interval: Interval, limit: number): Candle[] { return isCap(id) || this.#pair(id) ? [] : this.#history.stored(this.#provider(id), id, interval, limit); }
-  since(id: SymbolId, interval: Interval, from: number): Promise<Candle[]> { if (isCap(id)) from = Math.max(from, CAP_START); const l = this.#pair(id); return l ? this.#ratio.range(l, interval, floorTime(interval, from), Date.now() + 1).then(all => all.filter(c => c.time >= from)) : this.#history.range(this.#provider(id), id, interval, [from, Date.now() + 1]); }
+  since(id: SymbolId, interval: Interval, from: number): Promise<Candle[]> { if (isCap(id)) from = Math.max(from, CAP_START); const l = this.#pair(id); return l ? this.#ratio.range(l, interval, floorTime(interval, from), this.#now() + 1).then(all => all.filter(c => c.time >= from)) : this.#history.range(this.#provider(id), id, interval, [from, this.#now() + 1]); }
 
-  subscribeQuote(id: SymbolId, on: (q: Quote) => void): Unsubscribe { const l = this.#pair(id); if (l) return this.#ratio.subscribeQuote(l, on); return this.#provider(id).subscribeQuote(nativeOf(id), on); }
+  /** Hyperliquid 给的“24 小时前价格”和真实的差百分之零点几，自己从 K 线里找。十分钟换一次，后面慢慢取，不耽误开图 */
+  readonly #ago = new Map<SymbolId, { at: number; price?: number }>();
+  #before(id: SymbolId): number | undefined {
+    const now = this.#now(), had = this.#ago.get(id); if (!had || now - had.at > 6e5) {
+      this.#ago.set(id, { ...had, at: now }); const from = floorTime('5m', now - 864e5);
+      this.#history.range(this.#provider(id), id, '5m', [from, from + 3e5], { background: true }).then(all => { const price = all[0]?.open; if (price) this.#ago.set(id, { at: now, price }); }, () => { /* 没取到就先用它给的 */ });
+    }
+    return had && now - had.at < 15 * 6e4 ? had.price : undefined;
+  }
+  subscribeQuote(id: SymbolId, on: (q: Quote) => void): Unsubscribe { const l = this.#pair(id); if (l) return this.#ratio.subscribeQuote(l, on); const p = this.#provider(id); return p.subscribeQuote(nativeOf(id), p.id === 'hl' ? q => { const prev = this.#before(id); on(prev ? { ...q, prev } : q); } : on); }
 
   subscribeBook(id: SymbolId, step: number, on: (e: BookEvent) => void): Unsubscribe { return this.#depth.book(this.#provider(id), nativeOf(id), step, on); }
   subscribeDepth(id: SymbolId, range: number, on: (e: DepthView | null) => void): Unsubscribe { return this.#depth.depth(this.#provider(id), nativeOf(id), range, on); }
@@ -157,7 +168,7 @@ export class Market {
     const load = async (time: number) => {
       loading = true;
       try {
-        const past = await this.#history.range(p, id, base, [time, Date.now() + 1]);
+        const past = await this.#history.range(p, id, base, [time, this.#now() + 1]);
         parts = new Map([...past.map(c => [c.time, c] as const), ...parts]);
         bucket = time;
       } catch (e) { console.warn('K 线合成失败', id, interval, (e as Error).message); }

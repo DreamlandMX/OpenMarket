@@ -1,6 +1,39 @@
 [
   {
-    "version": "0.2.1", "date": "2026-12-30",
+    "version": "0.2.2",
+    "date": "2026-12-30",
+    "new": [
+      ["搜索认得中文名、拼音首字母、俗称和错一个字母的代码，搜不到时给出最像的", "Search understands more names and small typos, and suggests the closest match when nothing is found"],
+      ["回放能往回退一根，还能模拟买卖练手；回放时先藏起现在的价格", "Replay can step back a bar and lets you practice buying and selling. Current prices stay hidden while replaying"],
+      ["新建提醒有现成的可以选：一天涨跌超过 5%、创 52 周新高、成交量突然变大、财报前一天", "Ready-made alerts: 5% daily move, new 52-week high, volume jump, and the day before earnings"],
+      ["旧的 v3、v4 Pine 脚本会自动换成新写法；编辑器有颜色和补全；多了神奇九转和背离", "Old v3 and v4 Pine scripts are converted for you. The editor has colors and suggestions. New: TD Setup 9 and divergence"],
+      ["可以新开一个窗口，两个屏幕各看各的；标签页能改名、复制和重新打开", "Open another window to show different charts on two screens. Tabs can be renamed, duplicated and reopened"],
+      ["设置改了马上生效，能搜索，能只恢复一页；界面文字可以调大；多了“怎么用”", "Settings apply at once, can be searched and reset page by page. Larger interface text and a How to use page"],
+      ["筛选器把同一品种在几家交易所的合成一行；新加的自选自动进同类的组；整页自选表能看市值、市盈率、股息率", "The screener merges the same symbol across exchanges, new symbols go into the matching group, and the full-page watchlist shows market cap, P/E and dividend yield"],
+      ["专有名词旁边点一下就有解释", "Click a technical term to see what it means"],
+      ["两台设备都改过同一张自选表时，会合并起来，不再丢一边的；备份每小时一份", "When two devices change the same watchlist, both changes are kept. Backups are now hourly"],
+      ["软件会跟着系统的代理走，也能自己填，设置的“网络”里可以测试连得上哪几家", "The app follows the system proxy, or you can enter one. Settings, Network tests which sites you can reach"],
+      ["行情网站都连不上时说清楚是网络的事，不再写“已下架”，也不会跳到别的品种", "When no market site can be reached, the app says it is the network instead of “delisted”, and stays on your symbol"],
+      ["可以把全部内容导出成一个备份文件，换电脑或重装以后从文件恢复", "Export everything as one backup file and restore it on a new computer or after reinstalling"],
+      ["数据文件坏了也能打开：自动换成还读得出来的内容或最近的备份，并告诉你", "The app still opens if its data file is damaged: it recovers what it can or uses the latest backup, and tells you"],
+      ["删自选、拖错位置、删提醒都能撤销，按 Ctrl+Z 也行", "Undo removing or moving watchlist symbols and deleting alerts, also with Ctrl+Z"],
+      ["回放时换周期或品种，会停在同一个时刻接着放", "Changing interval or symbol during replay keeps the same moment"],
+      ["价格写明是美元；图的最左边写明合约从什么时候才有；上下翻转时有标记，点一下还原", "Prices show their currency, the left edge says when a contract began, and an upside-down chart is marked and can be restored in one click"],
+      ["长时间开着带脚本的图，内存不会一直涨；窗口看不见时脚本不再空转", "Charts with scripts no longer use more and more memory, and scripts rest while the window is hidden"],
+      ["回测不再把强制平掉的一点点算成一笔交易；每次只买很少时会提醒，一点就能改成用全部本金", "Backtests no longer count tiny forced closes as trades, and tell you when each trade is very small, with one click to use all capital"],
+      ["第一次打开跟着系统的语言和深浅色；填好第一个外部通知后，默认所有提醒都会发过去", "First launch follows the system language and light or dark mode. After you set up the first outside channel, every alert is sent there by default"],
+      ["K 线更可靠：交易所一次没给全的，以后会自动补上，不再一直缺一段。以前存的 K 线，看到时会重新核对一次", "More reliable candles: when an exchange leaves some out, they are filled in later instead of staying missing. Candles saved earlier are checked again when you open them"],
+      ["电脑时间不准时，按交易所的时间算，不会再存错 K 线。差得多时底栏会提醒你", "If the computer clock is wrong, exchange time is used, so candles are no longer saved wrongly. The bottom bar tells you when it is far off"],
+      ["断线或电脑睡眠时到过的价，恢复以后会补报，写明是事后发现的。脚本提醒和几个周期一起看的没法补查，会告诉你有几条", "Prices reached while disconnected or asleep are reported afterwards and marked as found later. Script alerts and alerts using several intervals cannot be checked, and you are told how many"],
+      ["合约的数量没算准之前先不显示，不会再短暂出现差很多倍的成交量或盘口", "Contract amounts wait until the contract size is known, so volume and order books no longer briefly show amounts that are far off"],
+      ["自选列表拖到最上或最下时会跟着滚动，“移到另一张表”的框也不再挡住下面几行", "Dragging a symbol to the top or bottom of the watchlist now scrolls it, and the “move to another list” box no longer covers the last rows"],
+      ["自选里点右键可以把品种移到最上面或最下面，选中几个能一起移", "Right-click a watchlist symbol to move it to the top or bottom. Works for several selected symbols at once"],
+      ["币安的 3 日线和别家对齐了", "Binance 3-day candles now line up with the other exchanges"]
+    ]
+  },
+  {
+    "version": "0.2.1",
+    "date": "2026-12-30",
     "new": [
       ["新增 OKX：合约和现货都有，合约包括美股、指数和商品。安卓版里它的 K 线有时会取不到", "New source OKX, with perpetuals and spot. The perpetuals include US stocks, indices and commodities. In the Android app its charts sometimes fail to load"],
       ["新增 Coinbase：现货多数用美元计价，也有加密货币和美股的合约。合约在电脑版和安卓版里看，手机网页版没有", "New source Coinbase: spot, mostly priced in US dollars, plus crypto and US stock futures. The futures are in the computer and Android versions, not the phone web version"],
@@ -9,7 +42,8 @@
     ]
   },
   {
-    "version": "0.2.0", "date": "2026-12-29",
+    "version": "0.2.0",
+    "date": "2026-12-29",
     "new": [
       ["指标的柱子重新画了：一根挨一根，中间只留一条细线，颜色更干净，底边和零线齐平。成交量和 Pine 脚本里的柱子也一样", "Indicator columns are redrawn: side by side with a hairline between them, cleaner colors, and flat on the zero line. Volume and columns in Pine scripts too"],
       ["在 0 上下变化的指标都有一条清楚的零线，例如 MACD、AO 和 CCI", "Indicators that move around zero, such as MACD, AO and CCI, now have a clear zero line"],
@@ -22,7 +56,8 @@
     ]
   },
   {
-    "version": "0.1.8", "date": "2026-12-28",
+    "version": "0.1.8",
+    "date": "2026-12-28",
     "new": [
       ["可以给自己起名字、选头像，自带图案或照片都行。电脑和手机用同一个，改一边另一边跟着变", "Give yourself a name and a picture, from the built-in set or a photo. Your computer and phone share it"],
       ["手机和电脑同步放到了最上面，一点就能扫码", "Phone and computer sync moved to the top, one tap away from scanning"],
@@ -39,7 +74,8 @@
     ]
   },
   {
-    "version": "0.1.7", "date": "2026-12-28",
+    "version": "0.1.7",
+    "date": "2026-12-28",
     "new": [
       ["手机和电脑同步：自选、画线、指标、提醒、脚本和标签页，一边改了另一边马上跟着变。扫一次码就一直连着，不用注册账号，内容先加密再传", "Sync your phone and computer: watchlists, drawings, indicators, alerts, scripts and tabs follow each other right away. Scan once to stay connected. No account, and content is encrypted before it leaves your device"],
       ["同步可以随时断开，能只断开一台设备，也能全部断开并删掉中转上的内容", "Disconnect sync at any time, on one device or on all of them, which also deletes the relay’s content"]
@@ -49,14 +85,16 @@
     ]
   },
   {
-    "version": "0.1.6", "date": "2026-12-28",
+    "version": "0.1.6",
+    "date": "2026-12-28",
     "new": [
       ["MACD 的柱子分深浅：变强用深色，变弱用浅色，一眼看出力道什么时候转弱。PPO 和挤压动量也一样", "MACD bars now show momentum: solid while it grows, pale while it fades. PPO and Squeeze Momentum work the same way"],
       ["其他指标也更一目了然：RSI 这类会标出超买超卖，动量类按强弱涂色，DMI 这类用涨跌色，一目均衡表有了云层", "Other indicators are easier to read too: RSI and similar highlight overbought and oversold, momentum indicators are shaded by strength, DMI and similar use up and down colors, and Ichimoku has its cloud"]
     ]
   },
   {
-    "version": "0.1.5", "date": "2026-12-28",
+    "version": "0.1.5",
+    "date": "2026-12-28",
     "new": [
       ["最上面多了一排标签页，每个标签页是一整套图，带代码、价格和涨跌幅，点一下就换过去", "New tabs at the top. Each tab holds a full set of charts and shows its symbol, price and change. Click to switch"],
       ["没看着的标签页在后面照常更新，切回去不用再加载", "Tabs in the background keep updating, so nothing reloads when you switch back"],
@@ -64,32 +102,47 @@
     ]
   },
   {
-    "version": "0.1.4", "date": "2026-12-28",
+    "version": "0.1.4",
+    "date": "2026-12-28",
     "new": [
       ["有新版本时，软件里会出现更新按钮，点一下就能下载和安装，不用再去网页下载", "When a new version is out, an update button appears in the app. Click it to download and install, no website needed"],
       ["每次更新都说明加了什么、解决了什么，设置里能翻看以前的", "Every update explains what was added and fixed. Past updates are listed in Settings"]
     ]
   },
   {
-    "version": "0.1.3", "date": "2026-12-28",
+    "version": "0.1.3",
+    "date": "2026-12-28",
     "new": [
       ["加了道琼斯、罗素 2000、KOSPI、德国 DAX 等指数，还有 VIX 恐慌指数的官方日线", "Added the Dow Jones, Russell 2000, KOSPI, German DAX and other indices, plus official daily VIX data"],
       ["股票增加到 769 只，新增 MEXC 和 Gate 两个来源", "Now 769 stocks, with two new sources: MEXC and Gate"],
       ["接了 Bybit 和币安合约，在能连上的地区会自动出现", "Added Bybit and Binance Futures, shown automatically where they are available"]
     ],
-    "note": [["VIX 每天收盘后更新一次，没有盘中的价格", "VIX updates once a day after the close and has no intraday prices"]]
+    "note": [
+      ["VIX 每天收盘后更新一次，没有盘中的价格", "VIX updates once a day after the close and has no intraday prices"]
+    ]
   },
   {
-    "version": "0.1.2", "date": "2026-12-28",
-    "new": [["可以用 TradingView 的公开链接导入自选表", "Import a watchlist from a public TradingView link"]]
+    "version": "0.1.2",
+    "date": "2026-12-28",
+    "new": [
+      ["可以用 TradingView 的公开链接导入自选表", "Import a watchlist from a public TradingView link"]
+    ]
   },
   {
-    "version": "0.1.1", "date": "2026-12-26",
-    "new": [["可以导入 TradingView 导出的自选表文件", "Import watchlist files exported from TradingView"]],
-    "fix": [["修好了有的 Pine 策略提示“算得太慢”，算不出结果", "Fixed some Pine strategies stopping with a “too slow” message"]]
+    "version": "0.1.1",
+    "date": "2026-12-26",
+    "new": [
+      ["可以导入 TradingView 导出的自选表文件", "Import watchlist files exported from TradingView"]
+    ],
+    "fix": [
+      ["修好了有的 Pine 策略提示“算得太慢”，算不出结果", "Fixed some Pine strategies stopping with a “too slow” message"]
+    ]
   },
   {
-    "version": "0.1.0", "date": "2026-12-25",
-    "new": [["第一个公开的测试版", "First public beta"]]
+    "version": "0.1.0",
+    "date": "2026-12-25",
+    "new": [
+      ["第一个公开的测试版", "First public beta"]
+    ]
   }
 ]

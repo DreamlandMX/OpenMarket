@@ -1,3 +1,5 @@
+import { stampLogs } from './log.ts';
+import { clock } from './clock.ts';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DATA, WEB } from './paths.ts';
@@ -12,11 +14,12 @@ import { Cboe } from './providers/cboe.ts';
 import { Gate } from './providers/gate.ts';
 import { Mexc } from './providers/mexc.ts';
 import { Hyperliquid } from './providers/hyperliquid.ts';
-import { Store } from './db/store.ts';
+import { dropRecovered, isBroken, markHurt, openStore, readRecovered } from './recover.ts';
+import { Net } from './net.ts';
 import { Market } from './market/market.ts';
 import { CapFeed } from './market/caps.ts';
 import { desktop } from './alerts/notify.ts';
-import { LANG_KEY, sayLines } from '@om/shared';
+import { earningDates, LANG_KEY, sayLines, spanWords } from '@om/shared';
 import en from '../../../packages/shared/src/en.json' with { type: 'json' };
 import { player, speaker } from './alerts/sound.ts';
 import { ScriptRunner } from './alerts/script.ts';
@@ -38,27 +41,41 @@ import { Feeds } from './sync/feeds.ts';
 import { Pusher } from './sync/push.ts';
 import { Sync } from './sync/sync.ts';
 
+stampLogs();
+// 没料到的错写清楚再退出，软件外壳会重新启动它
+for (const k of ['uncaughtException', 'unhandledRejection'] as const) process.on(k, (e: unknown) => { console.error('后台意外停止', k, e); if (isBroken(e)) markHurt(db); process.exit(1); });
+clock.onChange(off => console.warn(off ? `电脑时间和交易所差 ${Math.round(-off / 1000)} 秒（正数是电脑快了），已校准` : '电脑时间准了'));
+
 const env = process.env;
 const port = Number(env.OM_PORT ?? 4310);
 
 mkdirSync(DATA, { recursive: true });
-const db = env.OM_DB ?? join(DATA, 'openmarket.db'), store = new Store(db), backups = new Backups(store, join(dirname(db), 'backup', 'auto'));
+const db = env.OM_DB ?? join(DATA, 'openmarket.db'), auto = join(dirname(db), 'backup', 'auto'), store = openStore(db, auto), backups = new Backups(store, auto), net = new Net(join(dirname(db), 'proxy.json'), env.OM_PROXY);
 const market = new Market(store, [new Bitget(env.OM_BITGET_REST, env.OM_BITGET_WS), new Hyperliquid(env.OM_HL_REST, env.OM_HL_WS), new Binance(env.OM_BINANCE_REST, env.OM_BINANCE_WS),
   // 前面几家没有的品种，按这个先后补。币安合约和 Bybit 在有的国家和地区连不上，那里就没有
-  new BinanceFutures(env.OM_BINANCEF_REST, env.OM_BINANCEF_WS), new Bybit(env.OM_BYBIT_REST, env.OM_BYBIT_WS), new Mexc(env.OM_MEXC_REST, env.OM_MEXC_WS), new Gate(env.OM_GATE_REST, env.OM_GATE_WS), new Okx(env.OM_OKX_REST, env.OM_OKX_WS), new Coinbase(env.OM_COINBASE_REST, env.OM_COINBASE_WS), new CoinbaseFutures(env.OM_COINBASEF_REST, env.OM_COINBASEF_WS), new Cboe(env.OM_CBOE)]);
+  new BinanceFutures(env.OM_BINANCEF_REST, env.OM_BINANCEF_WS), new Bybit(env.OM_BYBIT_REST, env.OM_BYBIT_WS), new Mexc(env.OM_MEXC_REST, env.OM_MEXC_WS), new Gate(env.OM_GATE_REST, env.OM_GATE_WS), new Okx(env.OM_OKX_REST, env.OM_OKX_WS), new Coinbase(env.OM_COINBASE_REST, env.OM_COINBASE_WS), new CoinbaseFutures(env.OM_COINBASEF_REST, env.OM_COINBASEF_WS), new Cboe(env.OM_CBOE)], clock.now);
+const down = new Map<string, number>(); market.onStatus((p, s) => { const at = down.get(p); if (s === 'live') { if (at) console.info(`行情恢复 ${p}，断了 ${Math.round((Date.now() - at) / 1000)} 秒`); down.delete(p); } else if (!at) { down.set(p, Date.now()); console.warn(`行情中断 ${p}（${s === 'stale' ? '连着但没有回应' : '连接断开'}）`); } });
 const caps = new CapFeed(join(DATA, 'caps.json'), env.OM_COINGECKO);
 const companies = new Companies(env.OM_COMPANY ?? join(DATA, 'company'));
 const shares = async (s: string) => { const i = market.instrument(s); return i && (await companies.get(i))?.shares; };
 // 筛选用自己的一份，不耽误提醒
 const scripts = new ScriptScanner(market, new ScriptRunner(market, shares));
-const words = (s: string) => store.page().page?.[LANG_KEY] === 'en' ? sayLines(en, s) : s;
+const words = (s: string) => store.page().page?.[LANG_KEY] === 'en' ? sayLines(en, s) : spanWords(s);
 const payouts = new PayoutFeed(join(DATA, 'payouts')), econ = new Econ(join(DATA, 'econ')), outside = new Outside(join(dirname(db), 'outside.json'));
-const tell = desktop(), alerts = new Alerts(store, market, /* 通知跟着界面的语言 */ n => tell({ ...n, title: words(n.title), text: words(n.text) }), new ScriptRunner(market, shares), Date.now, speaker(player(() => store.volume())));
+const tell = desktop(), alerts = new Alerts(store, market, /* 通知跟着界面的语言 */ n => tell({ ...n, title: words(n.title), text: words(n.text) }), new ScriptRunner(market, shares), clock.now, speaker(player(() => store.volume())));
 // 软件外壳启动的才有这条通道
-const updates = new Updates(m => process.send?.(m)); process.on('message', m => updates.hear(m));
-const images = new Images(join(dirname(db), 'images')), pusher = new Pusher(store, { words: (s, lang) => lang === 'en' ? sayLines(en, s) : s, changed: () => sync.touch() }), sync: Sync = new Sync({ store, kind: 'pc', alerts, has: s => market.has(s), extra: () => pusher.heard(), ready: () => pusher.ready() }, { images, backup: () => backups.save() });
-const app = await buildApp(market, store, WEB, alerts, new Icons(env.OM_ICONS ?? join(DATA, 'icons')), companies, backups, images, { scripts, payouts, ipos: new Ipos(join(DATA, 'ipo.json')), econ, rates: new Rates(), outside, words, disk: new Disk(store, market, dirname(db)), updates, sync, pusher });
+const updates = new Updates(m => process.send?.(m)); process.on('message', m => { updates.hear(m); net.hear(m); });
+const images = new Images(join(dirname(db), 'images')), pusher = new Pusher(store, { words: (s, lang) => lang === 'en' ? sayLines(en, s) : spanWords(s), changed: () => sync.touch() }), sync: Sync = new Sync({ store, kind: 'pc', alerts, has: s => market.has(s), extra: () => pusher.heard(), ready: () => pusher.ready() }, { images, backup: () => backups.save() });
+const app = await buildApp(market, store, WEB, alerts, new Icons(env.OM_ICONS ?? join(DATA, 'icons')), companies, backups, images, { scripts, payouts, ipos: new Ipos(join(DATA, 'ipo.json')), econ, rates: new Rates(), outside, words, disk: new Disk(store, market, dirname(db)), updates, sync, pusher, net, recovered: { get: () => readRecovered(dirname(db)), drop: () => dropRecovered(dirname(db)) }, broken: e => { if (!isBroken(e)) return; markHurt(db); /* 外壳会重新启动它，启动时就换好了 */ if (env.OM_PARENT) setTimeout(() => process.exit(1), 300); } });
 const feeds = new Feeds(store, { phone: () => sync.phone, instrument: id => market.instrument(id), changed: () => sync.touch(), ask: async (method, url, body) => { const r = await app.inject({ method, url, headers: { host: `127.0.0.1:${port}` }, ...(body !== undefined && { payload: body as object }) }); if (r.statusCode !== 200) throw new Error(String(r.statusCode)); return r.json(); } });
+/** 自选里的美股，预计公布财报的前一天说一声。每家每次只说一回 */
+const dues = async () => {
+  if (!store.remind().earn) return; const ids = [...new Set(store.watchlists().flatMap(l => l.items))].slice(0, 400), list = ids.flatMap(id => { const i = market.instrument(id); return i && i.kind === 'stock-perp' ? [i] : []; }); if (!list.length) return;
+  const { rows } = await companies.earnings(list), now = Date.now(), told = store.reportsTold(), soon = new Map<string, string>();
+  for (const i of list) { const e = rows[i.id], next = e && earningDates(e, now).next, key = `${i.underlying} ${next}`; if (!next || told.includes(key) || soon.has(key)) continue; const left = Date.parse(`${next}T00:00:00Z`) - now; if (left <= 30 * 36e5 && left > -12 * 36e5) soon.set(key, i.code); }
+  if (!soon.size) return; store.tellReports([...told, ...soon.keys()]); const title = `快公布财报了：${[...soon.values()].join('、')}`.slice(0, 200), text = '日期是按去年同一季推算的，可能差几天，以公司公告为准。'; void alerts.announce(title, text); pusher.send({ title, text, time: now }); outside.send({ title: words(title), text: words(text), time: now }, store.remind().away);
+};
+setInterval(() => void dues().catch(e => console.warn('财报提醒没有查成', e)), 20 * 60_000).unref(); setTimeout(() => void dues().catch(() => {}), 90_000).unref();
 alerts.away = (n, forced) => { outside.send({ ...n, title: words(n.title), text: words(n.text) }, forced); pusher.send(n); };
 econ.start(() => store.remind(), (title, text) => { void alerts.announce(title, text); pusher.send({ title, text, time: Date.now() }); outside.send({ title: words(title), text: words(text), time: Date.now() }, store.remind().away); }, words);
 

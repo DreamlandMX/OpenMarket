@@ -1,9 +1,22 @@
-import { externalCode, sectionTitle, type SharedList } from '@om/shared';
+import { isUsStock, externalCode, sectionTitle, type SharedList } from '@om/shared';
 import { FLAG_COLORS, MAX_LIST_ITEMS, MAX_NOTE, nativeOf, pairId, pairOf, providerOf, type FlagColor, type Flags, type Instrument, type Notes, type SymbolId, type WatchList } from '@om/shared';
 
 /** 导出的格式：一行一个，分组是 ### 开头，后面用制表符隔开颜色和备注 */
 export function listText(l: WatchList, flags: Flags, notes: Notes): string {
   return l.items.map(id => id.startsWith('#') ? `###${sectionTitle(id)}` : [externalCode(id), flags[id] ?? '', (notes[id] ?? '').replace(/\s+/g, ' ')].join('\t').trimEnd()).join('\r\n') + '\r\n';
+}
+/** 换成 TradingView 的写法。股票写它在美国的代码，合约加 .P */
+export function foreignCode(i: Instrument | undefined, id: SymbolId): string | undefined {
+  const row = externalCode(id); if (row !== id) return row; if (!i || i.legs) return undefined; const native = nativeOf(id).split(':').at(-1)!.toUpperCase(), plain = native.replace(/[/_-]/g, '');
+  if (i.kind.startsWith('stock')) return isUsStock(i) ? i.underlying.replace('-', '.') : undefined;
+  if (i.id.startsWith('cboe:')) return `CBOE:${native}`; if (i.kind === 'index-perp' || i.kind === 'index' || i.kind === 'fx-perp') return ABROAD[i.underlying.toUpperCase()] ?? undefined; if (i.kind === 'commodity-perp') return ABROAD[i.underlying.toUpperCase()];
+  const p = providerOf(id), house = { bitget: 'BITGET', hl: 'HYPERLIQUID', binance: 'BINANCE', binancef: 'BINANCE', okx: 'OKX', coinbase: 'COINBASE', coinbasef: 'COINBASE', bybit: 'BYBIT', mexc: 'MEXC', gate: 'GATE' }[p]; if (!house) return undefined;
+  if (i.kind === 'crypto-spot') return `${house}:${plain}`; return p === 'hl' ? `${house}:${plain}USDC.P` : p === 'okx' ? `${house}:${plain.replace(/SWAP$/, '')}.P` : `${house}:${plain}${/USD[TC]?$/.test(plain) ? '' : 'USDT'}.P`;
+}
+const ABROAD: Record<string, string> = { SP500: 'SP:SPX', SPX: 'SP:SPX', NDX100: 'NASDAQ:NDX', XYZ100: 'NASDAQ:NDX', US30: 'DJ:DJI', US2000: 'TVC:RUT', JP225: 'TVC:NI225', GER40: 'XETR:DAX', UK100: 'TVC:UKX', HSI: 'TVC:HSI', KOSPI: 'KRX:KOSPI', KR200: 'KRX:KOSPI200', DXY: 'TVC:DXY', XAU: 'TVC:GOLD', GOLD: 'TVC:GOLD', XAG: 'TVC:SILVER', SILVER: 'TVC:SILVER', XPT: 'TVC:PLATINUM', PLATINUM: 'TVC:PLATINUM', XPD: 'TVC:PALLADIUM', PALLADIUM: 'TVC:PALLADIUM', CL: 'TVC:USOIL', USOIL: 'TVC:USOIL', BZ: 'TVC:UKOIL', BRENTOIL: 'TVC:UKOIL', NATGAS: 'NYMEX:NG1!', COPPER: 'COMEX:HG1!', EUR: 'FX:EURUSD', GBP: 'FX:GBPUSD', JPY: 'FX:USDJPY' };
+export function foreignList(l: WatchList, find: (id: SymbolId) => Instrument | undefined): { text: string; count: number; lost: number } {
+  let lost = 0; const seen = new Set<string>(), out = l.items.flatMap(id => { if (id.startsWith('#')) return [`###${sectionTitle(id)}`]; const c = foreignCode(find(id), id); if (!c) { lost++; return []; } if (seen.has(c)) return []; seen.add(c); return [c]; });
+  return { text: `${out.join(',')}\r\n`, count: seen.size, lost };
 }
 export interface Imported { items: SymbolId[]; flags: Flags; notes: Notes; /** 没认出来的 */ unknown: string[]; /** 对到同一个品种，只留一行，合掉了几个 */ same: number; /** 超过一张表能放的行数，没放进去几个 */ over: number }
 

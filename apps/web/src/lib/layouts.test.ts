@@ -12,7 +12,7 @@ test('存下来再打开，品种、排法和脚本都一样', () => {
   expect(got.grid.panes.map(p => [p.symbol, p.scripts, p.lock])).toEqual([['hl:ETH', {}, null], ['hl:BTC', { a: true }, null]]);
   expect(sameLayout(body, { ...body, active: 1 }, DEFAULT)).toBe(true); expect(sameLayout(body, { ...body, x: 0.4 }, DEFAULT)).toBe(false);
   expect(sameLayout(body, layoutBody(g, () => ({}), scripts), DEFAULT)).toBe(false);
-  expect(aboutLayout(body, id => id.slice(3))).toBe('ETH，15m，2 张图');
+  expect(aboutLayout(body, id => id.slice(3))).toBe('ETH，15分，2 张图');
 });
 test('收起来的格子不存', () => { const g = arrange(grid, 'one'); expect(g.panes).toHaveLength(2); expect(layoutBody(g, () => ({}), []).panes).toHaveLength(1); });
 test('删掉的脚本和套在它上面的指标跳过，说得出名字', () => {
@@ -23,5 +23,5 @@ test('删掉的脚本和套在它上面的指标跳过，说得出名字', () =>
 test('坏了的内容打不开', () => { for (const b of [{}, { panes: [] }, { panes: 'x' }, { panes: [{}] }, { panes: [null] }]) expect(takeLayout(b as never, [], DEFAULT)).toBeNull(); });
 test('最近打开过的在前，新建的布局只有一张图', () => {
   const t = (id: string) => ({ id, kind: 'layout' as const, name: id, body: {} }), all = ['a', 'b', 'c', 'd', 'e', 'f'].map(t); expect(recentLayouts(all, ['c', '没了', 'a']).map(x => x.id)).toEqual(['c', 'a', 'f', 'e', 'd']); expect(recentLayouts(all, [], Infinity)).toHaveLength(6);
-  const b = freshLayout({ ...DEFAULT, symbol: 'hl:ETH', interval: '4h' }); expect(b.layout).toBe('one'); expect(aboutLayout(b, () => 'ETH')).toMatch(/^ETH，4h/);
+  const b = freshLayout({ ...DEFAULT, symbol: 'hl:ETH', interval: '4h' }); expect(b.layout).toBe('one'); expect(aboutLayout(b, () => 'ETH')).toMatch(/^ETH，4时/);
 });

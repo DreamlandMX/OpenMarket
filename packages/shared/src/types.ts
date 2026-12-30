@@ -76,6 +76,8 @@ export type ServerMessage =
   | { type: 'status'; provider: string; status: FeedStatus }
   /** 数据源重连成功，客户端要补齐断线期间的 K 线 */
   | { type: 'resync'; provider: string }
+  /** 真实时间比这台电脑多多少毫秒，负数是电脑快了。准的时候是 0 */
+  | { type: 'clock'; off: number }
   /** 提醒有增减或变化，客户端重新取一次 */
   | { type: 'alerts' }
   /** 别的窗口改了存着的东西，要重新取。all 是换回了备份 */

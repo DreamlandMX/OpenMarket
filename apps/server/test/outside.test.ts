@@ -16,7 +16,11 @@ type Call = { url: string; headers: Record<string, string>; body: any };
 const web = (answer: (n: number) => Response | Error) => { const calls: Call[] = []; return { calls, get: (async (url: string, o: RequestInit) => { calls.push({ url, headers: o.headers as Record<string, string>, body: JSON.parse(o.body as string) }); const a = answer(calls.length); if (a instanceof Error) throw a; return a; }) as unknown as typeof fetch }; }, none: SendMail = async () => {}, ok = () => new Response('{}');
 it('默认全关，没勾的不发；勾了或者全部都发时才发', async () => {
   const w = web(ok), o = new Outside(undefined, w.get, none); o.send(note, true); expect(o.set('discord', true, {})).toBe('还没填Webhook 网址'); expect(o.set('discord', true, { url: 'https://evil.example/api/webhooks/1/x' })).toContain('不对'); expect(o.set('discord', true, { url: discord })).toBe('');
-  o.send(note, false); expect(w.calls).toHaveLength(0); o.send(note, true); await vi.waitFor(() => expect(w.calls).toHaveLength(1)); expect(w.calls[0]!.body.content).toContain('现价 100.50'); expect(w.calls[0]!.body.allowed_mentions).toEqual({ parse: [] }); o.setAll(true); o.send(note, false); await vi.waitFor(() => expect(w.calls).toHaveLength(2)); o.set('discord', false, {}); o.send(note, true); expect(w.calls).toHaveLength(2);
+  expect(o.state().all).toBe(true); o.setAll(false); o.send(note, false); expect(w.calls).toHaveLength(0); o.send(note, true); await vi.waitFor(() => expect(w.calls).toHaveLength(1)); expect(w.calls[0]!.body.content).toContain('现价 100.50'); expect(w.calls[0]!.body.allowed_mentions).toEqual({ parse: [] }); o.setAll(true); o.send(note, false); await vi.waitFor(() => expect(w.calls).toHaveLength(2)); o.set('discord', false, {}); o.send(note, true); expect(w.calls).toHaveLength(2);
+});
+it('填好第一个地方就默认所有提醒都发；自己关过的，以后再填别的也不会替他打开', () => {
+  const o = new Outside(undefined, web(ok).get, none); expect(o.state().all).toBe(false); o.set('discord', false, { url: discord }); expect(o.state().all).toBe(false); o.set('discord', true, {}); expect(o.state().all).toBe(true);
+  o.setAll(false); o.set('discord', false, {}); o.set('discord', true, {}); expect(o.state().all).toBe(false);
 });
 it('秘密只存在自己的文件里，不还给页面；换了服务器就清掉', async () => {
   const file = join(await mkdtemp(join(tmpdir(), 'om-')), 'outside.json'), o = new Outside(file, web(ok).get, none), mail = { host: 'smtp.qq.com', port: '465', user: 'a@b.example', pass: 'hunter2' }; expect(o.set('mail', true, mail)).toBe(''); expect(await readFile(file, 'utf8')).toContain('hunter2');

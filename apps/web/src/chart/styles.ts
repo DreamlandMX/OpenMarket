@@ -10,6 +10,8 @@ import { colorIn, inkOn, type ChartLook, type LookColor, type Skin } from './loo
 
 export const CHART_TYPES = { candle_solid: '实心 K 线', candle_stroke: '空心 K 线', volume: '成交量 K 线', ohlc: '美国线', line: '折线', markers: '带点折线', stairs: '阶梯线', area: '面积图', hlc: '高低收面积', baseline: '基线', columns: '柱状图', highlow: '高低图', heikin: '平均 K 线', renko: '砖形图', linebreak: '三线反转', range: '等幅图', kagi: '卡吉图', points: '点数图', footprint: '成交量足迹图', tpo: 'TPO 图' } as const;
 export type ChartType = keyof typeof CHART_TYPES;
+/** 不常见的图形，选的时候写一句是什么 */
+export const TYPE_NOTES: Partial<Record<ChartType, string>> = { volume: '越宽成交越多', hlc: '最高、最低和收盘围成的面积', baseline: '比起点高的一种颜色，低的另一种', heikin: '价格取平均，趋势更清楚', renko: '涨跌满一块才画，不看时间', linebreak: '越过前三根才掉头', range: '每根一样高，走满才换下一根', kagi: '反着走够了才转弯，越过前高变粗', points: '叉是涨，圈是跌，不看时间', footprint: '每个价位买卖了多少', tpo: '每个价位停留了多久' };
 /** 图上的 K 线是怎么来的 */
 const MADE: Partial<Record<ChartType, Made>> = { heikin: 'average', renko: 'bricks', linebreak: 'breaks', range: 'ranges', kagi: 'kagi', points: 'points' };
 export const madeOf = (t: ChartType): Made => MADE[t] ?? 'real';
