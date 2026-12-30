@@ -54,7 +54,7 @@ function page(lang) {
 <section id="get"><div class="wrap"><h2>${w.get}</h2><div class="cards">
 <div class="card"><h3>${w.win2[0]}</h3><p class="meta">${w.win2[1].replace('%v', version).replace('%s', size)}</p>${list(w.win2[2])}<div class="end">${win('main')}<a class="link" href="${REPO}/releases">${w.win2[3]}</a></div></div>
 <div class="card" id="phone"><h3>${w.ios2[0]}</h3><p class="meta">${w.ios2[1]}</p>${list(w.ios2[2])}<div class="end"><a class="btn on-phone" href="${app}">${w.ios}</a><div class="scan on-pc"><img src="${up}img/qr.svg" width="112" height="112" alt="${w.qr}" loading="lazy"><p>${w.scan}</p></div></div></div>
-<div class="card" id="android"><h3>${w.and2[0]}</h3><p class="meta">${w.and2[1].replace('%v', version).replace('%s', mb(apk))}</p>${list(w.and2[2])}<div class="end"><a class="btn main on-android" href="${APK}">${w.android}</a><a class="btn on-pc" href="${APK}">${w.android}</a><a class="link" href="${app}">${w.and2[3]}</a></div></div>
+<div class="card" id="android"><h3>${w.and2[0]}</h3><p class="meta">${w.and2[1].replace('%v', version).replace('%s', mb(apk))}</p>${list(w.and2[2])}<div class="end"><a class="btn main on-android" href="${APK}">${w.android}</a><a class="btn off-android" href="${APK}">${w.android}</a><a class="link" href="${app}">${w.and2[3]}</a></div></div>
 </div></div></section>
 
 <section id="faq"><div class="wrap"><h2>${w.ask}</h2><dl>${w.faq.map(([q, a]) => `<div><dt>${esc(q)}</dt><dd>${esc(a)}</dd></div>`).join('')}</dl></div></section>

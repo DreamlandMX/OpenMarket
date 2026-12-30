@@ -8,7 +8,7 @@ img{display:block;max-width:100%;height:auto}
 a{color:inherit;text-underline-offset:4px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
 .wrap{width:100%;max-width:1360px;margin:0 auto;padding:0 40px}
-html:not([data-os=ios],[data-os=android]) .on-phone,html[data-os=ios] .on-pc,html[data-os=android] .on-pc,html:not([data-os=ios]) .on-ios,html:not([data-os=android]) .on-android{display:none!important}
+html:not([data-os=ios],[data-os=android]) .on-phone,html[data-os=ios] .on-pc,html[data-os=android] .on-pc,html:not([data-os=ios]) .on-ios,html:not([data-os=android]) .on-android,html[data-os=android] .off-android{display:none!important}
 
 header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
 .bar{display:flex;align-items:center;gap:32px;height:64px}
