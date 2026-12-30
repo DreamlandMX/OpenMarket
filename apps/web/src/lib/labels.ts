@@ -14,7 +14,7 @@ export const CAP_NOTE = '价格是实时的，流通数量来自 CoinGecko，每
 export const MARK_NOTE = '这个品种成交很少，成交价可能停在很久以前。图和现价用的是标记价，它跟着标的走，没有成交量。';
 /** 指数本身 */
 export const INDEX_NOTE = '芝加哥期权交易所每天收盘后公布的官方数据，从 1990 年开始。没有盘中的价格。';
-export const PROVIDER_LABEL: Record<string, string> = { bitget: 'Bitget', hl: 'Hyperliquid', binance: 'Binance', binancef: 'Binance 合约', bybit: 'Bybit', mexc: 'MEXC', gate: 'Gate', cboe: 'Cboe' };
+export const PROVIDER_LABEL: Record<string, string> = { bitget: 'Bitget', hl: 'Hyperliquid', binance: 'Binance', binancef: 'Binance 合约', okx: 'OKX', coinbase: 'Coinbase', coinbasef: 'Coinbase 合约', bybit: 'Bybit', mexc: 'MEXC', gate: 'Gate', cboe: 'Cboe' };
 export const STATUS_LABEL: Record<FeedStatus, string> = { live: '正常', stale: '数据过期', offline: '已断开，正在重连' };
 /** 已经下架、只剩编号时显示的代码 */
 export const codeOf = (id: SymbolId) => { if (isExternalRow(id)) return externalCode(id); if (isCap(id)) return nativeOf(id); const p = pairOf(id), codes = (p?.legs ?? [id]).map(x => nativeOf(x).split(':').at(-1)!); return p ? written(p.op, codes) : codes[0]!; };

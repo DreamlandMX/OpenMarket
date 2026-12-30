@@ -6,7 +6,7 @@
 
 [介绍页](https://dreamlandmx.github.io/OpenMarket/) · [网页版看图](https://dreamlandmx.github.io/OpenMarket/?app) · [下载](https://github.com/DreamlandMX/OpenMarket/releases)
 
-**现在是 0.2.0，有 Windows、安卓和 iPhone。** 功能还比较新，可能有小问题。发到邮箱、手机、Telegram 和 Discord 的通知是试验功能（没有逐个用真实账号试过），用之前请先点“发一条试试”。发现问题可以到 [Issues](https://github.com/DreamlandMX/OpenMarket/issues) 告诉我们，发截图前请先检查里面有没有个人信息。
+**现在是 0.2.1，有 Windows、安卓和 iPhone。** 功能还比较新，可能有小问题。发到邮箱、手机、Telegram 和 Discord 的通知是试验功能（没有逐个用真实账号试过），用之前请先点“发一条试试”。发现问题可以到 [Issues](https://github.com/DreamlandMX/OpenMarket/issues) 告诉我们，发截图前请先检查里面有没有个人信息。
 
 **请注意：** 这里的美股价格来自交易所的永续合约，不是美股交易所的正式报价，两者可能有差别。
 
@@ -69,7 +69,7 @@
 
 自选、画线、提醒、脚本和行情缓存都存在自己电脑的 `%LOCALAPPDATA%\OpenMarket`，没有账号，也不收集任何使用数据。用手机版时存在手机里。软件只监听 `127.0.0.1`，同一个网络里的其他电脑打不开。
 
-运行时会直接向下面这些公开来源取行情和资料：Bitget、Hyperliquid、Binance、Bybit、MEXC、Gate、Cboe、OKX、CoinGecko、SEC EDGAR、雅虎财经、Deribit、纽约证券交易所、美国财政部、欧洲央行、日本财务省、美联储、美国经济分析局、美国普查局、圣路易斯联储、Forex Factory，以及几个提供品种图标的网站。它们能看到你的 IP 地址，和你平时上网一样。
+运行时会直接向下面这些公开来源取行情和资料：Bitget、Hyperliquid、Binance、Bybit、MEXC、Gate、Cboe、OKX、Coinbase、CoinGecko、SEC EDGAR、雅虎财经、Deribit、纽约证券交易所、美国财政部、欧洲央行、日本财务省、美联储、美国经济分析局、美国普查局、圣路易斯联储、Forex Factory，以及几个提供品种图标的网站。它们能看到你的 IP 地址，和你平时上网一样。
 
 如果你打开了外部通知，提醒的品种、价格和内容会发给你选的那个服务商。填的密码和令牌只存在本机的 `outside.json` 里，不会进备份。
 

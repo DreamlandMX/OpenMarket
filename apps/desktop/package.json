@@ -1,7 +1,7 @@
 {
   "name": "openmarket-desktop",
   "productName": "OpenMarket",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "免费的本机看盘软件：美股合约和加密货币的实时 K 线、指标、画线和提醒",
   "author": "OpenMarket contributors",
   "license": "AGPL-3.0-only",

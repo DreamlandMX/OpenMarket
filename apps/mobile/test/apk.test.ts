@@ -17,7 +17,7 @@ test('安卓版另外换的句子，原文都还在', () => {
 });
 test('另外换的句子都有英文', () => { const en = phoneWords(shared); for (const [, to, was, now] of APK_PHRASES) if (was) { const hit = Object.entries(en).filter(([k]) => k.includes(to)); expect(hit.length, to).toBeGreaterThan(0); for (const [k, v] of hit) expect(v, k).toContain(now); } });
 test('外壳的网站名单里，用得到的都有', () => {
-  const java = readFileSync(new URL('../android/app/src/main/java/app/openmarket/mobile/Shell.java', import.meta.url), 'utf8'), all = ['econ', 'actuals', 'company', 'payouts', 'ipo', 'tradingview', 'market/rates', 'providers/mexc', 'providers/cboe'].map(f => readFileSync(new URL(`../../server/src/${f}.ts`, import.meta.url), 'utf8')).join('\n');
+  const java = readFileSync(new URL('../android/app/src/main/java/app/openmarket/mobile/Shell.java', import.meta.url), 'utf8'), all = ['econ', 'actuals', 'company', 'payouts', 'ipo', 'tradingview', 'market/rates', 'providers/mexc', 'providers/coinbasef', 'providers/cboe'].map(f => readFileSync(new URL(`../../server/src/${f}.ts`, import.meta.url), 'utf8')).join('\n');
   for (const [, host] of all.matchAll(/https:\/\/([a-z0-9.-]+\.[a-z]+)/g)) expect(java, host).toContain(`"${host}"`); expect(java).toContain('"api.github.com"');
 });
 test('版本号和电脑版一样，两个一起发', () => { const v = (p: string) => (JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8')) as { version: string }).version; expect(v('../package.json')).toBe(v('../../desktop/package.json')); });

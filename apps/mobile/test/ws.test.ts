@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { WebSocketServer } from 'ws';
 vi.mock('ws', () => import('../src/node/ws.ts'));
 import { Stream } from '../../server/src/providers/stream.ts';
-import { wake } from '../src/node/ws.ts';
+import { askOf, wake } from '../src/node/ws.ts';
 
 const { WebSocketServer: Server } = await vi.importActual<typeof import('ws')>('ws');
 let server: WebSocketServer, stream: Stream;
@@ -33,4 +33,12 @@ it('连接还在但对方不说话了，也会断开重连', async () => {
 
 it('从后台回来时马上断开冻住的连接', async () => {
   await start(); stream.start(); await until(() => stream.status === 'live'); expect(wake(10_000)).toBe(0); expect(wake(-1)).toBe(1); expect(stream.status).toBe('offline'); await until(() => stream.status === 'live');
+});
+
+it('Coinbase 只认订阅和取消，心跳就取消一个没订阅过的，不会动到正在看的', async () => {
+  await start(); const { Coinbase } = await import('../../server/src/providers/coinbase.ts'), { CoinbaseFutures } = await import('../../server/src/providers/coinbasef.ts'), urls: string[] = [], Real = globalThis.WebSocket;
+  vi.stubGlobal('WebSocket', class extends Real { constructor(url: string) { urls.push(url); super(`ws://127.0.0.1:${(server.address() as AddressInfo).port}`); } });
+  const both = [new Coinbase(), new CoinbaseFutures()]; for (const p of both) p.subscribeTrades('A-B', () => {}); vi.unstubAllGlobals(); for (const p of both) p.stop();
+  expect(urls).toHaveLength(2); for (const u of urls) { const m = askOf(u); expect(JSON.parse(m).type, u).toBe('unsubscribe'); expect(m).toContain('heartbeat'); }
+  expect(askOf('wss://data-stream.binance.vision/stream')).toContain('LIST_SUBSCRIPTIONS');
 });

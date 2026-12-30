@@ -95,7 +95,7 @@ export class Market {
   }
 
   /** 清掉以后还能完整下载回来的。Hyperliquid、MEXC 和 Gate 只给最近的一段，下架的品种也取不到了，都留着 */
-  canRefetch(id: SymbolId) { const p = providerOf(id); return ['bitget', 'binance', 'binancef', 'bybit', 'cboe'].includes(p) && this.#providers.has(p) && this.#instruments.has(id); }
+  canRefetch(id: SymbolId) { const p = providerOf(id); return ['bitget', 'binance', 'binancef', 'bybit', 'okx', 'coinbase', 'coinbasef', 'cboe'].includes(p) && this.#providers.has(p) && this.#instruments.has(id); }
   clearBars() { return this.#history.clear(this.#store.series().filter(s => this.canRefetch(s.symbol))); }
 
   async instruments() { await this.#ready; return [...this.#instruments.values(), ...CAP_IDS.flatMap(id => this.instrument(id) ?? [])]; }

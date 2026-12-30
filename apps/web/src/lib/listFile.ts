@@ -7,7 +7,7 @@ export function listText(l: WatchList, flags: Flags, notes: Notes): string {
 }
 export interface Imported { items: SymbolId[]; flags: Flags; notes: Notes; /** 没认出来的 */ unknown: string[]; /** 对到同一个品种，只留一行，合掉了几个 */ same: number; /** 超过一张表能放的行数，没放进去几个 */ over: number }
 
-const HOUSE: Record<string, string> = { BITGET: 'bitget', BINANCE: 'binance', HYPERLIQUID: 'hl', BYBIT: 'bybit', MEXC: 'mexc', GATE: 'gate' }, RANK: Record<string, number> = { bitget: 0, hl: 1, binance: 2, binancef: 2.5, bybit: 3, mexc: 4, gate: 5 };
+const HOUSE: Record<string, string> = { BITGET: 'bitget', BINANCE: 'binance', HYPERLIQUID: 'hl', BYBIT: 'bybit', OKX: 'okx', COINBASE: 'coinbase', MEXC: 'mexc', GATE: 'gate' }, RANK: Record<string, number> = { bitget: 0, hl: 1, binance: 2, binancef: 2.5, coinbase: 2.6, okx: 2.8, bybit: 3, coinbasef: 3.5, mexc: 4, gate: 5 };
 /** 美股的交易所，和也用美股代码的差价合约商 */
 const US = new Set(['NASDAQ', 'NYSE', 'AMEX', 'NYSEARCA', 'ARCA', 'BATS', 'CBOE', 'OTC']), BROKERS = new Set(['CAPITALCOM', 'BLACKBULL', 'PEPPERSTONE', 'VANTAGE', 'EIGHTCAP', 'IG', 'FXCM', 'OANDA', 'FOREXCOM', 'SAXO', 'ICMARKETS']);
 /** 同一样东西，别处的叫法和我们有的合约。前面的优先。只放真的是同一个标的的，例如纳斯达克综合指数不是纳指 100，不放 */

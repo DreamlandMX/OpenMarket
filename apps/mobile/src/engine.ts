@@ -32,9 +32,12 @@ import { Binance } from '../../server/src/providers/binance.ts';
 import { BinanceFutures } from '../../server/src/providers/binancef.ts';
 import { Bitget } from '../../server/src/providers/bitget.ts';
 import { Bybit } from '../../server/src/providers/bybit.ts';
+import { Coinbase } from '../../server/src/providers/coinbase.ts';
+import { CoinbaseFutures } from '../../server/src/providers/coinbasef.ts';
 import { Gate } from '../../server/src/providers/gate.ts';
 import { Hyperliquid } from '../../server/src/providers/hyperliquid.ts';
 import { Mexc } from '../../server/src/providers/mexc.ts';
+import { Okx } from '../../server/src/providers/okx.ts';
 import { SOUNDS } from '../../server/src/paths.ts';
 import { Cboe } from '../../server/src/providers/cboe.ts';
 import { fed, fedVix } from '../../server/src/sync/feeds.ts';
@@ -107,8 +110,8 @@ const calls: Calls = {
     const past: Past = { launches: (noted('launches') ?? 0) + 1, first: noted('first') ?? Date.now(), last: noted('last'), killed: noted('away') === 1, bars: Number(look.prepare('SELECT count(*) n FROM candles').get()!.n) };
     const journal = String(Object.values(look.prepare('PRAGMA journal_mode').get()!)[0]); look.close();
     note('launches', past.launches); note('first', past.first); note('last', Date.now()); note('away', 0);
-    // MEXC 不让网页读，网页版就没有这一家
-    market = new PhoneMarket(store, [new Bitget(), new Hyperliquid(), new Binance(), new BinanceFutures(), new Bybit(), new Gate(), ...(APK ? [new Mexc(), new Cboe()] : [new PcVix()])]);
+    // MEXC 和 Coinbase 合约不让网页读，网页版就没有这两家
+    market = new PhoneMarket(store, [new Bitget(), new Hyperliquid(), new Binance(), new BinanceFutures(), new Bybit(), new Gate(), new Okx(), new Coinbase(), ...(APK ? [new Mexc(), new CoinbaseFutures(), new Cboe()] : [new PcVix()])]);
     const companies = new Companies('/data/company', outsideFetch), shares = async (s: string) => { const i = market.instrument(s); return i && (await companies.get(i))?.shares; };
     const words = (s: string) => store.page().page?.[LANG_KEY] === 'en' ? sayLines(en, s) : s, outside = new Outside('/data/outside.json', outsideFetch), econ = new Econ('/data/econ', outsideFetch), backups = new Backups(store, '/data/backup');
     alerts = new Alerts(store, market, async n => { const e = store.events().filter(x => x.title === n.title && Date.now() - x.time < 60_000).sort((a, b) => b.time - a.time)[0]; post({ note: { title: words(n.title), text: words(n.text), sound: n.sound, ...(e && { open: e.symbol, every: e.interval }) } }); return ''; }, new ScriptRunner(market, shares), Date.now, play);

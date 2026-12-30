@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.2.1", "date": "2026-12-30",
+    "new": [
+      ["新增 OKX：合约和现货都有，合约包括美股、指数和商品。安卓版里它的 K 线有时会取不到", "New source OKX, with perpetuals and spot. The perpetuals include US stocks, indices and commodities. In the Android app its charts sometimes fail to load"],
+      ["新增 Coinbase：现货多数用美元计价，也有加密货币和美股的合约。合约在电脑版和安卓版里看，手机网页版没有", "New source Coinbase: spot, mostly priced in US dollars, plus crypto and US stock futures. The futures are in the computer and Android versions, not the phone web version"],
+      ["英文界面里自选列表的表头不再叠在一起，表头和下面的数字也对齐了", "Watchlist headers no longer overlap in English, and they line up with the numbers below"],
+      ["期权链在窗口藏起来时不再取数据", "The options chain stops loading data while the window is hidden"]
+    ]
+  },
+  {
     "version": "0.2.0", "date": "2026-12-29",
     "new": [
       ["指标的柱子重新画了：一根挨一根，中间只留一条细线，颜色更干净，底边和零线齐平。成交量和 Pine 脚本里的柱子也一样", "Indicator columns are redrawn: side by side with a hairline between them, cleaner colors, and flat on the zero line. Volume and columns in Pine scripts too"],

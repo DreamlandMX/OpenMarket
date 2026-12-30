@@ -54,6 +54,7 @@ public class Shell extends Plugin {
     /** 只替页面读这些网站。别的地址只许发，用来把提醒送到用户自己填的地方 */
     private static final Set<String> READS = new HashSet<>(Arrays.asList(
         "alfred.stlouisfed.org",
+        "api.coinbase.com",
         "api.github.com",
         "apps.bea.gov",
         "cdn.cboe.com",

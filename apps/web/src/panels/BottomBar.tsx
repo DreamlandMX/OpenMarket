@@ -11,7 +11,7 @@ import { Menu } from '../ui/Menu.tsx';
 
 export function BottomBar({ error, info, onRange, onGoTo, testing, onTest, tabling, onTable, docking, onDock }: { error: string; info: string; /** 图上没有策略时是 undefined */ testing: boolean | undefined; onTest: () => void; /** 表格开着 */ tabling: boolean; onTable: () => void; /** 没有移下来的脚本表格时是 undefined */ docking: boolean | undefined; onDock: () => void; onGoTo: () => void; onRange: (interval: Interval, from: number) => void }) {
   const { connected, providers } = useFeedState(); useKeys();
-  return <footer className="foot">
+  return <footer className={`foot${Object.keys(providers).length > 4 ? ' many' : ''}`}>
     {RANGES.map(r => <button key={r.label} className="b" title={r.title} onClick={() => onRange(r.interval, r.from(Date.now()))}>{r.label}</button>)}
     <button className="b ic" aria-label="跳到日期" title={withKey('跳到某一天', 'goto')} onClick={onGoTo}><Icon name="calendar" /></button>
     <button className={`b text test ${tabling ? 'on' : ''}`} aria-pressed={tabling} title="用表格看图上的数据" onClick={onTable}><Icon name="table" />表格</button>

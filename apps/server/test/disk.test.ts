@@ -24,7 +24,8 @@ it('只清能重新下载的，自选、脚本和 Hyperliquid 的都在，再看
   const kept = bars('hl:BTC'), was = store.dump(), use = (await app.inject({ url: '/api/disk', headers })).json(); expect(Math.abs(store.barsSize({ symbol: 'bitget:BTC', interval: '1m' }) / 80 - bars('bitget:BTC'))).toBeLessThanOrEqual(2); expect(use.kept).toBeGreaterThan(0); expect(use.total).toBeGreaterThanOrEqual(use.bars + use.kept);
   const [a, b] = await Promise.all([0, 1].map(() => app.inject({ method: 'POST', url: '/api/disk/clear', headers }))); expect(a!.json()).toEqual(b!.json()); expect(a!.json()).toMatchObject({ bars: 0 }); expect(a!.json().freed).toBeGreaterThan(500_000);
   expect(bars('bitget:BTC')).toBe(0); expect(bars('hl:BTC')).toBe(kept); expect(bars('bitget:GONE')).toBe(1); expect(store.dump()).toEqual(was); expect(store.scripts().map(s => s.id)).toEqual(['b', 'a', 'c']);
-  expect((await market.page('bitget:BTC', '1m', undefined, 300)).candles).toHaveLength(300); await app.close();
+  // 跑到这里可能已经跨过整分钟，假交易所的时钟也要跟上
+  other.now = Date.now() + MIN; expect((await market.page('bitget:BTC', '1m', undefined, 300)).candles).toHaveLength(300); await app.close();
 });
 it('一批一批删，停在中间也没有缺口', () => {
   const T = 1000 * MIN, s = { symbol: 'bitget:BTC', interval: '1m' as Interval }; store.saveCandles(s.symbol, '1m', Array.from({ length: 100 }, (_, i) => Fake.bar(T + i * MIN)), [T, T + 100 * MIN]);

@@ -4,6 +4,9 @@ import { DATA, WEB } from './paths.ts';
 import { Binance } from './providers/binance.ts';
 import { Bitget } from './providers/bitget.ts';
 import { BinanceFutures } from './providers/binancef.ts';
+import { Coinbase } from './providers/coinbase.ts';
+import { CoinbaseFutures } from './providers/coinbasef.ts';
+import { Okx } from './providers/okx.ts';
 import { Bybit } from './providers/bybit.ts';
 import { Cboe } from './providers/cboe.ts';
 import { Gate } from './providers/gate.ts';
@@ -42,7 +45,7 @@ mkdirSync(DATA, { recursive: true });
 const db = env.OM_DB ?? join(DATA, 'openmarket.db'), store = new Store(db), backups = new Backups(store, join(dirname(db), 'backup', 'auto'));
 const market = new Market(store, [new Bitget(env.OM_BITGET_REST, env.OM_BITGET_WS), new Hyperliquid(env.OM_HL_REST, env.OM_HL_WS), new Binance(env.OM_BINANCE_REST, env.OM_BINANCE_WS),
   // 前面几家没有的品种，按这个先后补。币安合约和 Bybit 在有的国家和地区连不上，那里就没有
-  new BinanceFutures(env.OM_BINANCEF_REST, env.OM_BINANCEF_WS), new Bybit(env.OM_BYBIT_REST, env.OM_BYBIT_WS), new Mexc(env.OM_MEXC_REST, env.OM_MEXC_WS), new Gate(env.OM_GATE_REST, env.OM_GATE_WS), new Cboe(env.OM_CBOE)]);
+  new BinanceFutures(env.OM_BINANCEF_REST, env.OM_BINANCEF_WS), new Bybit(env.OM_BYBIT_REST, env.OM_BYBIT_WS), new Mexc(env.OM_MEXC_REST, env.OM_MEXC_WS), new Gate(env.OM_GATE_REST, env.OM_GATE_WS), new Okx(env.OM_OKX_REST, env.OM_OKX_WS), new Coinbase(env.OM_COINBASE_REST, env.OM_COINBASE_WS), new CoinbaseFutures(env.OM_COINBASEF_REST, env.OM_COINBASEF_WS), new Cboe(env.OM_CBOE)]);
 const caps = new CapFeed(join(DATA, 'caps.json'), env.OM_COINGECKO);
 const companies = new Companies(env.OM_COMPANY ?? join(DATA, 'company'));
 const shares = async (s: string) => { const i = market.instrument(s); return i && (await companies.get(i))?.shares; };

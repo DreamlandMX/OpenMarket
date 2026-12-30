@@ -146,6 +146,8 @@ svg.drawn{width:20px;height:20px;stroke-width:1.9;stroke-linejoin:round}.drawn .
 .row{display:grid;width:100%;text-align:left;border-radius:0;align-items:center;gap:6px}
 .row:active{transform:none}
 .w,.whead{grid-template-columns:var(--cols);padding:0 12px}
+/* 两边都留出滚动条的位置，标题才和下面的数字对齐 */
+.watch>.whead,.watch>.scroll{scrollbar-gutter:stable;scrollbar-width:thin}.watch>.whead{overflow:hidden}
 .whead{display:grid;gap:6px;height:28px;align-items:center;color:var(--mute);font-size:13px;border-bottom:1px solid var(--line);flex:none}
 .w{height:30px}
 .w>*,.whead>*{text-align:right;white-space:nowrap}
@@ -594,7 +596,7 @@ dialog.small.wide.importlist{width:min(530px,94vw);max-height:92vh;overflow:auto
 .foot .upbar{position:sticky;right:0;z-index:1;display:flex;align-items:center;gap:2px;padding:0 6px 0 10px;background:var(--panel);color:var(--ink)}.upbar .primary{height:28px;padding:0 12px;border-radius:4px;font-size:13px}.upbar .b{height:28px;padding:0 8px;font-size:13px}
 .uppop ul{margin:4px 0 0;padding-left:18px;list-style:disc;font-size:14px}.uppop li{padding:2px 0}.uppop .primary{border-radius:4px}
 .updoing{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}.updoing>i{width:88px;height:6px;border-radius:3px;background:var(--raise);overflow:hidden}.updoing>i>i{display:block;height:100%;background:var(--up)}
-/* 有更新按钮时，正常的来源只留一个点，名字移上去能看 */.foot:has(.upbar) .srcname{display:none}dialog.relbox{white-space:normal;width:min(520px,94vw);border-radius:8px}dialog.relbox[open]{height:fit-content;max-height:min(640px,86vh)}dialog.relbox::backdrop{background:#0008}.relbox .relnotes{padding:4px 20px 16px;overflow:auto}
+/* 有更新按钮，或来源太多放不下时，正常的来源只留一个点，名字移上去能看 */.foot:has(.upbar) .srcname,.foot.many .srcname{display:none}.foot.many>span:has(>.srcname){padding-left:8px}dialog.relbox{white-space:normal;width:min(520px,94vw);border-radius:8px}dialog.relbox[open]{height:fit-content;max-height:min(640px,86vh)}dialog.relbox::backdrop{background:#0008}.relbox .relnotes{padding:4px 20px 16px;overflow:auto}
 .relgo{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}.relgo .b{height:32px;padding:0 14px}.relgo .primary,.upnow .primary{border-radius:4px}
 .relnotes section{padding:12px 0}.relnotes section+section{border-top:1px solid var(--line)}.relnotes section h3{padding:0;display:flex;align-items:baseline;gap:10px;font-size:16px;font-weight:600}.relnotes time{color:var(--mute);font-size:13px;font-weight:400}.relnotes h4{margin:10px 0 4px;color:var(--mute);font-size:13px;font-weight:600}.relnotes ul{margin:0;padding-left:18px;list-style:disc}.relnotes li{padding:2px 0;font-size:14px;line-height:1.6}
 .uppage>.relnotes{padding:0 8px}.upnow{display:flex;align-items:center;gap:12px;padding:8px 8px 14px}.upnow>div{flex:1;min-width:0}.upnow b{display:block;font-size:16px;font-weight:600}.upnow small{color:var(--mute);font-size:13px}.upmark{flex:none;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;background:var(--raise)}.upmark svg{width:20px;height:20px}.upprefs{padding:6px 0;border-top:1px solid var(--line)}.upprefs .lname small{display:block;line-height:1.4}.upprefs .lline{min-height:48px;padding-right:8px}.upprefs .item button>span{white-space:normal}.upprefs select:disabled{opacity:.45}

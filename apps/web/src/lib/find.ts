@@ -8,7 +8,7 @@ export const CATS: [Cat, string][] = [['stock', '股票'], ['index', '指数'], 
 export const FORMS: [Form, string][] = [['spot', '现货'], ['perp', '永续合约'], ['index', '指数本身'], ['share', '市值占比']];
 export const VENUES: [Venue, string, string][] = [['cex', '中心化交易所', 'Binance、Bitget 这类公司经营的'], ['dex', '链上交易所', 'Hyperliquid，成交记在链上']];
 /** 来源的先后 */
-export const SOURCES = ['binance', 'binancef', 'bybit', 'bitget', 'hl', 'mexc', 'gate', 'cboe'];
+export const SOURCES = ['binance', 'binancef', 'coinbase', 'coinbasef', 'okx', 'bybit', 'bitget', 'hl', 'mexc', 'gate', 'cboe'];
 
 const CAT: Partial<Record<InstrumentKind, Cat>> = { stock: 'stock', index: 'index', 'stock-perp': 'stock', 'index-perp': 'index', 'commodity-perp': 'commodity', 'fx-perp': 'fx' };
 export const catOf = (i: Pick<Instrument, 'kind'>): Cat => CAT[i.kind] ?? 'crypto';

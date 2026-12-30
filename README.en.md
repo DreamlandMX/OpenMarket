@@ -6,7 +6,7 @@ A free, open-source market viewer for your computer and phone. Live charts for U
 
 [Website](https://dreamlandmx.github.io/OpenMarket/home/en/) · [Open the web app](https://dreamlandmx.github.io/OpenMarket/?app) · [Download](https://github.com/DreamlandMX/OpenMarket/releases)
 
-**The current version is 0.2.0, for Windows, Android and iPhone.** It is still fairly new and may have small problems. Alerts sent to email, phone, Telegram and Discord are experimental and have not been tested with a real account on each service, so press "Send a test" before you rely on them. Report problems in [Issues](https://github.com/DreamlandMX/OpenMarket/issues), and check screenshots for personal information before you post them.
+**The current version is 0.2.1, for Windows, Android and iPhone.** It is still fairly new and may have small problems. Alerts sent to email, phone, Telegram and Discord are experimental and have not been tested with a real account on each service, so press "Send a test" before you rely on them. Report problems in [Issues](https://github.com/DreamlandMX/OpenMarket/issues), and check screenshots for personal information before you post them.
 
 **Please note:** US stock prices here come from perpetual contracts on crypto exchanges. They are not official quotes from US stock exchanges, and the two can differ.
 
@@ -68,7 +68,7 @@ It is for viewing only. It places no orders, connects to no exchange or broker a
 
 Watchlists, drawings, alerts, scripts and cached prices stay on your PC in `%LOCALAPPDATA%\OpenMarket`. There is no account, and no usage data is collected. On a phone, it is kept on the phone. The app listens only on `127.0.0.1`, so other computers on your network cannot open it.
 
-While running, it gets data directly from these public sources: Bitget, Hyperliquid, Binance, Bybit, MEXC, Gate, Cboe, OKX, CoinGecko, SEC EDGAR, Yahoo Finance, Deribit, the New York Stock Exchange, the US Treasury, the European Central Bank, Japan's Ministry of Finance, the Federal Reserve, the Bureau of Economic Analysis, the Census Bureau, the St. Louis Fed, Forex Factory, and a few sites that provide symbol icons. They can see your IP address, as with any website you visit.
+While running, it gets data directly from these public sources: Bitget, Hyperliquid, Binance, Bybit, MEXC, Gate, Cboe, OKX, Coinbase, CoinGecko, SEC EDGAR, Yahoo Finance, Deribit, the New York Stock Exchange, the US Treasury, the European Central Bank, Japan's Ministry of Finance, the Federal Reserve, the Bureau of Economic Analysis, the Census Bureau, the St. Louis Fed, Forex Factory, and a few sites that provide symbol icons. They can see your IP address, as with any website you visit.
 
 If you turn on outside alerts, the symbol, price and text of each alert go to the service you chose. The passwords and tokens you enter are kept only in `outside.json` on your PC and are never included in backups.
 

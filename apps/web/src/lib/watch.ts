@@ -1,3 +1,4 @@
+import { EN } from './words.ts';
 /** 自选列表显示哪几列，以及品种怎么显示。存在浏览器里 */
 export const COLUMNS = { last: '最新价', diff: '涨跌', pct: '涨跌幅', ext: '盘外', turnover: '成交额' } as const;
 export type Column = keyof typeof COLUMNS;
@@ -22,10 +23,12 @@ export function parseLook(raw: unknown): WatchLook {
   const v = (raw ?? {}) as Partial<WatchLook>, own = v.columns, s = v.sort as Partial<WatchSort> | null | undefined;
   return { columns: Array.isArray(own) ? COLUMN_IDS.filter(c => own.includes(c)) : USUAL_LOOK.columns, label: v.label === 'name' ? 'name' : 'code', logo: v.logo !== false, spark: v.spark !== false, ...(typeof v.phases === 'boolean' && { phases: v.phases }), sort: s && (s.by === 'name' || COLUMN_IDS.includes(s.by as Column)) ? { by: s.by!, down: s.down === true } : null, ...(typeof v.group === 'string' && Object.hasOwn(GROUPS, v.group) && { group: v.group }) };
 }
+/** 英文的“盘后”是 After-hours，要宽一点才不会和旁边的标题叠在一起 */
+const wide = (c: Column) => WIDTH[c] + (EN && c === 'ext' ? 14 : 0);
 /** 右边栏至少要这么宽，BTC/USDT 这样的名字才放得下 */
-export const needOf = (columns: readonly Column[], spark = false) => columns.reduce((s, c) => s + WIDTH[c] + 6, spark ? 134 + SPARK + 6 : 134);
+export const needOf = (columns: readonly Column[], spark = false) => columns.reduce((s, c) => s + wide(c) + 6, spark ? 134 + SPARK + 6 : 134);
 /** phases 时价格下面还有一行“盘中 −10.95%”，要宽一点 */
-export const gridOf = (columns: readonly Column[], spark = false, phases = false) => ['minmax(0,1fr)', ...spark ? [`${SPARK}px`] : [], ...columns.map(c => `${WIDTH[c] + (phases && c === 'last' ? 16 : 0)}px`)].join(' ');
+export const gridOf = (columns: readonly Column[], spark = false, phases = false) => ['minmax(0,1fr)', ...spark ? [`${SPARK}px`] : [], ...columns.map(c => `${wide(c) + (phases && c === 'last' ? 16 : 0)}px`)].join(' ');
 
 /** 点一下列标题：数字先从大到小，名称先从 A 到 Z，再点反过来，第三下回到自己排的顺序 */
 export const nextSort = (now: WatchSort | null, by: SortKey): WatchSort | null => now?.by !== by ? { by, down: by !== 'name' } : now.down === (by !== 'name') ? { by, down: !now.down } : null;

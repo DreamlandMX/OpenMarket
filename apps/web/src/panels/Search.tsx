@@ -9,7 +9,7 @@ import { Menu } from '../ui/Menu.tsx';
 const DROPS: [Dim, string, string, [string, string, string?][]][] = [['source', '来源', '全部来源', SOURCES.map(s => [s, PROVIDER_LABEL[s]!])], ['form', '类型', '全部类型', FORMS], ['venue', '交易所类型', '全部交易所', VENUES]];
 const LIMIT = 100;
 /** 同样匹配时，历史更长的来源排前面 */
-const RANK: Record<string, number> = { bitget: 0, binance: 1, binancef: 1.2, bybit: 1.4, hl: 2, cap: 3, cboe: 3, mexc: 4, gate: 5 };
+const RANK: Record<string, number> = { bitget: 0, binance: 1, binancef: 1.2, bybit: 1.4, hl: 2, okx: 2.4, coinbase: 1.1, coinbasef: 2.6, cap: 3, cboe: 3, mexc: 4, gate: 5 };
 /** Bitget 的加密合约没有 Binance 现货的历史长，比 Hyperliquid 长 */
 const rankOf = (i: Instrument) => i.kind === 'crypto-perp' && providerOf(i.id) === 'bitget' ? 1.5 : RANK[providerOf(i.id)] ?? 9;
 /** 数字越小越靠前，-1 表示不匹配 */

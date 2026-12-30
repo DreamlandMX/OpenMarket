@@ -1,4 +1,6 @@
 /* 手机上代替 ws 这个库。只做行情连接用到的那几样 */
+/** Binance 问订阅了什么；Coinbase 两家取消一个没订阅过的，它会回答现在订阅了什么 */
+export const askOf = (url: string) => url.includes('.exchange.coinbase.com') ? '{"type":"unsubscribe","channels":[{"name":"heartbeat","product_ids":["BTC-USD"]}]}' : url.includes('//advanced-trade-ws.coinbase.com') ? '{"type":"unsubscribe","channel":"heartbeats"}' : '{"method":"LIST_SUBSCRIPTIONS","id":0}';
 type Listener = (v?: any) => void;
 const all = new Set<Socket>();
 
@@ -20,8 +22,8 @@ class Socket {
   #emit(what: string, v?: unknown) { for (const f of this.#on.get(what) ?? []) f(v); }
   #end() { if (this.#over) return; this.#over = true; clearTimeout(this.#late); all.delete(this); this.#emit('close'); }
   send(v: string) { if (this.readyState === 1) this.#ws.send(v); }
-  /** 浏览器发不了协议自带的 ping。只有 Binance 会用到，改成问一句订阅了什么，有回答就说明还连着 */
-  ping() { this.send('{"method":"LIST_SUBSCRIPTIONS","id":0}'); }
+  /** 浏览器发不了协议自带的 ping，改成问一句对方一定会回答的话，有回答就说明还连着 */
+  ping() { this.send(askOf(this.#ws.url)); }
   /** 断网时浏览器要等很久才说关掉了，所以自己马上算关掉 */
   terminate() { try { this.#ws.close(); } catch { /* 还没连上 */ } this.#end(); }
 }

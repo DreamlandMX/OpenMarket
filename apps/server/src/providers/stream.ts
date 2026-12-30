@@ -6,13 +6,14 @@ export interface StreamOptions {
   url: string;
   /** 把一批主题变成要发送的消息 */
   encode(op: 'subscribe' | 'unsubscribe', topics: string[]): string[];
-  /** 解析一条消息，与行情无关的返回 null */
-  decode(raw: string): { topic: string; data: unknown } | null;
+  /** 解析一条消息，与行情无关的返回 null。一条里有几个品种时给几份 */
+  decode(raw: string): Message | Message[] | null;
   /** 应用层心跳。没有就用 WebSocket 自带的 ping */
   ping?: string;
   pingEvery?: number;
 }
 
+interface Message { topic: string; data: unknown }
 type Handler = (data: any) => void;
 
 /** 自动重连的行情连接：同一主题只向上游订阅一次，重连后恢复全部订阅。 */
@@ -89,7 +90,7 @@ export class Stream {
       seen();
       let m: ReturnType<StreamOptions['decode']>;
       try { m = this.#o.decode(raw.toString()); } catch (e) { console.warn('无法解析行情消息', this.#o.url, e); return; }
-      if (m) for (const f of this.#topics.get(m.topic) ?? []) f(m.data);
+      if (m) for (const one of Array.isArray(m) ? m : [m]) for (const f of this.#topics.get(one.topic) ?? []) f(one.data);
     });
     ws.on('pong', seen);
     ws.on('error', e => { if (!this.#stopped) console.warn('行情连接出错', this.#o.url, e.message || (e as NodeJS.ErrnoException).code); });

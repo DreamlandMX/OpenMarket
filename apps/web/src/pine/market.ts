@@ -8,7 +8,7 @@ export function fromTimeframe(t: string): Interval | undefined {
   return intervalOf(Number(m[1] || 1), m[2] === 'M' ? 'M' : m[2] === 'D' ? 'd' : m[2] === 'W' ? 'w' : 'm');
 }
 const plain = (id: string) => { if (isCap(id)) return nativeOf(id); const p = pairOf(id), codes = (p?.legs ?? [id]).map(x => nativeOf(x).split(':').at(-1)!); return p ? written(p.op, codes) : codes[0]!; };
-export const tickerOf = (i: Instrument) => `${{ bitget: 'BITGET', hl: 'HYPERLIQUID', binance: 'BINANCE', ratio: 'RATIO', spread: 'SPREAD', calc: 'CALC', cap: 'CRYPTOCAP', binancef: 'BINANCE', cboe: 'TVC' }[providerOf(i.id)] ?? providerOf(i.id).toUpperCase()}:${plain(i.id)}`;
+export const tickerOf = (i: Instrument) => `${{ bitget: 'BITGET', hl: 'HYPERLIQUID', binance: 'BINANCE', ratio: 'RATIO', spread: 'SPREAD', calc: 'CALC', cap: 'CRYPTOCAP', binancef: 'BINANCE', coinbasef: 'COINBASE', cboe: 'TVC' }[providerOf(i.id)] ?? providerOf(i.id).toUpperCase()}:${plain(i.id)}`;
 export const infoOf = (i: Instrument): Info => ({ ticker: tickerOf(i), name: i.name, tick: i.priceTick, digits: i.pricePrecision, currency: !i.legs && /USDT$/.test(plain(i.id)) ? 'USDT' : 'USD', stock: i.kind === 'stock' });
 export const pack = (bars: Candle[], interval: Interval): Packed => { const p = new Float64Array(bars.length * 7); bars.forEach((b, i) => p.set([b.time, nextTime(interval, b.time) - 1, b.open, b.high, b.low, b.close, b.volume], i * 7)); return p; };
 
