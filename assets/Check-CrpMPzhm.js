@@ -1,0 +1,1 @@
+import{a as e,n as t}from"./Icon-BRhb2FAy.js";var n=e(),r=({on:e,name:r,off:i,why:a,onClick:o})=>n.jsx(`div`,{className:`item`,children:n.jsxs(`button`,{type:`button`,role:`checkbox`,"aria-checked":e,disabled:i,title:i?a:void 0,onClick:o,children:[n.jsx(`i`,{className:`ckb`,children:e&&n.jsx(t,{name:`check`})}),n.jsx(`span`,{children:r})]})});export{r as t};

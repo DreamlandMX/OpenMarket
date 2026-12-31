@@ -1,1 +1,0 @@
-export{s as takeSettings}from"./pageSettings-DnYTaiWi.js";

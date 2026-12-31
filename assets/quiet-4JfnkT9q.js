@@ -1,0 +1,1 @@
+import{t as e}from"./react-CcjEkzvw.js";var t=e(),n=()=>t.useEffect(()=>{let e=document.activeElement;e instanceof HTMLInputElement&&e.blur()},[]);export{n as t};
