@@ -74,6 +74,11 @@ describe('接口', () => {
     for (let i = 2; i < 30; i++) expect(await put(`x${i}`, `表${i}`)).toBe(200); expect(await put('more', '再来')).toBe(400); expect(await put('b', '科技2')).toBe(200);
     for (const id of ['main', ...Array.from({ length: 28 }, (_, i) => `x${i + 2}`)]) expect(await del(id)).toBe(200); expect(await del('b')).toBe(400); expect(await names()).toEqual(['科技2']);
   });
+  it('删掉一张表再撤销，里面已经下架的品种也能放回来', async () => {
+    const put = async (items: string[]) => (await app.inject({ method: 'PUT', url: '/api/watchlists/b', headers, payload: { name: '科技', items } })).statusCode;
+    expect(await put(['hl:BTC', 'hl:GONE'])).toBe(200); expect((await app.inject({ method: 'PUT', url: '/api/watchlists/main', headers, payload: { name: '自选', items: [] } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'DELETE', url: '/api/watchlists/b', headers })).statusCode).toBe(200); expect(await put(['hl:NEVER'])).toBe(400); expect(await put(['hl:BTC', 'hl:GONE'])).toBe(200);
+  });
   it('模板：两种分开算，重名、超量和格式不对的拒绝', async () => {
     const put = async (id: string, kind: unknown, name: unknown, body: unknown = { a: 1 }) => (await app.inject({ method: 'PUT', url: `/api/templates/${id}`, headers, payload: { id, kind, name, body } as object })).statusCode, all = async () => (await app.inject({ url: '/api/templates', headers })).json();
     expect(await all()).toEqual([]); expect(await put('a', 'look', '夜盘')).toBe(200); expect(await put('b', 'look', '夜盘')).toBe(400); expect(await put('b', 'indicators', '夜盘')).toBe(200);

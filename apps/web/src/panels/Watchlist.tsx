@@ -20,10 +20,10 @@ import { toStart } from '../ui/stick.ts';
 import { TickPrice } from '../ui/TickPrice.tsx';
 
 /** 列表里以 # 开头的是分组标题，它下面的品种都属于这一组 */
-interface Props { acts: RowActs; lists: WatchList[]; /** 打开着的那张，还没取到时没有 */ current: WatchList | undefined; onOpen: (id: string) => void; onSave: (l: WatchList) => void; onDrop: (id: string) => void; onExport: () => void; onForeign?: () => void; onImport: (file: File | import('../lib/listFile.ts').LinkPreview) => Promise<ImportDone | string>; /** 给整张表建提醒 */ onAlertAll: (id: string) => void; active: SymbolId; onPick: (id: SymbolId) => void; onChange: (list: SymbolId[]) => void; /** 打开窗口加品种。给了分组或品种，就放进那一组或放在它下面 */ onAdd: (spot?: string) => void; /** 放大成整页看 */ onWide: () => void; /** 下面显示着品种详情 */ details: boolean; onDetails: () => void;
+interface Props { acts: RowActs; lists: WatchList[]; /** 打开着的那张，还没取到时没有 */ current: WatchList | undefined; onOpen: (id: string) => void; onSave: (l: WatchList) => void; onDrop: (ids: readonly string[]) => void; onManage: () => void; watched: (ids: readonly string[]) => number; onExport: () => void; onForeign?: () => void; onImport: (file: File | import('../lib/listFile.ts').LinkPreview) => Promise<ImportDone | string>; /** 给整张表建提醒 */ onAlertAll: (id: string) => void; active: SymbolId; onPick: (id: SymbolId) => void; onChange: (list: SymbolId[]) => void; /** 打开窗口加品种。给了分组或品种，就放进那一组或放在它下面 */ onAdd: (spot?: string) => void; /** 放大成整页看 */ onWide: () => void; /** 下面显示着品种详情 */ details: boolean; onDetails: () => void;
   notes: Notes; onNotes: (notes: Notes) => void; look: WatchLook; onLook: (look: WatchLook) => void }
 
-export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExport, onForeign, onImport, onAlertAll, active, onPick, onChange, onAdd, onWide, details, onDetails, notes, onNotes, look, onLook }: Props) {
+export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onManage, watched, onExport, onForeign, onImport, onAlertAll, active, onPick, onChange, onAdd, onWide, details, onDetails, notes, onNotes, look, onLook }: Props) {
   const { instruments, flags, onMove } = acts;
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null), [editing, setEditing] = useState<string | null>(null);
   const list = current?.items ?? [], at = current?.id ?? '';
@@ -80,7 +80,7 @@ export function Watchlist({ acts, lists, current, onOpen, onSave, onDrop, onExpo
   const seen = new Map<string, number>(); for (const id of list) { const i = instruments.get(id); if (i) { const k = look.label === 'name' ? i.name : i.code; seen.set(k, (seen.get(k) ?? 0) + 1); } } const twin = (i: Instrument | undefined) => !!i && (seen.get(look.label === 'name' ? i.name : i.code) ?? 0) > 1;
   const { phase } = useSession(); let hidden = false;
   return <section className={`panel watch ${picks.chosen.length ? 'picking' : ''}`} aria-label="自选列表" style={{ '--cols': gridOf(look.columns, look.spark, showsPhases(look)) } as CSSProperties} onKeyDown={e => { if (e.key === 'Escape' && picks.chosen.length && !(e.target as Element).closest('input,.menu')) { e.stopPropagation(); picks.clear(); } }}>
-    <div className="ph"><ListMenu market={instruments} lists={lists} current={current} onOpen={onOpen} onSave={onSave} onDrop={id => { setClosed(c => c.filter(x => !x.startsWith(`${id}/`))); onDrop(id); }} onExport={onExport} onForeign={onForeign} onImport={onImport} onAlert={onAlertAll} onSection={group ? null : () => addSection()} />
+    <div className="ph"><ListMenu market={instruments} lists={lists} current={current} onOpen={onOpen} onSave={onSave} onDrop={onDrop} onClear={() => onChange([])} onManage={onManage} watched={watched} onExport={onExport} onForeign={onForeign} onImport={onImport} onAlert={onAlertAll} onSection={group ? null : () => addSection()} />
       <button className="b ic" onClick={() => onAdd()} aria-label="添加品种" title="添加品种"><Icon name="plus" /></button>
       <button className="b ic" onClick={onWide} aria-label="放大成整页" title="放大成整页，看更多列"><Icon name="grow" /></button>
       <Menu label="自选列表设置" width={276} className="ic" trigger={<Icon name="dots" />}>{close => <>

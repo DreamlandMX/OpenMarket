@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.2.3",
+    "date": "2026-12-30",
+    "new": [
+      ["新的“管理自选表”：在一个窗口里删表、改名、排先后，勾选一批品种一起移动、加到别的表或移除，还能看出哪些品种重复", "New Manage watchlists window: delete, rename and reorder lists, move, copy or remove many symbols at once, and see which symbols are in several lists"],
+      ["自选表的下拉菜单里，每张表右边都能直接删除，不用先切过去", "Delete any watchlist right from the drop-down menu without opening it first"],
+      ["删除或清空自选表以后可以撤销，颜色和备注也一起回来", "Deleting or clearing a watchlist can be undone, and colors and notes come back too"],
+      ["指标布局：把一套指标存起来，在别的图点一下就用上，之后改一处，用它的图都跟着变，可以一次用到所有标签页。图表上面有单独的“指标布局”按钮", "Indicator sets: save the indicators on a chart, click the set on any other chart, and later changes reach every chart that uses it. Apply it to all tabs at once. It has its own Indicator sets button above the chart"],
+      ["一屏几张图时，可以让指标和脚本一起变", "Charts on one screen can share the same indicators and scripts"],
+      ["新开一张图直接带上现在的指标，不再弹出搜索框；想从头开始就选“新开一张空图”", "A new chart starts with your current indicators and no longer opens the search box. Choose New empty chart to start fresh"],
+      ["布局菜单里直接改名、删除，删错能撤销；也能只用一套布局的指标，不换品种", "Rename or delete layouts right from the menu, with undo. You can also take only the indicators from a layout"]
+    ]
+  },
+  {
     "version": "0.2.2",
     "date": "2026-12-30",
     "new": [

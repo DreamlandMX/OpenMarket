@@ -32,17 +32,22 @@ function stackOf(b: Body, items: readonly Added[], uses: readonly string[]): Sta
   return tucked({ order: arranged(all, keep(s.order)), shut: keep(s.shut), merged: keep(s.merged), ...(apart.length && { apart }), ...(into.length && { into: Object.fromEntries(into) }), ...(layers.length && { layers }), ...(axes.length && { axes: Object.fromEntries(axes) }), ...(low.length && { tables: low }) }, items);
 }
 /** 内容一样不一样。指标的编号每次套用都会换，脚本改了名也还是那个，都不比 */
+/** 一组指标写成一段文字，编号不算 */
+export const markText = (b: Body) => plainOf('indicators', b, true);
 export const same = (kind: Template['kind'], a: Body, b: Body) => {
   if (kind === 'drawstyle') return JSON.stringify(styleOf(a)) === JSON.stringify(styleOf(b));
-  const place = (x: Body, items: readonly Added[], scripts: readonly Used[]) => { const s = stackOf(x, items, scripts.map(u => u.id))!, plain = (id: string) => id.startsWith('ind_') ? items.findIndex(i => `ind_${i.id}` === id) : id; return [s.order.map(plain), s.shut.map(plain), s.merged!.map(plain), Object.entries(s.into ?? {}).map(e => e.map(plain).join(' ')).sort(), ...(s.layers ? [s.layers.map(plain)] : []), ...(s.axes || s.tables ? [Object.entries(s.axes ?? {}).map(([id, to]) => `${plain(id)} ${to}`).sort(), s.tables ?? []] : [])]; };
-  const plain = (x: Body) => { if (kind === 'look') return lookOf(x); const { items, scripts } = indicatorsOf(x); return [items.map(({ id: _, from, ...rest }) => ({ ...rest, from: typeof from !== 'object' ? from : 'pine' in from ? [from.pine, from.line] : [items.findIndex(x => x.id === from.id), from.line] })), scripts.map(s => [s.id, s.hidden]), ...(a.stack && b.stack ? [[place(x, items, scripts)]] : [])]; };
-  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+  return plainOf(kind, a, !!(a.stack && b.stack)) === plainOf(kind, b, !!(a.stack && b.stack));
 };
+function plainOf(kind: Template['kind'], b: Body, stacked: boolean) {
+  const place = (x: Body, items: readonly Added[], scripts: readonly Used[]) => { const s = stackOf(x, items, scripts.map(u => u.id))!, plain = (id: string) => id.startsWith('ind_') ? items.findIndex(i => `ind_${i.id}` === id) : id; return [s.order.map(plain), s.shut.map(plain), s.merged!.map(plain), Object.entries(s.into ?? {}).map(e => e.map(plain).join(' ')).sort(), ...(s.layers ? [s.layers.map(plain)] : []), ...(s.axes || s.tables ? [Object.entries(s.axes ?? {}).map(([id, to]) => `${plain(id)} ${to}`).sort(), s.tables ?? []] : [])]; };
+  const plain = (x: Body) => { if (kind === 'look') return lookOf(x); const { items, scripts } = indicatorsOf(x), staying = stacked && x.stack; return [items.map(({ id: _, from, ...rest }) => ({ ...rest, from: typeof from !== 'object' ? from : 'pine' in from ? [from.pine, from.line] : [items.findIndex(x => x.id === from.id), from.line] })), scripts.map(s => [s.id, s.hidden]), ...(staying ? [[place(x, items, scripts)]] : [])]; };
+  return JSON.stringify(plain(b));
+}
 /** 套用一组指标。已经删掉的脚本跳过，名字放在 gone 里 */
-export function takeIndicators(b: Body, have: readonly Script[]): { items: Added[]; uses: Uses; gone: string[]; stack?: Stacking | undefined } {
+export function takeIndicators(b: Body, have: readonly Script[], /** 编号不换，几张图用同一套时改起来才不会整个重画 */ keep = false): { items: Added[]; uses: Uses; gone: string[]; stack?: Stacking | undefined } {
   const { items: all, scripts } = indicatorsOf(b), kept = scripts.filter(s => have.some(x => x.id === s.id));
   // 脚本没了，套在它上面的也跳过
-  const items = all.filter(a => { const f = pineOf(a, all); return !f || kept.some(s => s.id === f.pine); }), was = stackOf(b, items, kept.map(s => s.id)), ids = new Map(items.map(a => [a.id, crypto.randomUUID() as string]));
+  const items = all.filter(a => { const f = pineOf(a, all); return !f || kept.some(s => s.id === f.pine); }), was = stackOf(b, items, kept.map(s => s.id)), ids = new Map(items.map(a => [a.id, keep ? a.id : crypto.randomUUID() as string]));
   const moved = (list: readonly string[] = []) => list.map(id => id.startsWith('ind_') ? `ind_${ids.get(id.slice(4))}` : id);
   return { stack: was && { order: moved(was.order), shut: moved(was.shut), merged: moved(was.merged), ...(was.apart && { apart: moved(was.apart) }), ...(was.into && { into: Object.fromEntries(Object.entries(was.into).map(e => moved(e) as [string, string])) }), ...(was.layers && { layers: moved(was.layers) }), ...(was.axes && { axes: Object.fromEntries(Object.entries(was.axes).map(([id, to]) => [moved([id])[0]!, to])) }), ...(was.tables && { tables: was.tables }) }, items: items.map(a => ({ ...a, id: ids.get(a.id)!, ...(typeof a.from === 'object' && 'id' in a.from && { from: { ...a.from, id: ids.get(a.from.id)! } }) })), uses: Object.fromEntries(kept.map(s => [s.id, s.hidden])), gone: scripts.filter(s => !kept.includes(s)).map(s => s.name || '没有名字的脚本') };
 }

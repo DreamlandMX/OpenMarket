@@ -8,7 +8,7 @@ export function LayoutIcon({ layout }: { layout: Layout }) {
   return <svg viewBox="0 0 18 18" aria-hidden="true"><path d={areas.map(([c, r, w, h]) => `M${x(c).toFixed(2)} ${y(r).toFixed(2)}H${x(c + w).toFixed(2)}V${y(r + h).toFixed(2)}H${x(c).toFixed(2)}z`).join('')} /></svg>;
 }
 const COUNTS = [...new Set(Object.values(LAYOUTS).map(l => l.count))].sort((a, b) => a - b), ALL = Object.keys(LAYOUTS) as Layout[];
-export const SYNCS = [['cross', '十字线'], ['symbol', '品种'], ['interval', '周期'], ['date', '跳到的日期'], ['time', '左右移动和缩放'], ['replay', '回放']] as const satisfies [keyof Sync, string][];
+export const SYNCS = [['cross', '十字线'], ['symbol', '品种'], ['interval', '周期'], ['items', '指标和脚本'], ['date', '跳到的日期'], ['time', '左右移动和缩放'], ['replay', '回放']] as const satisfies [keyof Sync, string][];
 export function LayoutMenu({ grid, onLayout, onSync, onFill }: { /** 用自选表里的前几个填满 */ onFill?: (() => void) | undefined; grid: Grid; onLayout: (l: Layout) => void; onSync: (v: Partial<Sync>) => void }) {
   return <Menu label="一屏几张图" width={272} className="ic" trigger={<LayoutIcon layout={grid.layout} />}>{close => <>
     <h4>一屏几张图</h4>

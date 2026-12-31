@@ -50,6 +50,12 @@ it('一边画线、加指标、改自选，另一边马上有；删掉也跟着�
   expect(JSON.parse(b.store.page().page!['om.view']!)).toEqual({ theme: 'dark' }); await ready(a); await ready(b); expect(a.sync.state.devices).toBe(2);
 });
 
+it('自选表的先后跟着同步，删掉又撤销的表两边都回来', async () => {
+  const { a, b } = await pair(), names = (d: typeof a) => d.store.watchlists().map(l => l.id).sort().join(); a.store.setWatchlist({ id: 'tech', name: '科技', items: ['hl:BTC'] }); a.store.patchPage({ set: { 'om.listorder': '["tech","main"]' }, drop: [] }); a.sync.touch();
+  await until(() => b.store.page().page!['om.listorder'] === '["tech","main"]' && names(b) === 'main,tech'); b.store.deleteWatchlist('tech'); b.sync.touch(); await until(() => names(a) === 'main');
+  b.store.setWatchlist({ id: 'tech', name: '科技', items: ['hl:BTC'] }); b.sync.touch(); await until(() => names(a) === 'main,tech'); expect(a.store.watchlists().find(l => l.id === 'tech')!.items).toEqual(['hl:BTC']);
+});
+
 it('正在看的品种和一屏几张图，各台设备各记各的', async () => {
   const { a, b } = await pair(device('pc', { page: page('first', tab('first', [pane('hl:BTC'), pane('hl:ETH')], 'two'), tab('b', [pane('hl:BTC')])) })); expect(b.tabs().all.map(t => t.id)).toEqual(['first', 'b']); expect(b.tabs().all[0]!.grid.layout).toBe('one'); expect(b.tabs().all[0]!.grid.panes).toHaveLength(2); expect(JSON.stringify(b.tabs().all[0])).toContain('hl:BTC');
   b.setTabs('first', tab('first', [pane('hl:SOL', [{ code: 'RSI' }]), pane('hl:ETH')]), tab('b', [pane('hl:SOL')])); await until(() => JSON.stringify(a.tabs()).includes('RSI') && JSON.stringify(a.tabs().all[1]).includes('SOL'));

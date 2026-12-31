@@ -16,7 +16,7 @@ const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted) : v && 
 /** 同样的内容写出来一个字不差 */
 const text = (v: unknown) => JSON.stringify(sorted(v));
 /** 页面设置里要同步的：收藏的指标、置顶的品种、存好的筛选条件 */
-const PAGE = ['om.indicators', 'om.pins', 'om.screens'], TABS = 'om.tabs', SPLIT = ['layout', 'x', 'y', 'xs', 'ys'] as const, MAX_TABS = 20;
+const PAGE = ['om.indicators', 'om.pins', 'om.screens', 'om.listorder'], TABS = 'om.tabs', SPLIT = ['layout', 'x', 'y', 'xs', 'ys'] as const, MAX_TABS = 20;
 interface Tab { id: string; name?: string; layout: string | null; grid: Json & { panes: Json[] } }
 interface Tabs { at: string; all: Tab[] }
 function tabsOf(raw: string | undefined): Tabs | null { try { const v = JSON.parse(raw ?? 'null') as Tabs; return v && Array.isArray(v.all) && v.all.length && v.all.every(t => typeof t?.id === 'string' && Array.isArray(t.grid?.panes)) ? v : null; } catch { return null; } }

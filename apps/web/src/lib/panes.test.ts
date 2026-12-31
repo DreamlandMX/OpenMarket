@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 vi.mock('klinecharts', () => ({ registerOverlay() {}, registerFigure() {}, registerYAxis() {}, registerIndicator() {} }));
-const { align, arrange, change, LAYOUTS, MAX_CHARTS, parseGrid, resize, split, splits, tracks } = await import('./panes.ts'), { barAt } = await import('../chart/crossSync.ts'), { parse } = await import('../chart/indicators.ts');
+const { align, arrange, change, LAYOUTS, MAX_CHARTS, parseGrid, putSet, resize, split, splits, tracks } = await import('./panes.ts'), { barAt } = await import('../chart/crossSync.ts'), { parse } = await import('../chart/indicators.ts');
 
 const VIEW = { symbol: 'bitget:NVDAUSDT', interval: '15m', type: 'candle_solid', scale: 'log', flip: true, only: false, lock: null } as const, OLD = { ...parse(null), folded: true };
 const first = () => parseGrid(null, VIEW, OLD);
@@ -50,4 +50,9 @@ it('16 张图存了再读一样', () => {
 });
 it('固定的坐标轴和移下去的表格跟着格子存', () => {
   const g = first(), axes = { [`ind_${g.panes[0]!.items[0]!.id}`]: 'left' as const }, v = change(g, 0, { stack: { order: [], shut: [], axes, tables: ['pine_x'] } }); expect(parseGrid(JSON.stringify(v), VIEW, OLD).panes[0]!.stack).toEqual(v.panes[0]!.stack);
+});
+it('指标布局：默认只管选中的那张，几张图一起变时都换；存了再读还在', () => {
+  const g = arrange(first(), 'cols'); expect(putSet(g, 'x').panes.map(p => p.set)).toEqual(['x', undefined]); expect(putSet(g, 'x', true).panes.map(p => p.set)).toEqual(['x', 'x']);
+  const same = align({ ...putSet(g, 'x'), sync: { ...g.sync, items: true } }); expect(same.panes.map(p => p.set)).toEqual(['x', 'x']); expect(arrange(same, 'four').panes.map(p => p.set)).toEqual(['x', 'x', 'x', 'x']);
+  expect(parseGrid(JSON.stringify(same), VIEW, OLD)).toEqual(same); expect('set' in putSet(same, undefined).panes[1]!).toBe(false); expect(parseGrid('{"panes":[{"set":5}]}', VIEW, OLD).panes[0]!.set).toBeUndefined();
 });

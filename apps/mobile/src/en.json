@@ -145,7 +145,6 @@
   "保存现在的布局": "Save this layout",
   "打开着的布局有改动时自己存": "Save the open layout when it changes",
   "存好的布局": "Saved layouts",
-  "全部布局和删除": "All layouts and deleting",
   "布局会记下几张图的排法、品种、周期、指标和脚本。画线跟着品种走，不用存。": "A layout keeps the chart arrangement, symbols, intervals, indicators and scripts. Drawings stay with their symbol, so there is no need to save them.",
   "排顺序和删除": "Reorder and remove",
   "编辑自选": "Edit the watchlist",
@@ -399,5 +398,9 @@
   "没有找到，换个词试试": "Nothing found. Try another word",
   "改名和整理": "Rename and arrange",
   "给 {0} 改名": "Rename {0}",
-  "空着就用品种的代码": "Leave empty to use the symbol"
+  "空着就用品种的代码": "Leave empty to use the symbol",
+  "全部布局": "All layouts",
+  "{0}：更多": "{0}: more",
+  "只用指标": "Indicators only",
+  "确定删除": "Confirm delete"
 }

@@ -3,7 +3,7 @@ import { CHART_TYPES, TYPE_NOTES, type ChartType } from '../chart/styles.ts';
 import { intervalLabel, shortInterval } from '../lib/labels.ts';
 import { LAYOUTS, type Grid, type Layout, type Sync } from '../lib/panes.ts';
 import type { View } from '../lib/view.ts';
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { baseOf, INTERVALS, intervalOf, MAX_SPAN, sortIntervals, type Instrument, type Interval, type Unit } from '@om/shared';
 import { Icon, Star } from '../ui/Icon.tsx';
 import { Menu } from '../ui/Menu.tsx';
@@ -15,6 +15,16 @@ export type Shot = 'copy' | 'save' | 'pen';
 const GROUPS: [string, RegExp][] = [['分钟', /m$/], ['小时', /h$/], ['日、周、月', /[dwM]$/]];
 const toggle = <T,>(all: readonly T[], on: T[], v: T) => all.filter(x => x === v ? !on.includes(x) : on.includes(x));
 
+/** 放不下时一级一级收紧，样式在 style.css 的 data-tight。按实际宽度量，语言、字号和布局名字多长都管得到。每次最多量五遍 */
+function useFit() {
+  const top = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = top.current!, fit = () => { for (let n = 0; n <= 4; n++) { el.dataset.tight = String(n); if (el.scrollWidth <= el.clientWidth) return; } };
+    // 只看宽度和里面的字，不看属性，所以自己改 data-tight 不会再叫醒自己
+    const size = new ResizeObserver(fit), words = new MutationObserver(fit); fit(); size.observe(el); words.observe(el, { childList: true, characterData: true, subtree: true }); return () => { size.disconnect(); words.disconnect(); };
+  }, []);
+  return top;
+}
 export function TopBar({ history, templates, layouts, menu, onSetup, instrument, view, set, onSearch, onIndicators, onCompare, comparing, onAlert, pine, onPine, replaying, onReplay, grid, onLayout, onSync, onShot, onLink, onShare, onFill }: { /** 手机版用，电脑上在顶上那一排 */ tabs: TabTools; /** 撤销和重做 */ history: ReactNode; templates: ReactNode; /** 保存的布局 */ layouts: ReactNode; /** 左上角的主菜单 */ menu: ReactNode; onSetup: () => void; instrument: Instrument | undefined; view: View; set: (v: Partial<View>) => void; onSearch: () => void; onIndicators: () => void; onCompare: () => void; comparing: number; onAlert: () => void; pine: boolean; onPine: () => void; replaying: boolean; onReplay: () => void; grid: Grid; onLayout: (l: Layout) => void; onSync: (v: Partial<Sync>) => void; onShot: (how: Shot, all: boolean) => void; onLink: () => void; /** 复制别人也能打开的链接 */ onShare?: () => void; onFill?: () => void }) {
   useKeys();
   /** 菜单开着时先不动顶栏，不然点一下星标，按钮就从鼠标下面跑开 */
@@ -23,7 +33,7 @@ export function TopBar({ history, templates, layouts, menu, onSetup, instrument,
   const types = Object.keys(CHART_TYPES) as ChartType[];
   const all = sortIntervals([...INTERVALS, ...view.custom, view.interval]), shown = all.filter(i => (held?.iv ?? view.favorites).includes(i) || i === view.interval);
   const shownTypes = types.filter(t => (held?.types ?? view.favoriteTypes).includes(t) || t === view.type);
-  return <header className="top">
+  return <header className="top" ref={useFit()}>
     {menu}
     <button className="search" onClick={onSearch} title="直接输入字母也能搜索"><Icon name="search" />{instrument?.code ?? '搜索品种'}</button>
     <button className={`b ${comparing ? 'on add' : 'ic'}`} disabled={!instrument} onClick={onCompare} aria-label="对比" title="对比：在图上叠加别的品种，比涨跌幅"><Icon name="pluscircle" />{comparing > 0 && comparing}</button>
@@ -46,7 +56,7 @@ export function TopBar({ history, templates, layouts, menu, onSetup, instrument,
       <Star on={view.favoriteTypes.includes(t)} label={CHART_TYPES[t]} onClick={() => set({ favoriteTypes: toggle(types, view.favoriteTypes, t) })} />
     </div>)}</Menu>
     <span className="sep" />
-    <button className="b text" onClick={onIndicators} title={withKey('指标', 'indicators')}><Icon name="indicator" />指标</button>
+    <button className="b text indbtn" onClick={onIndicators} title={withKey('指标', 'indicators')}><Icon name="indicator" />指标</button>
     {templates}
     <button className={`b text ${pine ? 'on' : ''}`} aria-pressed={pine} onClick={onPine} title={pine ? '收起脚本编辑器' : '打开脚本编辑器'}><Icon name="code" />Pine 脚本</button>
     <button className="b text" disabled={!instrument} onClick={onAlert} title="给当前品种建一条提醒"><Icon name="bell" />提醒</button>

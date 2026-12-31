@@ -16,7 +16,7 @@ it('连着改同一样东西算一步，撤销以后再改就另算', () => {
 });
 
 const pane = (v: Partial<Pane> = {}): Pane => ({ symbol: 'bitget:BTCUSDT', interval: '1h', type: 'candle_solid', scale: 'normal', flip: false, only: false, lock: 2, items: [], folded: false, compare: [], scripts: {}, ...v }) as Pane;
-const grid = (...panes: Pane[]): Grid => ({ layout: 'one', active: 0, panes, sync: { cross: true, symbol: false, interval: false, date: false, time: false, replay: true }, x: 0.5, y: 0.5 });
+const grid = (...panes: Pane[]): Grid => ({ layout: 'one', active: 0, panes, sync: { cross: true, symbol: false, interval: false, date: false, time: false, replay: true, items: false }, x: 0.5, y: 0.5 });
 const S = (v: Partial<Script> = {}): Script => ({ id: 's', source: '//@version=6\nindicator("我的")', on: true, hidden: false, inputs: {}, ...v });
 it('看得出做了什么，也放得回去；没动的不碰', () => {
   const macd = create('MACD', []), a = grid(pane({ items: [macd] })), b = grid(pane({ items: [{ ...macd, hidden: true }], interval: '1d' })), A = sight(a, () => []), B = sight(b, () => []);

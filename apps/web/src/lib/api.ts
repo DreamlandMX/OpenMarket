@@ -116,7 +116,7 @@ export const getSettings = () => request<SavedPage>('/api/page', { signal: Abort
 export const patchSettings = (v: PagePatch, keepalive = false) => request<{ was: number; rev: number }>('/api/page', { ...send('PATCH', v), keepalive });
 export const restoreBackup = (id: string) => request<{ page: PageSettings | null }>(`/api/backups/${id}/restore`, { method: 'POST' });
 export const getTemplates = () => request<Template[]>('/api/templates');
-export const putTemplate = (t: Template) => request<unknown>(`/api/templates/${t.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(t) });
+export const putTemplate = (t: Template) => request<unknown>(`/api/templates/${t.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(t), keepalive: JSON.stringify(t).length < 20_000 });
 export const deleteTemplate = (id: string) => request<unknown>(`/api/templates/${id}`, { method: 'DELETE' });
 
 export const readTradingView = (url: string, signal: AbortSignal) =>

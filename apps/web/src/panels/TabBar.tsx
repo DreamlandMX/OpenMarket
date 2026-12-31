@@ -12,12 +12,12 @@ import { Menu } from '../ui/Menu.tsx';
 export interface TabView { id: string; grid: Grid; /** 自己起的名字，或者存好的布局的名字 */ name: string | undefined; /** 名字是自己起的 */ own?: boolean }
 /** 对标签页能做的事 */
 export interface TabTools { list: readonly TabView[]; at: string; go: (id: string) => void; add: () => void; copy: () => void; close: (id: string) => void; move: (id: string, to: number) => void; /** 起个名字，空的就是用品种的代码 */ rename?: (id: string, name: string) => void; /** 重新打开刚关的那个。没有关过时没有 */ reopen?: (() => void) | undefined }
-interface Props { tabs: readonly TabView[]; at: string; instruments: Map<SymbolId, Instrument>; onGo: (id: string) => void; onClose: (id: string) => void; onMove: (id: string, to: number) => void; onNew: () => void; onCopy: (id?: string) => void; onRename: (id: string, name: string) => void; onReopen: (() => void) | undefined; /** 还没在别的标签页里打开的布局 */ layouts: readonly Template[]; about: (t: Template) => string; onLayout: (t: Template) => void; onAll: () => void }
+interface Props { tabs: readonly TabView[]; at: string; instruments: Map<SymbolId, Instrument>; onGo: (id: string) => void; onClose: (id: string) => void; onMove: (id: string, to: number) => void; onNew: () => void; /** 只有成交量的 */ onBlank: () => void; onCopy: (id?: string) => void; onRename: (id: string, name: string) => void; onReopen: (() => void) | undefined; /** 还没在别的标签页里打开的布局 */ layouts: readonly Template[]; about: (t: Template) => string; onLayout: (t: Template) => void; onAll: () => void }
 
 /** 放得下时每个多宽。宽度固定，价格跳动时不会跟着晃 */
 const wide = (t: TabView) => t.name || chartsOf(t.grid) > 1 ? 280 : 210;
 /** 最上面的一排标签页，每个是一整套图 */
-export function TabBar({ tabs, at, instruments, onGo, onClose, onMove, onNew, onCopy, onRename, onReopen, layouts, about, onLayout, onAll }: Props) {
+export function TabBar({ tabs, at, instruments, onGo, onClose, onMove, onNew, onBlank, onCopy, onRename, onReopen, layouts, about, onLayout, onAll }: Props) {
   useKeys(); const row = useRef<HTMLDivElement>(null), full = tabs.length >= MAX_TABS, [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null), [naming, setNaming] = useState<string | null>(null);
   useEffect(() => { row.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [at, tabs.length]);
   /** 按住拖动换位置。越过旁边那个的一半就换 */
@@ -36,7 +36,8 @@ export function TabBar({ tabs, at, instruments, onGo, onClose, onMove, onNew, on
         onKey={k => { const to = k === 'ArrowLeft' ? i - 1 : k === 'ArrowRight' ? i + 1 : k === 'Home' ? 0 : k === 'End' ? tabs.length - 1 : i, next = tabs[to]; if (!next || to === i) return false; onGo(next.id); requestAnimationFrame(() => row.current?.querySelector<HTMLElement>('[aria-selected=true]')?.focus()); return true; }} />)}
     </div>
     <Menu label="新开标签页" width={272} className="ic" trigger={<Icon name="plus" />}>{close => { const act = (f: () => void) => () => { close(); f(); }; return <>
-      <div className="item"><button disabled={full} title={full ? `最多开 ${MAX_TABS} 个标签页` : withKey('新开一张图', 'newTab')} onClick={act(onNew)}><Icon name="plus" />新开一张图</button></div>
+      <div className="item"><button disabled={full} title={full ? `最多开 ${MAX_TABS} 个标签页` : withKey('品种、周期和指标照着现在这张图', 'newTab')} onClick={act(onNew)}><Icon name="plus" />新开一张图</button></div>
+      <div className="item"><button disabled={full} title="只有成交量，指标从头加" onClick={act(onBlank)}><Icon name="eraser" />新开一张空图</button></div>
       <div className="item"><button disabled={full} onClick={act(() => onCopy())}><Icon name="copy" />复制现在这个标签页</button></div>
       {onReopen && <div className="item"><button disabled={full} onClick={act(onReopen)}><Icon name="undo" />重新打开刚关的</button></div>}
       {layouts.length > 0 && <><hr /><h4>打开布局</h4>{layouts.slice(0, 8).map(t => <div key={t.id} className="item two"><button disabled={full} onClick={act(() => onLayout(t))}><span>{t.name}<small>{about(t)}</small></span></button></div>)}

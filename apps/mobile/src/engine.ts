@@ -11,7 +11,7 @@ import { goThrough, nativeOnly, outsideFetch, plainer } from './faraway.ts';
 import { APK } from './apk.ts';
 import { catchMissed, missedText } from './missed.ts';
 import type { Ask, Calls, FarGot, Past, Tell } from './talk.ts';
-import { inHours, LANG_KEY, sayLines, type Alert, type AlertInput, type ServerMessage, type SymbolId } from '@om/shared';
+import { inHours, LANG_KEY, sayLines, spanWords, type Alert, type AlertInput, type ServerMessage, type SymbolId } from '@om/shared';
 import en from '../../../packages/shared/src/en.json' with { type: 'json' };
 import { buildApp } from '../../server/src/app.ts';
 import { roomy } from './roomy.ts';
@@ -131,7 +131,7 @@ const calls: Calls = {
     // MEXC 和 Coinbase 合约不让网页读，网页版就没有这两家
     const real = market = new PhoneMarket(store, [new Bitget(), new Hyperliquid(), new Binance(), new BinanceFutures(), new Bybit(), new Gate(), new Okx(), new Coinbase(), ...(APK ? [new Mexc(), new CoinbaseFutures(), new Cboe()] : [new PcVix()])]);
     const companies = new Companies('/data/company', outsideFetch), shares = async (s: string) => { const i = market.instrument(s); return i && (await companies.get(i))?.shares; };
-    words = s => store.page().page?.[LANG_KEY] === 'en' ? sayLines(en, s) : s; const outside = new Outside('/data/outside.json', outsideFetch), econ = new Econ('/data/econ', outsideFetch), backups = new Backups(store, '/data/backup');
+    words = s => store.page().page?.[LANG_KEY] === 'en' ? sayLines(en, s) : spanWords(s); const outside = new Outside('/data/outside.json', outsideFetch), econ = new Econ('/data/econ', outsideFetch), backups = new Backups(store, '/data/backup');
     alerts = new Alerts(store, market, async n => { const e = store.events().filter(x => x.title === n.title && Date.now() - x.time < 60_000).sort((a, b) => b.time - a.time)[0]; post({ note: { title: words(n.title), text: words(n.text), sound: n.sound, ...(e ? { open: e.symbol, every: e.interval } : { alone: true as const }) } }); return ''; }, new ScriptRunner(market, shares), rightTime.now, play);
     alerts.away = (n, forced) => outside.send({ ...n, title: words(n.title), text: words(n.text) }, forced);
     const images = new Images('/data/images'); sync = new Sync({ store, kind: 'phone', alerts, has: s => market.has(s), /* 电脑送来新数据，让页面知道 */ extra: keys => { if (keys.some(k => k.startsWith('feed:') || k.startsWith('push:'))) { const m = JSON.stringify({ type: 'changed', what: 'sync' } satisfies ServerMessage); for (const l of lines.values()) l.send(m); } } }, { images, backup: () => backups.save() });

@@ -103,5 +103,5 @@ export function ChartMenu({ spot, layer, digits, marks, onLatest, onScale, scale
     return [{ icon: kind === 'look' ? 'style' : 'indicator', label, off: shelf.off || !body, sub: [...list.map((t): ContextItem => { const on = !!body && same(kind, t.body, body); return { icon: on ? 'check' : 'blank', label: t.name, on, run: () => { if (!on) quick.use(t); } }; }), { icon: 'save', label: keep, line: list.length > 0, off: list.length >= MAX_TEMPLATES, run: () => quick.keep(kind) }] }];
   };
   const items: MenuEntry[] = [...(spot.arts ?? []).map(({ id, art, mark }) => ({ icon: 'pen' as const, label: `改这个${ARTS[art]}的样子`, run: () => onArt(id, mark) })), ...chartItems(spot, digits, { latest: onLatest, scale: onScale, axis: () => onSpot({ ...spot, axis: true }), alert: marks.add, setup: () => marks.setup(), table: marks.table, copy, pin: onPin, reset: onReset, paste: layer.clipped ? () => layer.paste() : null, tree: marks.tree, clear: marks.clear }, pinned)];
-  return <ContextMenu x={spot.x} y={spot.y} label="图表" onClose={onClose} items={items.toSpliced(-2, 0, ...branch('look', '换外观模板', '存下现在的外观'), ...branch('indicators', '换指标模板', '存下这张图的指标'))} />;
+  return <ContextMenu x={spot.x} y={spot.y} label="图表" onClose={onClose} items={items.toSpliced(-2, 0, ...branch('look', '换外观模板', '存下现在的外观'), ...branch('indicators', '换指标布局', '存下这张图的指标'))} />;
 }

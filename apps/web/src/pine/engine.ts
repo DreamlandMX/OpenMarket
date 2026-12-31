@@ -118,8 +118,8 @@ export class ScriptEngine {
   }
   /** 别的窗口换了开关。只动变了的那几个，其余的不重算 */
   adopt(uses: Uses) {
-    const was = this.#uses ?? {}; this.#uses = uses; if (!this.#state.ready) return; const on = this.#state.scripts.filter(s => s.on); this.#view();
-    for (const s of on) if (!(s.id in uses)) this.#stop(s.id);
+    const was = this.#uses ?? {}; this.#uses = uses; if (!this.#state.ready) return; const on = this.#state.scripts.filter(s => s.on); this.#view(); this.#fit(); const left = this.#uses;
+    for (const s of on) if (!(s.id in left)) this.#stop(s.id);
     for (const s of this.#state.scripts) if (s.on) { if (!on.some(x => x.id === s.id)) this.#start(s.id, 'restart'); else if (was[s.id] !== s.hidden) this.#show(s.id); }
   }
   async load() {

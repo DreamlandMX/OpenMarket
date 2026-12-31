@@ -235,6 +235,8 @@ export async function buildApp(market: Market, store: Store, webDir?: string, al
       return reply.code(502).send({ error: '读取超时或网络不可用，请稍后重试' });
     }
   });
+  /** 自选里有过的。撤销删除时，已经下架的品种也要能放回来 */
+  const seen = new Set<string>(), noted = () => { for (const s of store.watched()) seen.add(s); };
   app.get('/api/watchlists', () => store.watchlists());
   app.put<{ Params: { id: string }; Body: unknown }>('/api/watchlists/:id', { bodyLimit: 5 * 1024 * 1024 }, async (req, reply) => {
     const { id } = req.params, { name, items } = (req.body ?? {}) as Partial<WatchList>, others = store.watchlists().filter(l => l.id !== id), old = new Set(store.watched());
@@ -243,15 +245,15 @@ export async function buildApp(market: Market, store: Store, webDir?: string, al
     if (others.some(l => l.name === name)) return bad(`已经有一张叫“${name}”的自选表`);
     if (others.length >= MAX_LISTS) return bad(`最多 ${MAX_LISTS} 张自选表`);
     // 已下架的旧品种可以留着，新加的必须存在。以 # 开头的是分组标题。
-    const ok = (s: string) => s.startsWith('#') ? validSection(s) : isExternalRow(s) || old.has(s) || market.has(s);
+    const ok = (s: string) => s.startsWith('#') ? validSection(s) : isExternalRow(s) || old.has(s) || seen.has(s) || market.has(s);
     if (!Array.isArray(items) || new Set(items).size !== items.length || !items.every(s => typeof s === 'string' && ok(s))) return bad('自选列表无效');
     if (items.length > MAX_LIST_ITEMS) return bad(`一张自选表最多 ${MAX_LIST_ITEMS} 行`);
-    store.setWatchlist({ id, name, items }); alerts?.listed();
+    noted(); store.setWatchlist({ id, name, items }); alerts?.listed();
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/watchlists/:id', async (req, reply) => {
     if (!store.watchlists().some(l => l.id !== req.params.id)) return reply.code(400).send({ error: '至少要留一张自选表' });
-    store.deleteWatchlist(req.params.id); alerts?.listed();
+    noted(); store.deleteWatchlist(req.params.id); alerts?.listed();
     return { ok: true };
   });
   app.get('/api/flags', () => store.flags());

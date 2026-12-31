@@ -38,7 +38,7 @@ export function commandList(c: Context): Command[] {
     ...(Object.keys(SCALES) as Scale[]).map((k): Command => ({ id: `scale:${k}`, group: '价格轴', name: SCALES[k], ...(keyText(k) && { key: keyText(k)! }), on: view.scale === k, run: () => c.onScale(k) })),
     ...(Object.keys(LAYOUTS) as Layout[]).map((l): Command => ({ id: `layout:${l}`, group: `${LAYOUTS[l].count} 张图`, name: LAYOUTS[l].name, alias: '布局 多图', on: grid.layout === l, run: () => c.onLayout(l) })),
     ...SYNCS.map(([k, name]): Command => ({ id: `sync:${k}`, group: '几张图一起变', name: `同步${name}`, on: grid.sync[k], run: () => c.onSync({ [k]: !grid.sync[k] }) })),
-    ...c.templates.filter(t => t.kind !== 'look' && t.kind !== 'drawstyle').map((t): Command => ({ id: `tpl:${t.id}`, group: t.kind === 'layout' ? '保存的布局' : '指标模板', name: t.name, run: () => c.onTemplate(t) })),
+    ...c.templates.filter(t => t.kind !== 'look' && t.kind !== 'drawstyle').map((t): Command => ({ id: `tpl:${t.id}`, group: t.kind === 'layout' ? '保存的布局' : '指标布局', name: t.name, run: () => c.onTemplate(t) })),
     ...LOOKS.map(([k, name]): Command => ({ id: `look:${k}`, group: '设置', name, on: view.look[k], run: () => c.set({ look: { ...view.look, [k]: !view.look[k] } }) })),
   ];
 }

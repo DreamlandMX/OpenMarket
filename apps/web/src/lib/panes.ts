@@ -23,8 +23,8 @@ export const MAX_CHARTS = 16;
 
 /** 一格图自己的设置 */
 export interface PaneView { symbol: SymbolId; interval: Interval; type: ChartType; scale: Scale; /** 价格轴上下翻转 */ flip: boolean; /** 价格轴只按 K 线留地方 */ only: boolean; /** 锁定的价格和时间比例 */ lock: number | null }
-export interface Pane extends PaneView { items: Added[]; folded: boolean; compare: Compared[]; /** 开着的脚本。null 是升级前只有一格时的，开关存在后台 */ scripts: Uses | null; /** 图上的指标全部先不显示 */ veil?: true; /** 指标和脚本只在哪些周期显示，没列的都显示 */ frames?: Readonly<Record<string, string>>; /** 格子的次序、收起和并进 K 线图的 */ stack?: Stacking }
-export interface Sync { cross: boolean; symbol: boolean; interval: boolean; /** 跳到某一天时几张图一起跳 */ date: boolean; /** 左右移动和缩放 */ time: boolean; /** 一起回放 */ replay: boolean }
+export interface Pane extends PaneView { items: Added[]; folded: boolean; compare: Compared[]; /** 开着的脚本。null 是升级前只有一格时的，开关存在后台 */ scripts: Uses | null; /** 图上的指标全部先不显示 */ veil?: true; /** 指标和脚本只在哪些周期显示，没列的都显示 */ frames?: Readonly<Record<string, string>>; /** 格子的次序、收起和并进 K 线图的 */ stack?: Stacking; /** 用的是哪个存好的指标布局，改了一起变 */ set?: string }
+export interface Sync { cross: boolean; symbol: boolean; interval: boolean; /** 跳到某一天时几张图一起跳 */ date: boolean; /** 左右移动和缩放 */ time: boolean; /** 一起回放 */ replay: boolean; /** 用同一套指标和脚本 */ items: boolean }
 /** 换成格子少的布局时，多出来的格子留着，换回来还在 */
 export interface Grid { layout: Layout; active: number; panes: Pane[]; sync: Sync; /** 左边和上边占几成 */ x: number; y: number; /** 三列（行）以上时每列（行）占几成，没调过就平分 */ xs?: number[]; ys?: number[] }
 
@@ -73,14 +73,17 @@ export function change(g: Grid, at: number, v: Partial<Pane>): Grid {
 /** 换布局。新的格子照着选中的那格来，只带成交量，不带脚本 */
 export function arrange(g: Grid, layout: Layout): Grid {
   const { count } = LAYOUTS[layout], from = g.panes[g.active]!, panes = [...g.panes];
-  while (panes.length < count) panes.push({ ...paneOf(from), items: parse(null).items, folded: false, compare: [], scripts: {} });
+  while (panes.length < count) panes.push({ ...paneOf(from), items: parse(null).items, folded: false, compare: [], scripts: {}, ...(g.sync.items && from.set && { set: from.set }) });
   const { xs: _, ys: __, ...rest } = g, next: Grid = { ...rest, layout, panes, active: Math.min(g.active, count - 1) };
   // 选中的那格要被收起来时，把它换到前面
   if (g.active >= count) { [panes[next.active], panes[g.active]] = [panes[g.active]!, panes[next.active]!]; }
   return align(next);
 }
 /** 刚打开同步时，马上和选中的那格对齐 */
-export function align(g: Grid): Grid { const p = g.panes[g.active]!; return change(g, g.active, { symbol: p.symbol, interval: p.interval }); }
+export function align(g: Grid): Grid { const p = g.panes[g.active]!, next = change(g, g.active, { symbol: p.symbol, interval: p.interval }); return g.sync.items ? putSet(next, p.set) : next; }
+const withSet = ({ set: _, ...p }: Pane, set: string | undefined): Pane => ({ ...p, ...(set && { set }) });
+/** 选中的那张用上一个指标布局，没有 id 是不再跟着变。几张图的指标一起变时，看得见的都换；every 是全部都换 */
+export const putSet = (g: Grid, set: string | undefined, every = false): Grid => ({ ...g, panes: g.panes.map((p, n) => p.set !== set && (every || n === g.active || g.sync.items && n < LAYOUTS[g.layout].count) ? withSet(p, set) : p) });
 
 export const isRatio = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const isUses = (v: unknown): v is Uses => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(x => typeof x === 'boolean');
@@ -92,15 +95,15 @@ function extras(p: any): Pick<Pane, 'frames' | 'stack'> {
 }
 /** 没存过时，原来的单图设置就是第一格 */
 export function parseGrid(raw: string | null, view: PaneView, old: IndicatorSettings): Grid {
-  const first: Grid = { layout: 'one', active: 0, panes: [{ ...paneOf(view), items: old.items, folded: old.folded, compare: [], scripts: null }], sync: { cross: true, symbol: false, interval: false, date: false, time: false, replay: true }, x: 0.5, y: 0.5 };
+  const first: Grid = { layout: 'one', active: 0, panes: [{ ...paneOf(view), items: old.items, folded: old.folded, compare: [], scripts: null }], sync: { cross: true, symbol: false, interval: false, date: false, time: false, replay: true, items: false }, x: 0.5, y: 0.5 };
   try {
     const v = JSON.parse(raw ?? 'null'); if (!Array.isArray(v?.panes) || !v.panes.length) return first;
     const panes = v.panes.slice(0, MAX_CHARTS).map((p: any): Pane => {
       const { items, folded } = parse(JSON.stringify({ items: p?.items, folded: p?.folded }));
       const symbol = typeof p?.symbol === 'string' ? p.symbol : view.symbol;
-      return { symbol, interval: isInterval(p?.interval) ? p.interval : view.interval, type: Object.hasOwn(CHART_TYPES, p?.type) ? p.type : view.type, scale: Object.hasOwn(SCALES, p?.scale) ? p.scale : 'normal', flip: p?.flip === true, only: p?.only === true, lock: isRatio(p?.lock) ? p.lock : null, items, folded, compare: parseCompared(p?.compare, symbol), ...(p?.veil === true && { veil: true as const }), scripts: isUses(p?.scripts) ? p.scripts : p?.scripts === null ? null : {}, ...extras(p) };
+      return { symbol, interval: isInterval(p?.interval) ? p.interval : view.interval, type: Object.hasOwn(CHART_TYPES, p?.type) ? p.type : view.type, scale: Object.hasOwn(SCALES, p?.scale) ? p.scale : 'normal', flip: p?.flip === true, only: p?.only === true, lock: isRatio(p?.lock) ? p.lock : null, items, folded, compare: parseCompared(p?.compare, symbol), ...(p?.veil === true && { veil: true as const }), scripts: isUses(p?.scripts) ? p.scripts : p?.scripts === null ? null : {}, ...extras(p), ...(typeof p?.set === 'string' && p.set && { set: p.set }) };
     });
     const layout: Layout = Object.hasOwn(LAYOUTS, v.layout) && LAYOUTS[v.layout as Layout].count <= panes.length ? v.layout : 'one', size = (n: unknown) => typeof n === 'number' && Number.isFinite(n) ? share(n) : 0.5;
-    return { layout, panes, active: Number.isInteger(v.active) && v.active >= 0 && v.active < LAYOUTS[layout].count ? v.active : 0, sync: { cross: v.sync?.cross !== false, symbol: v.sync?.symbol === true, interval: v.sync?.interval === true, date: v.sync?.date === true, time: v.sync?.time === true, replay: v.sync?.replay !== false }, x: size(v.x), y: size(v.y), ...(isTracks(v.xs, LAYOUTS[layout].cols) && { xs: v.xs }), ...(isTracks(v.ys, LAYOUTS[layout].rows) && { ys: v.ys }) };
+    return { layout, panes, active: Number.isInteger(v.active) && v.active >= 0 && v.active < LAYOUTS[layout].count ? v.active : 0, sync: { cross: v.sync?.cross !== false, symbol: v.sync?.symbol === true, interval: v.sync?.interval === true, date: v.sync?.date === true, time: v.sync?.time === true, replay: v.sync?.replay !== false, items: v.sync?.items === true }, x: size(v.x), y: size(v.y), ...(isTracks(v.xs, LAYOUTS[layout].cols) && { xs: v.xs }), ...(isTracks(v.ys, LAYOUTS[layout].rows) && { ys: v.ys }) };
   } catch { return first; }
 }
