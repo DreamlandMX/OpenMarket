@@ -11,6 +11,14 @@ import { CoinbaseFutures } from './providers/coinbasef.ts';
 import { Okx } from './providers/okx.ts';
 import { Bybit } from './providers/bybit.ts';
 import { Cboe } from './providers/cboe.ts';
+import { Stocks } from './providers/stocks.ts';
+import { Keys } from './providers/keys.ts';
+import { Cme } from './providers/cme.ts';
+import { Oanda } from './providers/oanda.ts';
+import { Kraken } from './providers/kraken.ts';
+import { Gemini } from './providers/gemini.ts';
+import { Htx } from './providers/htx.ts';
+import { Deribit } from './providers/deribit.ts';
 import { Gate } from './providers/gate.ts';
 import { Mexc } from './providers/mexc.ts';
 import { Hyperliquid } from './providers/hyperliquid.ts';
@@ -50,10 +58,12 @@ const env = process.env;
 const port = Number(env.OM_PORT ?? 4310);
 
 mkdirSync(DATA, { recursive: true });
-const db = env.OM_DB ?? join(DATA, 'openmarket.db'), auto = join(dirname(db), 'backup', 'auto'), store = openStore(db, auto), backups = new Backups(store, auto), net = new Net(join(dirname(db), 'proxy.json'), env.OM_PROXY);
+const db = env.OM_DB ?? join(DATA, 'openmarket.db'), auto = join(dirname(db), 'backup', 'auto'), store = openStore(db, auto), backups = new Backups(store, auto), net = new Net(join(dirname(db), 'proxy.json'), env.OM_PROXY), keys = new Keys(join(dirname(db), 'stocks.json'), { now: clock.now, base: env.OM_KEYS }), stocks = new Stocks(keys, join(DATA, 'stocks'));
 const market = new Market(store, [new Bitget(env.OM_BITGET_REST, env.OM_BITGET_WS), new Hyperliquid(env.OM_HL_REST, env.OM_HL_WS), new Binance(env.OM_BINANCE_REST, env.OM_BINANCE_WS),
   // 前面几家没有的品种，按这个先后补。币安合约和 Bybit 在有的国家和地区连不上，那里就没有
-  new BinanceFutures(env.OM_BINANCEF_REST, env.OM_BINANCEF_WS), new Bybit(env.OM_BYBIT_REST, env.OM_BYBIT_WS), new Mexc(env.OM_MEXC_REST, env.OM_MEXC_WS), new Gate(env.OM_GATE_REST, env.OM_GATE_WS), new Okx(env.OM_OKX_REST, env.OM_OKX_WS), new Coinbase(env.OM_COINBASE_REST, env.OM_COINBASE_WS), new CoinbaseFutures(env.OM_COINBASEF_REST, env.OM_COINBASEF_WS), new Cboe(env.OM_CBOE)], clock.now);
+  new BinanceFutures(env.OM_BINANCEF_REST, env.OM_BINANCEF_WS), new Bybit(env.OM_BYBIT_REST, env.OM_BYBIT_WS), new Mexc(env.OM_MEXC_REST, env.OM_MEXC_WS), new Gate(env.OM_GATE_REST, env.OM_GATE_WS), new Okx(env.OM_OKX_REST, env.OM_OKX_WS), new Coinbase(env.OM_COINBASE_REST, env.OM_COINBASE_WS), new CoinbaseFutures(env.OM_COINBASEF_REST, env.OM_COINBASEF_WS), new Cboe(env.OM_CBOE), new Kraken(env.OM_KRAKEN_REST, env.OM_KRAKEN_WS), new Gemini(env.OM_GEMINI_REST, env.OM_GEMINI_WS), new Htx(env.OM_HTX_REST, env.OM_HTX_WS), new Deribit(env.OM_DERIBIT_REST, env.OM_DERIBIT_WS),
+  // 要自己填密钥的
+  stocks, new Cme(keys, join(DATA, 'stocks')), new Oanda(keys)], clock.now);
 const down = new Map<string, number>(); market.onStatus((p, s) => { const at = down.get(p); if (s === 'live') { if (at) console.info(`行情恢复 ${p}，断了 ${Math.round((Date.now() - at) / 1000)} 秒`); down.delete(p); } else if (!at) { down.set(p, Date.now()); console.warn(`行情中断 ${p}（${s === 'stale' ? '连着但没有回应' : '连接断开'}）`); } });
 const caps = new CapFeed(join(DATA, 'caps.json'), env.OM_COINGECKO);
 const companies = new Companies(env.OM_COMPANY ?? join(DATA, 'company'));
@@ -66,11 +76,11 @@ const tell = desktop(), alerts = new Alerts(store, market, /* 通知跟着界面
 // 软件外壳启动的才有这条通道
 const updates = new Updates(m => process.send?.(m)); process.on('message', m => { updates.hear(m); net.hear(m); });
 const images = new Images(join(dirname(db), 'images')), pusher = new Pusher(store, { words: (s, lang) => lang === 'en' ? sayLines(en, s) : spanWords(s), changed: () => sync.touch() }), sync: Sync = new Sync({ store, kind: 'pc', alerts, has: s => market.has(s), extra: () => pusher.heard(), ready: () => pusher.ready() }, { images, backup: () => backups.save() });
-const app = await buildApp(market, store, WEB, alerts, new Icons(env.OM_ICONS ?? join(DATA, 'icons')), companies, backups, images, { scripts, payouts, ipos: new Ipos(join(DATA, 'ipo.json')), econ, rates: new Rates(), outside, words, disk: new Disk(store, market, dirname(db)), updates, sync, pusher, net, recovered: { get: () => readRecovered(dirname(db)), drop: () => dropRecovered(dirname(db)) }, broken: e => { if (!isBroken(e)) return; markHurt(db); /* 外壳会重新启动它，启动时就换好了 */ if (env.OM_PARENT) setTimeout(() => process.exit(1), 300); } });
+const app = await buildApp(market, store, WEB, alerts, new Icons(env.OM_ICONS ?? join(DATA, 'icons')), companies, backups, images, { scripts, payouts, ipos: new Ipos(join(DATA, 'ipo.json')), econ, rates: new Rates(), outside, words, disk: new Disk(store, market, dirname(db)), updates, sync, pusher, net, stocks, keys, recovered: { get: () => readRecovered(dirname(db)), drop: () => dropRecovered(dirname(db)) }, broken: e => { if (!isBroken(e)) return; markHurt(db); /* 外壳会重新启动它，启动时就换好了 */ if (env.OM_PARENT) setTimeout(() => process.exit(1), 300); } });
 const feeds = new Feeds(store, { phone: () => sync.phone, instrument: id => market.instrument(id), changed: () => sync.touch(), ask: async (method, url, body) => { const r = await app.inject({ method, url, headers: { host: `127.0.0.1:${port}` }, ...(body !== undefined && { payload: body as object }) }); if (r.statusCode !== 200) throw new Error(String(r.statusCode)); return r.json(); } });
 /** 自选里的美股，预计公布财报的前一天说一声。每家每次只说一回 */
 const dues = async () => {
-  if (!store.remind().earn) return; const ids = [...new Set(store.watchlists().flatMap(l => l.items))].slice(0, 400), list = ids.flatMap(id => { const i = market.instrument(id); return i && i.kind === 'stock-perp' ? [i] : []; }); if (!list.length) return;
+  if (!store.remind().earn) return; const ids = [...new Set(store.watchlists().flatMap(l => l.items))].slice(0, 400), list = ids.flatMap(id => { const i = market.instrument(id); return i && i.kind.startsWith('stock') ? [i] : []; }); if (!list.length) return;
   const { rows } = await companies.earnings(list), now = Date.now(), told = store.reportsTold(), soon = new Map<string, string>();
   for (const i of list) { const e = rows[i.id], next = e && earningDates(e, now).next, key = `${i.underlying} ${next}`; if (!next || told.includes(key) || soon.has(key)) continue; const left = Date.parse(`${next}T00:00:00Z`) - now; if (left <= 30 * 36e5 && left > -12 * 36e5) soon.set(key, i.code); }
   if (!soon.size) return; store.tellReports([...told, ...soon.keys()]); const title = `快公布财报了：${[...soon.values()].join('、')}`.slice(0, 200), text = '日期是按去年同一季推算的，可能差几天，以公司公告为准。'; void alerts.announce(title, text); pusher.send({ title, text, time: now }); outside.send({ title: words(title), text: words(text), time: now }, store.remind().away);

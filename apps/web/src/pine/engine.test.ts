@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('klinecharts', () => ({ registerIndicator() {}, registerYAxis() {} }));
 import type { Chart } from 'klinecharts';
 import type { Candle, Instrument, Script } from '@om/shared';
-import { ScriptEngine, TIMEOUT, type Port } from './engine.ts';
+import { LIFE, NAP, ScriptEngine, TIMEOUT, type Port } from './engine.ts';
+import { still } from './still.ts';
 import { ScriptShelf, type ScriptApi } from './shelf.ts';
 import { rangeOf } from './layer.ts';
 import { bindInputs } from './convert.ts';
@@ -257,4 +258,69 @@ it('窗口收起来时不跟着行情重算，回来马上补一次', async () =
     page.hidden = false; page.dispatchEvent(new Event('visibilitychange')); expect(p.sent.length).toBe(n + 1); e.quit();
   } finally { vi.unstubAllGlobals(); }
 });
+it('窗口藏着时算完，期间来了行情也不接着算；策略露出来后，没有新收盘就不重算', async () => {
+  const MIN = 60_000, N = 3000, all = Array.from({ length: N }, (_, i) => ({ time: i * MIN, open: 1, high: 1, low: 1, close: 1, volume: 1 })), page = Object.assign(new EventTarget(), { hidden: false }); vi.stubGlobal('document', page);
+  const turn = (hidden: boolean) => { page.hidden = hidden; page.dispatchEvent(new Event('visibilitychange')); };
+  vi.setSystemTime(N * MIN - 30_000); times = all.slice(-1000).map(c => c.time);
+  api.page.mockImplementation(async (_s: string, _i: string, to = Infinity, _a: unknown, limit = 1000) => { const c = all.filter(x => x.time < to).slice(-limit); return { candles: c, hasMore: c[0]!.time > 0 }; });
+  try {
+    for (const source of ['indicator("i")', 'strategy("t")']) {
+      const e = new ScriptEngine(shelf, () => '#000', () => { const p = new Fake(); ports.push(p); return p; }); e.attach(chart); e.market([A]); await e.load(); e.put(script('a', { source })); e.feed(A, '1m'); for (let i = 0; i < 10; i++) await flush();
+      const p = ports.at(-1)!, own = source.startsWith('s') ? test() : RESULT, now = Date.now(); for (let last = 0; last !== p.sent.length;) { last = p.sent.length; p.done(own); await flush(); } e.put(script('a', { source, inputs: { n: 1 } })); expect(e.state().runs.a!.result).toBeDefined(); const n = p.sent.length;
+      // 正在算的时候窗口藏起来，又来了行情
+      turn(true); e.feed(A, '1m'); p.done(own); await flush(); for (let i = 0; i < 5; i++) { e.feed(A, '1m'); vi.advanceTimersByTime(1000); } expect(p.sent.length, source).toBe(n);
+      vi.setSystemTime(now); turn(false); vi.advanceTimersByTime(1000); expect(p.sent.length, source).toBe(own.strategy || source.startsWith('s') ? n : n + 1);
+      if (source.startsWith('s')) { // 藏着时收了一根：露出来补一次，只补一次
+        turn(true); e.feed(A, '1m'); vi.setSystemTime(N * MIN + 11_000); turn(false); vi.advanceTimersByTime(3000); expect(p.sent).toHaveLength(n + 1); p.done(own); vi.advanceTimersByTime(3000); expect(p.sent).toHaveLength(n + 1);
+        // 藏起来时改了参数，再显示要重算
+        const s = e.state().scripts[0]!; e.put({ ...s, hidden: true }); e.put({ ...s, hidden: true, inputs: { n: 2 } }); e.put({ ...s, hidden: false, inputs: { n: 2 } }); expect(p.sent).toHaveLength(n + 2);
+      }
+      e.quit(); vi.setSystemTime(now);
+    }
+  } finally { vi.unstubAllGlobals(); }
+});
 it('隐藏时改了代码，旧图不留着', async () => { feed(); await flush(); ports[0]!.done(); engine.put(script('a', { hidden: true })); engine.put(script('a', { hidden: true, source: 'new' })); expect(run().result).toBeUndefined(); engine.put(script('a', { source: 'new' })); expect(ports.at(-1)!.last.source).toBe('new'); });
+const fresh = async (uses: Record<string, boolean> = { a: false }, away = false) => { const e = new ScriptEngine(shelf, () => '#000', () => { const p = new Fake(); ports.push(p); return p; }); e.restore(uses); e.attach(chart); e.market([A]); e.away(away); await e.load(); return e; };
+const settle = async (p: Fake) => { for (let i = 0; i < 4; i++) { await flush(); if (p.last && !p.dead) p.done(); } };
+it('没在看的标签页：预先打开时不算脚本，看过的两分钟后关线程，图留着，回来接着算', async () => {
+  const e = await fresh({ a: false }, true); e.feed(A, '1m'); await flush(); vi.advanceTimersByTime(NAP * 2); expect(ports).toHaveLength(0); expect(e.state().runs.a?.busy).toBeFalsy();
+  e.away(false); expect(ports).toHaveLength(1); const p = ports[0]!; await settle(p); expect(e.state().runs.a!.result).toBeTruthy();
+  e.away(true); const n = p.sent.length; for (let i = 0; i < 5; i++) { e.feed(A, '1m'); vi.advanceTimersByTime(10_000); } expect(p.sent).toHaveLength(n); expect(p.dead).toBe(false);
+  vi.advanceTimersByTime(NAP); expect(p.dead).toBe(true); expect(e.state().runs.a!.result).toBeTruthy();
+  e.away(false); expect(ports).toHaveLength(2); expect(ports[1]!.last.source).toBe('s'); expect(e.state().runs.a!.result).toBeTruthy(); ports[1]!.done(); expect(e.state().runs.a!.busy).toBe(false); e.quit();
+});
+it('总开关关着时一个脚本也不算，点了再算，先藏起来的不算', async () => {
+  const two = { a: false, b: false }; shelf.scripts = [script('a'), script('b')]; still.set(true);
+  try {
+    const e = await fresh(two), off = e.hold('a'); expect(still.wanted()).toBe(false); e.feed(A, '1m'); await flush(); vi.advanceTimersByTime(60_000); for (let i = 0; i < 3; i++) e.feed(A, '1m'); await flush();
+    expect(ports).toHaveLength(0); expect(still.wanted()).toBe(true); expect(e.state().runs.a?.busy).toBeFalsy(); off();
+    e.put({ ...e.state().scripts.find(s => s.id === 'b')!, hidden: true }); still.set(false); expect(still.wanted()).toBe(false); await flush(); expect(ports).toHaveLength(1); await settle(ports[0]!); expect(e.state().runs.a!.result).toBeTruthy(); expect(e.state().runs.b?.result).toBeUndefined(); e.quit();
+  } finally { still.set(false); }
+});
+it('没在看的标签页和藏着的脚本，不算被总开关拦下', async () => { still.set(true); try { const e = await fresh({ a: true }); e.feed(A, '1m'); await flush(); const f = await fresh({ a: false }, true); f.feed(A, '1m'); await flush(); expect(still.wanted()).toBe(false); e.quit(); f.quit(); } finally { still.set(false); } });
+it('两分钟内切回来，线程还在，不用重开', async () => {
+  const e = await fresh(); e.feed(A, '1m'); const p = ports[0]!; await settle(p); e.away(true); e.feed(A, '1m'); vi.advanceTimersByTime(NAP - 30_000); e.away(false); expect(p.dead).toBe(false); expect(ports).toHaveLength(1); expect(e.state().runs.a!.busy).toBe(false); expect(p.sent.at(-1)!.type).toBe('run'); e.quit();
+});
+it('回放着的、别处在用的，没在看也不关', async () => {
+  const e = await fresh(); e.feed(A, '1m', undefined, true); const p = ports[0]!; await settle(p); e.away(true); vi.advanceTimersByTime(NAP * 3); expect(p.dead).toBe(false); e.quit();
+  const f = await fresh(), off = f.hold('a'); f.feed(A, '1m'); const q = ports.at(-1)!; await settle(q); f.away(true); vi.advanceTimersByTime(NAP * 3); expect(q.dead).toBe(false); off(); vi.advanceTimersByTime(NAP + 40_000); expect(q.dead).toBe(true); f.quit();
+});
+it('窗口收起来两分钟后关线程，露出来再接着算', async () => {
+  const page = Object.assign(new EventTarget(), { hidden: false }); vi.stubGlobal('document', page);
+  try {
+    const e = await fresh(); e.feed(A, '1m'); const p = ports[0]!; await settle(p); page.hidden = true; e.feed(A, '1m'); vi.advanceTimersByTime(NAP + 40_000); expect(p.dead).toBe(true);
+    page.hidden = false; page.dispatchEvent(new Event('visibilitychange')); expect(ports).toHaveLength(2); e.quit();
+  } finally { vi.unstubAllGlobals(); }
+});
+it('同时最多算三个，算完一个再上一个；等行情的让出位子，人在等的排前面', async () => {
+  const ids = ['a', 'b', 'c', 'd', 'e'], uses = Object.fromEntries(ids.map(id => [id, false])); api.load.mockResolvedValue(ids.map(id => script(id, { source: id }))); shelf = new ScriptShelf(api as unknown as ScriptApi); const e = await fresh(uses), src = () => ports.map(p => p.last.source);
+  e.feed(A, '1m'); expect(src()).toEqual(['a', 'b', 'c']); expect(e.state().runs.e!.busy).toBe(true); vi.advanceTimersByTime(TIMEOUT - 100); expect(e.state().runs.e!.error).toBeUndefined();
+  api.page.mockReturnValue(new Promise(() => {})); ports[0]!.say({ type: 'need', id: ports[0]!.last.id, key: 1, ticker: 'BTC', timeframe: '60' }); await flush(); expect(src()).toEqual(['a', 'b', 'c', 'd']);
+  e.put({ ...e.state().scripts[4]!, on: false }); ports[1]!.done(); expect(src()).toHaveLength(4); expect(e.state().runs.e).toBeUndefined(); e.quit(); expect(ports.every(p => p.dead)).toBe(true);
+  const f = await fresh(uses); f.feed(A, '1m'); expect(ports).toHaveLength(7); f.quit();
+});
+it('开久了换新线程；什么都没留着又要等很久的，算完就关；截到哪根要告诉新线程', async () => {
+  const e = await fresh(); e.feed(A, '1m'); const p = ports[0]!; await settle(p); p.say({ type: 'done', id: -1, ms: 1, result: RESULT }); vi.advanceTimersByTime(LIFE + 30_000); expect(p.dead).toBe(true); expect(e.state().runs.a!.result).toBeTruthy();
+  e.feed(A, '1m'); vi.advanceTimersByTime(3000); const q = ports[1]!; expect(q.dead).toBe(false); q.say({ type: 'done', id: q.last.id, ms: 4000, result: RESULT, kept: false, cut: { from: 60_000, brief: false } }); expect(q.dead).toBe(true);
+  e.feed(A, '1m'); vi.advanceTimersByTime(16_100); const r = ports[2]!; expect(r.last.cut).toEqual({ from: 60_000, brief: false }); r.done(); e.put({ ...e.state().scripts[0]!, inputs: { n: 9 } }); expect(ports.at(-1)!.last.cut).toBeUndefined(); e.quit();
+});

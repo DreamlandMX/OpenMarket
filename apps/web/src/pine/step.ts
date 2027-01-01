@@ -16,32 +16,40 @@ const Base = PineTS as unknown as new (source: object, ticker: string, timeframe
  * PineTS 自己的存档只记变量指向谁，不记里面的内容，数组和矩阵会在每次报价时重复追加，所以不能用它的。
  */
 export function capture(root: object, skip: Iterable<unknown>): () => void {
-  const seen = new Set<unknown>(skip), todo: object[] = [root], undo: (() => void)[] = [];
+  const seen = new Set<unknown>(skip), todo: object[] = [root], shapes = new Map<string, Shape>(), objs: object[] = [], notes: Note[] = [], vals: unknown[] = [];
   const visit = (v: unknown) => { if (typeof v === 'object' && v !== null && !seen.has(v)) { seen.add(v); todo.push(v); } };
   seen.add(root);
   for (let o = todo.pop(); o; o = todo.pop()) {
     if (ArrayBuffer.isView(o) || o instanceof Date) continue;
-    if (Array.isArray(o)) {
-      const list = o, was = o.slice(); was.forEach(visit);
-      undo.push(() => { list.length = was.length; for (let i = 0; i < was.length; i++) if (!Object.is(list[i], was[i])) list[i] = was[i]; });
-    } else if (o instanceof Map) {
-      const map = o, was = [...o]; for (const [k, v] of was) { visit(k); visit(v); }
-      undo.push(() => { map.clear(); for (const [k, v] of was) map.set(k, v); });
-    } else if (o instanceof Set) {
-      const set = o, was = [...o]; was.forEach(visit);
-      undo.push(() => { set.clear(); for (const v of was) set.add(v); });
-    } else {
-      const it = o as Record<string, unknown>, all = Object.keys(it), known = new Set(all);
+    objs.push(o);
+    if (Array.isArray(o)) { const was = o.slice(); was.forEach(visit); notes.push(was); }
+    else if (o instanceof Map) { const was = [...o]; for (const [k, v] of was) { visit(k); visit(v); } notes.push(was); }
+    else if (o instanceof Set) { const was = [...o]; was.forEach(visit); notes.push(was); }
+    else {
       // 现算的属性和只读属性没有状态，不用管
-      const keys = all.filter(k => Object.getOwnPropertyDescriptor(it, k)!.writable), was = keys.map(k => it[k]); was.forEach(visit);
-      undo.push(() => {
-        for (const k of Object.keys(it)) if (!known.has(k)) delete it[k];
-        keys.forEach((k, i) => { if (!Object.is(it[k], was[i])) it[k] = was[i]; });
-      });
+      const it = o as Record<string, unknown>, all = Object.keys(it), fixed = all.filter(k => !Object.getOwnPropertyDescriptor(it, k)!.writable), name = `${all.join('\u0001')}\u0002${fixed.join('\u0001')}`;
+      let s = shapes.get(name); if (!s) shapes.set(name, s = { all: new Set(all), keys: fixed.length ? all.filter(k => !fixed.includes(k)) : all });
+      notes.push(s); for (const k of s.keys) { const v = it[k]; vals.push(v); visit(v); }
     }
   }
-  return () => { for (const f of undo) f(); };
+  return undoer(objs, notes, vals);
 }
+/** 属性名都一样的对象有几十万个，名字只记一份 */
+interface Shape { all: ReadonlySet<string>; keys: readonly string[] }
+type Note = Shape | unknown[];
+/** 单独写在外面，不然上面收集时用的东西会跟着一起留在内存里 */
+const undoer = (objs: object[], notes: Note[], vals: unknown[]) => () => {
+  let at = 0;
+  for (let n = 0; n < objs.length; n++) {
+    const o = objs[n]!, was = notes[n]!;
+    if (!Array.isArray(was)) {
+      const it = o as Record<string, unknown>; for (const k of Object.keys(it)) if (!was.all.has(k)) delete it[k];
+      for (const k of was.keys) { const v = vals[at++]; if (!Object.is(it[k], v)) it[k] = v; }
+    } else if (Array.isArray(o)) { o.length = was.length; for (let i = 0; i < was.length; i++) if (!Object.is(o[i], was[i])) o[i] = was[i]; }
+    else if (o instanceof Map) { o.clear(); for (const [k, v] of was as [unknown, unknown][]) o.set(k, v); }
+    else { const set = o as Set<unknown>; set.clear(); for (const v of was) set.add(v); }
+  }
+};
 
 interface Text { tostring(v: unknown, format?: unknown): string }
 const dotted = new WeakSet<object>();
@@ -56,7 +64,7 @@ function keepDot(str: Text) {
 }
 /** 照现在的速度算不完，keep 是大约能算完的根数 */
 export class TooMuch extends Error { readonly keep: number; constructor(keep: number) { super('TOO_MUCH'); this.keep = keep; } }
-export interface Limits { /** 全部 K 线最多算多久 */ budget: number; /** 超过这么久才存档，以后只更新最后一根 */ slow: number; step: (done: number) => void; /** 换成直达写法来提速。测试里关掉，用来核对结果 */ quick: boolean; /** 不算用不到的跨周期表达式 */ lazy?: boolean; /** 不存没人读的历史。main 是图上这一遍，side 是别的周期 */ trim?: { main: boolean; side: boolean }; /** 记下每根 K 线触发的提醒 */ alerts?: boolean; /** 找出策略在最后一根 K 线上的买卖信号 */ orders?: boolean }
+export interface Limits { /** 全部 K 线最多算多久 */ budget: number; /** 超过这么久才存档，以后只更新最后一根 */ slow: number; step: (done: number) => void; /** 换成直达写法来提速。测试里关掉，用来核对结果 */ quick: boolean; /** 不算用不到的跨周期表达式 */ lazy?: boolean; /** 脚本写明别的周期要多少根时照办 */ full?: boolean; /** 不存没人读的历史。main 是图上这一遍，side 是别的周期 */ trim?: { main: boolean; side: boolean }; /** 记下每根 K 线触发的提醒 */ alerts?: boolean; /** 找出策略在最后一根 K 线上的买卖信号 */ orders?: boolean }
 const MIN = 50, SETTLE = 2000, /** 策略算不完就什么都没有，看久一点再下结论 */ SURE = 15_000;
 
 /** 一根一根地算：报告进度，估计算不完就提前停下 */
@@ -66,14 +74,14 @@ export class Stepper extends Base {
   constructor(source: object, ticker: string, timeframe: string, count: number, limits: Limits) { super(source, ticker, timeframe, count); this.#limits = limits; this.#count = count; this.setImportResolver(resolver); if (limits.alerts) this.setAlertMode('all'); }
   /** 小周期的数据从什么时候开始有 */ since = -Infinity; /** 缺了什么数据 */ readonly lacks = new Set<string>();
   override _initializeContext(...a: unknown[]) {
-    const c = super._initializeContext(...a), { budget, quick: fast, lazy = true, trim: short } = this.#limits;
+    const c = super._initializeContext(...a), { budget, quick: fast, lazy = true, trim: short, full = true } = this.#limits;
     keepDot(c.pine.str);
     // 别的周期算的时候也要报告进度，不然会被当成卡住
     const beat = () => {
       const now = performance.now(); if (now - this.#said >= 250) { this.#said = now; this.#limits.step(0); }
       if (now - this.#start > budget && this.#count > MIN) throw new TooMuch(Math.max(MIN, Math.floor(this.#count / 2)));
     };
-    attach(c as unknown as Asking, { deep: false, own: '', hooks: { quick: fast, lazy: fast && lazy, trim: !!short?.side, beat, since: t => { this.since = Math.max(this.since, t); }, lack: s => { this.lacks.add(s); } } }); if (short?.main) trim(c);
+    attach(c as unknown as Asking, { deep: false, own: '', hooks: { quick: fast, lazy: fast && lazy, trim: !!short?.side, full, beat, since: t => { this.since = Math.max(this.since, t); }, lack: s => { this.lacks.add(s); } } }); if (short?.main) trim(c);
     // 画图时 PineTS 只看 indicator() 的声明，策略写的标签、线和方框上限不起作用，一律按 50 个
     let declared: unknown; Object.defineProperty(c, 'indicator', { get: () => declared ?? c.strategy?.config, set: v => { declared = v; }, enumerable: true, configurable: true });
     return c;

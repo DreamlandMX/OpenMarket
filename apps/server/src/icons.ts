@@ -18,7 +18,7 @@ export function iconUrls({ kind, underlying }: Pick<Instrument, 'kind' | 'underl
   // 1000SATS、kPEPE 是按一千个报价，图标还是原来那个币
   if (kind.startsWith('crypto') || COIN.has(underlying)) return [...new Set([code, code.replace(/^(1000000|1000|1M|k)(?=[A-Z])/, '')])].flatMap(c => [BINANCE(c), HL(c)]);
   const xyz = HL(`xyz:${code}`);
-  return kind === 'stock-perp' ? [xyz, `https://financialmodelingprep.com/image-stock/${code}.png`, `https://companiesmarketcap.com/img/company-logos/64/${code}.png`] : [xyz];
+  return kind.startsWith('stock') ? [xyz, `https://financialmodelingprep.com/image-stock/${code}.png`, `https://companiesmarketcap.com/img/company-logos/64/${code}.png`] : [xyz];
 }
 
 /** 只认图片的内容，不看对方说是什么：有的网站找不到时会回一个网页 */

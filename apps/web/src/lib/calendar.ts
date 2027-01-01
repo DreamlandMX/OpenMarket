@@ -1,11 +1,11 @@
 import { monthOf } from './dates.ts';
-import { type Dividend, earningDates, isUsStock, type Earning, type Instrument, type SymbolId } from '@om/shared';
+import { type Dividend, earningDates, isUsShare, type Earning, type Instrument, type SymbolId } from '@om/shared';
 
 const DAY = 864e5, monday = (t: number) => { const d = Math.floor(t / DAY); return (d - (d + 3) % 7) * DAY; };
 /** 同一家公司在几个市场都有时只留第一个。不是美股的没有财报 */
 export function companiesIn(items: readonly SymbolId[], byId: ReadonlyMap<SymbolId, Instrument>): { stocks: Instrument[]; others: number } {
   const seen = new Set<string>(), stocks: Instrument[] = []; let others = 0;
-  for (const id of items) { if (id.startsWith('#')) continue; const i = byId.get(id); if (!i || !isUsStock(i)) { others++; continue; } if (seen.has(i.underlying)) continue; seen.add(i.underlying); stocks.push(i); }
+  for (const id of items) { if (id.startsWith('#')) continue; const i = byId.get(id); if (!i || !isUsShare(i)) { others++; continue; } if (seen.has(i.underlying)) continue; seen.add(i.underlying); stocks.push(i); }
   return { stocks, others };
 }
 export interface Due { i: Instrument; e: Earning; /** 年-月-日 */ day?: string; /** 几天以后，过去的是负数 */ away?: number; /** 按去年推算的 */ guess: boolean; /** 上次是哪天 */ last?: string }

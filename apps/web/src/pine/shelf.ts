@@ -1,5 +1,6 @@
 import type { HistoryPage, Script } from '@om/shared';
 import type { Keeper } from './keep.ts';
+import { Lanes } from './lanes.ts';
 import { ScriptMarket } from './market.ts';
 
 export interface ScriptApi { load: () => Promise<Script[]>; save: (s: Script) => Promise<unknown>; remove: (id: string) => Promise<unknown>; page: (symbol: string, interval: string, to?: number, signal?: AbortSignal, limit?: number, /** 不急，让正在看的图先取 */ quiet?: boolean) => Promise<HistoryPage>; /** 总股数，脚本算市值用 */ shares?: (symbol: string) => Promise<number | undefined> }
@@ -10,7 +11,7 @@ export interface Member { /** 代码、参数或列表变了，old 是改之前�
 export class ScriptShelf {
   readonly api: ScriptApi; readonly keeper: Keeper | undefined; readonly version: string; readonly market: ScriptMarket;
   readonly #members = new Set<Member>(); readonly #unsaved = new Map<string, ReturnType<typeof setTimeout>>(); #loading: Promise<void> | undefined;
-  scripts: Script[] = []; ready = false; error = ''; deals = true;
+  /** 同时算的最多三个，几张图、几个标签页合起来 */ readonly lanes = new Lanes<object>(3); scripts: Script[] = []; ready = false; error = ''; deals = true;
   constructor(api: ScriptApi, keeper?: Keeper, version = '') { this.api = api; this.keeper = keeper; this.version = version; this.market = new ScriptMarket(api.page, api.shares); }
 
   join(m: Member) { this.#members.add(m); }

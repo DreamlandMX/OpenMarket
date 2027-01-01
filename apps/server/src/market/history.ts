@@ -48,7 +48,7 @@ export class History {
   /** to 之前的最多 limit 根，to 省略时取最新 */
   async page(p: MarketProvider, id: SymbolId, interval: Interval, to: number | undefined, limit: number, opts?: FetchOpts): Promise<HistoryPage> {
     // 要取很多的排在普通的图后面，不然别的图都得等它
-    const parts = this.#parts(p, interval); if (limit * parts > MOST_BASE) { if (opts?.short) limit = Math.max(1, Math.floor(MOST_BASE / parts)); opts = { ...opts, quiet: true }; }
+    const parts = this.#parts(p, interval); if (p.sparse) return this.#sparse(p, id, interval, to, limit, parts, opts); if (limit * parts > MOST_BASE) { if (opts?.short) limit = Math.max(1, Math.floor(MOST_BASE / parts)); opts = { ...opts, quiet: true }; }
     const ms = intervalMs(interval), end = Math.min(to ?? Infinity, this.#now() + ms);
     let candles = await this.range(p, id, interval, [end - (limit + 1) * ms, end], opts);
     // 停牌或停机会留下整段空白，放大范围再找一次，免得误以为历史到头了
@@ -57,6 +57,14 @@ export class History {
     return { candles, hasMore: candles.length > 0 };
   }
 
+  /** 一天只开市几个小时的，要往前看得远一些才够一页。一页用到的小周期不超过一次能取回来的 */
+  async #sparse(p: MarketProvider, id: SymbolId, interval: Interval, to: number | undefined, limit: number, parts: number, opts?: FetchOpts): Promise<HistoryPage> {
+    const ms = intervalMs(interval), small = ms / parts, now = this.#now(), end = Math.min(to ?? Infinity, now + ms), /* 大约几根里有一根 */ thin = small < 864e5 ? 5.2 : 1.45, span = Math.max(Math.min(limit * ms * thin * 1.2, 4500 * small * thin), /* 长周末 */ 5 * 864e5, 2 * ms), first = p.earliest(baseOf(interval, p.missing) ?? interval, now, nativeOf(id));
+    const candles = end > first ? await this.range(p, id, interval, [Math.max(first, end - span), end], opts) : []; return { candles: candles.slice(-limit), hasMore: candles.length > 0 };
+  }
+
+  /** 存着多少给多少，旧一点也给。数据源都用不了时看这个 */
+  kept(p: MarketProvider, id: SymbolId, interval: Interval, limit: number): Candle[] { const base = baseOf(interval, p.missing) ?? interval, last = this.#store.checked(id, base).at(-1); if (!last) return []; const list = this.#store.candles(id, base, [Math.max(last[0], last[1] - limit * intervalMs(interval) * 6), last[1]]); return (base === interval ? list : aggregate(list, interval)).slice(-limit); }
   /** 只看本机存着的，不联网，图能马上画出来。存的不够一整页，或离现在太远，就不给 */
   stored(p: MarketProvider, id: SymbolId, interval: Interval, limit: number): Candle[] {
     limit = Math.min(limit, Math.max(1, Math.floor(MOST_BASE / this.#parts(p, interval))));
@@ -94,6 +102,7 @@ export class History {
 
     const fresh = new Map<number, Candle>();
     for (const [a, b] of want) {
+      if (p.deep) { for (const c of await this.#deep(p, id, interval, [a, b], settled, opts)) if (c.time < to) fresh.set(c.time, c); continue; }
       // Hyperliquid 会多返回一根包含起始时间的 K 线
       const got = (await p.getCandles(nativeOf(id), interval, [a, b], opts)).filter(c => c.time >= a && c.time < b);
       const good = got.filter(isValidCandle);
@@ -104,7 +113,16 @@ export class History {
       for (const c of good) if (c.time >= end) fresh.set(c.time, c);
     }
     if (cleared !== this.#cleared) { opts?.signal?.throwIfAborted(); return this.#native(p, id, interval, [from, to], opts); }
-    return [...this.#store.candles(id, interval, [from, Math.min(to, settled)]).filter(c => !fresh.has(c.time)), ...fresh.values()].sort((x, y) => x.time - y.time);
+    return [...this.#store.candles(id, interval, [from, Math.min(to, settled)]).filter(c => !fresh.has(c.time)), ...[...fresh.values()].filter(c => c.time >= from)].sort((x, y) => x.time - y.time);
+  }
+
+  /** 多拿到的也存下。返回还没定稿的几根。休市时空着很正常，不用再核对 */
+  async #deep(p: MarketProvider, id: SymbolId, interval: Interval, [a, b]: Range, settled: number, opts?: FetchOpts): Promise<Candle[]> {
+    const got = await p.deep!(nativeOf(id), interval, [a, b], opts), good = got.bars.filter(c => isValidCandle(c) && c.time < b), last = good.at(-1)?.time ?? a, end = b > settled ? Math.min(settled, last) : b, from = Math.min(got.from, good[0]?.time ?? got.from);
+    // 拆股以后，以前的价格全换了。和存着的对不上就都不要了
+    const old = new Map(this.#store.candles(id, interval, [from, end]).map(c => [c.time, c.close])), odd = good.filter(c => { const was = old.get(c.time); return was !== undefined && Math.abs(was / c.close - 1) > 0.2; }).length;
+    if (odd > 3) { console.info('价格调整过，重新取历史', id, interval); while (this.#store.dropBars({ symbol: id, interval }, this.#now())) await new Promise(r => setImmediate(r)); }
+    if (from < end) this.#store.saveCandles(id, interval, good.filter(c => c.time < end), [from, end]); return good.filter(c => c.time >= end);
   }
 
   /** 这一段里哪些确定没有缺。突然空出一段多半是交易所没给全，先不算，下次再问；隔一会儿还是空的才算 */

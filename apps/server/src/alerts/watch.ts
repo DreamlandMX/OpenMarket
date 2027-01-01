@@ -1,4 +1,4 @@
-import { alertText, isUsStock, priceText, isOrders, compute, crossed, drawnKey, edgesAt, intervalMs, isFlat, isMixed, isZone, LOW_LINE, MAX_LIST_ALERTS, MAX_LIST_WATCHED, placer, TOP_LINE, type AlertRule, type Drawing, indicatorOf, inHours, isEvent, meets, isPair, MAX_ALERTS, MAX_SCRIPT_ALERTS, needsScript, nextTime, outside, pieceOf, PRICE_LINE, providersOf, rulesOf, seriesOf, SOURCE_LINE, type Alert, type AlertEvent, type AlertInput, type Candle, type Instrument, type Interval, type Piece, type SymbolId, type Tone } from '@om/shared';
+import { houseOf, alertText, isUsStock, priceText, isOrders, compute, crossed, drawnKey, edgesAt, intervalMs, isFlat, isMixed, isZone, LOW_LINE, MAX_LIST_ALERTS, MAX_LIST_WATCHED, placer, TOP_LINE, type AlertRule, type Drawing, indicatorOf, inHours, isEvent, meets, isPair, MAX_ALERTS, MAX_SCRIPT_ALERTS, needsScript, nextTime, outside, pieceOf, PRICE_LINE, providersOf, rulesOf, seriesOf, SOURCE_LINE, type Alert, type AlertEvent, type AlertInput, type Candle, type Instrument, type Interval, type Piece, type SymbolId, type Tone } from '@om/shared';
 import type { Store } from '../db/store.ts';
 import type { Market } from '../market/market.ts';
 import type { Notify } from './notify.ts';
@@ -171,8 +171,10 @@ export class Alerts {
   #reload(t: Track) {
     clearTimeout(t.retry); t.ready = false; const mine = ++t.load, last = t.bars.at(-1), size = t.miss && last ? Math.min(KEEP, t.size + Math.ceil((this.#now() - last.time) / intervalMs(t.interval)) + 2) : t.size;
     // 整张表一起取时，让正在看的图先取
-    this.#market.page(t.symbol, t.interval, undefined, size, { quiet: this.#users(t).every(a => isMember(a.id)) }).then(({ candles }) => {
+    this.#market.page(t.symbol, t.interval, undefined, size, { quiet: this.#users(t).every(a => isMember(a.id)) }).then(({ candles, via, halted }) => {
       if (t.gone || t.load !== mine) return;
+      // 昨天的价格不能拿来触发
+      if (halted || houseOf(via)?.pace === 'close') throw new Error('现在只有收盘后的数据，等实时的恢复了再接着看');
       if (!candles.length) throw new Error('没有 K 线');
       t.bars = candles; t.ready = true;
       for (const c of t.pending.splice(0)) this.#merge(t, c);

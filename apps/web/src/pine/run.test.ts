@@ -4,7 +4,7 @@ import { fits } from './convert.ts';
 import { findInstrument, fromTimeframe, infoOf, pack, ScriptMarket, toTimeframe } from './market.ts';
 import { explain } from './messages.ts';
 import type { Marks, Plot } from './result.ts';
-import { follow, runScript, type Fetch } from './run.ts';
+import { follow, left, runScript, type Fetch } from './run.ts';
 import { SAMPLES } from './samples.ts';
 import { Stepper } from './step.ts';
 
@@ -134,4 +134,9 @@ it('每根新 K 线存档时不带着上一份存档，开多久内存都不会�
   const chained: boolean[] = [], was = Stepper.prototype._snapshotVarState, spy = vi.spyOn(Stepper.prototype, '_snapshotVarState').mockImplementation(function (this: Stepper, c) { const r = was.call(this, c); chained.push((c as { _varSnapshot?: unknown })._varSnapshot !== undefined); return r; });
   try { const src = '//@version=6\nindicator("a")\nvar a = array.new<float>()\na.push(close)\nplot(a.size(), "a")'; for (let n = 250; n < 260; n++) await runScript({ source: src, inputs: {}, bars: pack(BARS.slice(0, n), '15m'), info: infoOf(NVDA), timeframe: '15' }, none, { slow: 0 }); } finally { spy.mockRestore(); }
   expect(chained.length).toBeGreaterThanOrEqual(10); expect(chained.some(x => x)).toBe(false);
+});
+it('换了新线程，照上次截到的那根开始算', async () => {
+  const bars = pack(BARS, '15m'), job = { source: `${head}plot(bar_index, "n")`, inputs: {}, bars, info: infoOf(NVDA), timeframe: '15' }, from = BARS[100]!.time;
+  const r = await runScript({ ...job, cut: { from, brief: false } }, none); expect(r.first).toBe(from); expect(r.count).toBe(200); expect(left().cut).toEqual({ from, brief: false });
+  const all = await runScript({ ...job, inputs: { x: 1 } }, none); expect(all.count).toBe(300); expect(left().cut).toBeUndefined();
 });

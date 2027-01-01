@@ -1,6 +1,7 @@
-import { aggregate, assetKey, baseOf, CAP_IDS, CAP_START, capInstrument, floorTime, isCap, isPair, legsOf, nativeOf, pairOf, providerOf, type Candle, type DepthView, type FeedStatus, type FlowPage, type HistoryPage, type Instrument, type Interval, type Legs, type Op, type Quote, type QuoteBoard, type SymbolId } from '@om/shared';
+import { aggregate, assetKey, baseOf, CAP_IDS, CAP_START, capInstrument, floorTime, isCap, isPair, legsOf, nativeOf, pairOf, providerOf, type Candle, type DepthView, type FeedStatus, type FlowPage, type HistoryPage, type Instrument, type Interval, type KeyId, type Legs, type Op, type Quote, type QuoteBoard, type SymbolId } from '@om/shared';
 import type { MarketProvider, Unsubscribe } from '../providers/provider.ts';
 import type { FetchOpts } from '../providers/http.ts';
+import { Away } from '../providers/keys.ts';
 import type { Store } from '../db/store.ts';
 import { Depth, type BookEvent, type TradeEvent } from './depth.ts';
 import { Flows } from './flow.ts';
@@ -23,7 +24,7 @@ export class Market {
     this.#providers = new Map(providers.map(p => [p.id, p]));
     for (const p of providers) p.onResync(() => { this.#depth.refill(p); this.#resync.forEach(f => f(p.id)); });
     this.#ratio = new Ratio({
-      page: (...a) => this.page(...a), range: (id, interval, from, to, opts) => this.#history.range(this.#provider(id), id, interval, [from, to], opts),
+      page: (...a) => this.page(...a), range: async (id, interval, from, to, opts) => (await this.#routed(id, interval, (p, key) => this.#history.range(p, key, interval, [from, to], opts))).got,
       subscribeCandle: (...a) => this.subscribeCandle(...a), subscribeQuote: (...a) => this.subscribeQuote(...a),
       fresh: p => this.#providers.get(p)?.status() === 'live', onResync: f => { this.#resync.add(f); return () => { this.#resync.delete(f); }; }, now: now ?? Date.now,
     });
@@ -49,6 +50,8 @@ export class Market {
   }
   stop() { this.#stopped = true; this.#depth.stop(); this.#timers.forEach(clearInterval); for (const p of this.#providers.values()) p.stop(); }
 
+  /** 这一家的名单变了，马上换上。空的也算 */
+  async relist(id: string) { const p = this.#providers.get(id); if (p) { this.#lists.set(id, await p.listInstruments()); this.#settle(); } }
   /** 用户点了重试，或者换了代理：还没有名单的几家马上再要一次 */
   async retry() { await Promise.all([...this.#providers.values()].filter(p => !this.#lists.get(p.id)?.length).map(p => this.#refresh(p, 0, true))); }
   async #refresh(p: MarketProvider, /** 连着失败几次了 */ failed = 0, /** 只试这一次，原来排着的重试照旧 */ once = false) {
@@ -71,7 +74,7 @@ export class Market {
   #settle() {
     const all = [...this.#providers.values()], had = this.#instruments, next = new Map<SymbolId, Instrument>(), seen = new Set<string>(), before = JSON.stringify([...had.keys()]);
     const listOf = (p: MarketProvider) => this.#lists.get(p.id) ?? [...had.values()].filter(i => providerOf(i.id) === p.id), extra = (p: MarketProvider, i: Instrument) => p.fills?.(i) ?? false;
-    for (const p of all) for (const i of listOf(p)) if (!extra(p, i)) { next.set(i.id, i); if (!isCap(i.id)) seen.add(assetKey(i)); }
+    for (const p of all) for (const i of listOf(p)) if (!extra(p, i)) { next.set(i.id, i); if (!isCap(i.id) && /* 正股和合约是两回事，有了正股也照样补合约 */ i.kind !== 'stock') seen.add(assetKey(i)); }
     // 主要的几家还没取到过，不知道缺什么，先不补
     const known = all.every(p => p.late || (p.regional ? this.#tried.has(p.id) : listOf(p).length > 0));
     for (const p of all) for (const i of listOf(p)) if (extra(p, i) && (had.has(i.id) || known && !seen.has(assetKey(i)))) { next.set(i.id, i); seen.add(assetKey(i)); }
@@ -97,7 +100,7 @@ export class Market {
   }
 
   /** 清掉以后还能完整下载回来的。Hyperliquid、MEXC 和 Gate 只给最近的一段，下架的品种也取不到了，都留着 */
-  canRefetch(id: SymbolId) { const p = providerOf(id); return ['bitget', 'binance', 'binancef', 'bybit', 'okx', 'coinbase', 'coinbasef', 'cboe'].includes(p) && this.#providers.has(p) && this.#instruments.has(id); }
+  canRefetch(series: SymbolId) { const id = /^(us|cme):/.test(series) ? series.replace(/@.*/, '') : series, p = providerOf(id); return ['bitget', 'binance', 'binancef', 'bybit', 'okx', 'coinbase', 'coinbasef', 'cboe', 'us', 'cme', 'oanda', 'deribit'].includes(p) && this.#providers.has(p) && this.#instruments.has(id); }
   clearBars() { return this.#history.clear(this.#store.series().filter(s => this.canRefetch(s.symbol))); }
 
   async instruments() { await this.#ready; return [...this.#instruments.values(), ...CAP_IDS.flatMap(id => this.instrument(id) ?? [])]; }
@@ -134,10 +137,21 @@ export class Market {
     if (to !== undefined && to <= CAP_START) return { candles: [], hasMore: false };
     const { candles, hasMore } = await this.#ratio.page(this.#pair(id)!, interval, to, limit, opts), kept = candles.filter(c => c.time >= CAP_START); return { candles: kept, hasMore: hasMore && kept.length === candles.length };
   }
-  page(id: SymbolId, interval: Interval, to: number | undefined, limit: number, opts?: FetchOpts): Promise<HistoryPage> { if (isCap(id)) return this.#share(id, interval, to, limit, opts); const l = this.#pair(id); return l ? this.#ratio.page(l, interval, to, limit, /* 两边合成的根数可能不一样，少给会对不上 */ { ...opts, short: false }) : this.#history.page(this.#provider(id), id, interval, to, limit, opts); }
+  page(id: SymbolId, interval: Interval, to: number | undefined, limit: number, opts?: FetchOpts): Promise<HistoryPage> { if (isCap(id)) return this.#share(id, interval, to, limit, opts); const l = this.#pair(id); return l ? this.#ratio.page(l, interval, to, limit, /* 两边合成的根数可能不一样，少给会对不上 */ { ...opts, short: false }) : this.#page(id, interval, to, limit, opts); }
+  /** 有好几家的，前一家用不了就换下一家再问。同一次里的都来自一家，不会拼在一起 */
+  async #routed<T>(id: SymbolId, interval: Interval, job: (p: MarketProvider, key: SymbolId) => Promise<T>): Promise<{ got: T; via?: KeyId }> {
+    const p = this.#provider(id); if (!p.via) return { got: await job(p, id) }; const base = baseOf(interval, p.missing) ?? interval, symbol = nativeOf(id);
+    for (let n = 0; n < 8; n++) { const v = p.via(symbol, base); if (!v) break; try { return { got: await job(p, id + v.key), via: v.id }; } catch (e) { if (!(e instanceof Away)) throw e; } } throw new Error(p.why!(symbol, base));
+  }
+  async #page(id: SymbolId, interval: Interval, to: number | undefined, limit: number, opts?: FetchOpts): Promise<HistoryPage> {
+    try { const { got, via } = await this.#routed(id, interval, (p, key) => this.#history.page(p, key, interval, to, limit, opts)); return via ? { ...got, via } : got; }
+    catch (e) { const p = this.#provider(id); if (!p.vias || to !== undefined || opts?.signal?.aborted) throw e; /* 都用不了，先看存着的 */ for (const v of p.vias()) { const candles = this.#history.kept(p, id + v.key, interval, limit); if (candles.length) return { candles, hasMore: false, via: v.id, halted: (e as Error).message }; } throw e; }
+  }
   /** 本机存着的最近一页，不联网。合成的品种要两边一起算，没有存 */
-  stored(id: SymbolId, interval: Interval, limit: number): Candle[] { return isCap(id) || this.#pair(id) ? [] : this.#history.stored(this.#provider(id), id, interval, limit); }
-  since(id: SymbolId, interval: Interval, from: number): Promise<Candle[]> { if (isCap(id)) from = Math.max(from, CAP_START); const l = this.#pair(id); return l ? this.#ratio.range(l, interval, floorTime(interval, from), this.#now() + 1).then(all => all.filter(c => c.time >= from)) : this.#history.range(this.#provider(id), id, interval, [from, this.#now() + 1]); }
+  stored(id: SymbolId, interval: Interval, limit: number): Candle[] { if (isCap(id) || this.#pair(id)) return []; const p = this.#provider(id), v = p.via?.(nativeOf(id), baseOf(interval, p.missing) ?? interval); return p.via && !v ? [] : this.#history.stored(p, id + (v?.key ?? ''), interval, limit); }
+  /** 这个周期现在用的是哪家 */
+  viaOf(id: SymbolId, interval: Interval): KeyId | undefined { const p = isPair(id) ? undefined : this.#providers.get(providerOf(id)); return p?.via?.(nativeOf(id), baseOf(interval, p.missing) ?? interval)?.id; }
+  since(id: SymbolId, interval: Interval, from: number): Promise<Candle[]> { if (isCap(id)) from = Math.max(from, CAP_START); const l = this.#pair(id); return l ? this.#ratio.range(l, interval, floorTime(interval, from), this.#now() + 1).then(all => all.filter(c => c.time >= from)) : this.#routed(id, interval, (p, key) => this.#history.range(p, key, interval, [from, this.#now() + 1])).then(r => r.got); }
 
   /** Hyperliquid 给的“24 小时前价格”和真实的差百分之零点几，自己从 K 线里找。十分钟换一次，后面慢慢取，不耽误开图 */
   readonly #ago = new Map<SymbolId, { at: number; price?: number }>();
@@ -168,7 +182,7 @@ export class Market {
     const load = async (time: number) => {
       loading = true;
       try {
-        const past = await this.#history.range(p, id, base, [time, this.#now() + 1]);
+        const past = (await this.#routed(id, base, (p, key) => this.#history.range(p, key, base, [time, this.#now() + 1]))).got;
         parts = new Map([...past.map(c => [c.time, c] as const), ...parts]);
         bucket = time;
       } catch (e) { console.warn('K 线合成失败', id, interval, (e as Error).message); }

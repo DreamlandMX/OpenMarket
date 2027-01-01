@@ -9,9 +9,11 @@ export type GroupBy = keyof typeof GROUPS;
 /** 按哪一列排。只改显示的顺序，不动存着的顺序 */
 export type SortKey = Column | 'name';
 export interface WatchSort { by: SortKey; down: boolean }
-export interface WatchLook { columns: Column[]; label: 'code' | 'name'; logo: boolean; /** 名字后面的小走势图 */ spark: boolean; /** 股票的涨跌和最近一次收盘比，并写明是哪一段。没设过时是开的 */ phases?: boolean; /** null 是自己排的顺序 */ sort: WatchSort | null; /** 自动分组。没有就是自己分的组 */ group?: GroupBy }
+export interface WatchLook { columns: Column[]; label: 'code' | 'name'; logo: boolean; /** 名字后面的小走势图 */ spark: boolean; /** 股票的涨跌和最近一次收盘比，并写明是哪一段。没设过时是开的 */ phases?: boolean; /** null 是自己排的顺序 */ sort: WatchSort | null; /** 自动分组。没有就是自己分的组 */ group?: GroupBy; /** 紧凑：一行只写价格和涨跌。盘外那一列先收起来，换回详细时还在 */ dense?: boolean }
 export const USUAL_LOOK: WatchLook = { columns: ['last', 'diff', 'pct', 'ext'], label: 'code', logo: true, spark: true, sort: null };
 const SPARK = 46;
+/** 真正画出来的样子 */
+export const drawnLook = (l: WatchLook): WatchLook => l.dense ? { ...l, sort: l.sort?.by === 'ext' ? null : l.sort, columns: l.columns.filter(c => c !== 'ext') } : l;
 export const showsPhases = (l: WatchLook) => l.columns.includes('pct') && (l.phases ?? true);
 const WIDTH: Record<Column, number> = { last: 70, diff: 62, pct: 58, ext: 56, turnover: 66 };
 
@@ -19,7 +21,7 @@ const WIDTH: Record<Column, number> = { last: 70, diff: 62, pct: 58, ext: 56, tu
 export const toggleColumn = (now: readonly Column[], c: Column) => COLUMN_IDS.filter(x => x === c ? !now.includes(x) : now.includes(x));
 export function parseLook(raw: unknown): WatchLook {
   const v = (raw ?? {}) as Partial<WatchLook>, own = v.columns, s = v.sort as Partial<WatchSort> | null | undefined;
-  return { columns: Array.isArray(own) ? COLUMN_IDS.filter(c => own.includes(c)) : USUAL_LOOK.columns, label: v.label === 'name' ? 'name' : 'code', logo: v.logo !== false, spark: v.spark !== false, ...(typeof v.phases === 'boolean' && { phases: v.phases }), sort: s && (s.by === 'name' || COLUMN_IDS.includes(s.by as Column)) ? { by: s.by!, down: s.down === true } : null, ...(typeof v.group === 'string' && Object.hasOwn(GROUPS, v.group) && { group: v.group }) };
+  return { columns: Array.isArray(own) ? COLUMN_IDS.filter(c => own.includes(c)) : USUAL_LOOK.columns, label: v.label === 'name' ? 'name' : 'code', logo: v.logo !== false, spark: v.spark !== false, ...(typeof v.phases === 'boolean' && { phases: v.phases }), sort: s && (s.by === 'name' || COLUMN_IDS.includes(s.by as Column)) ? { by: s.by!, down: s.down === true } : null, ...(typeof v.group === 'string' && Object.hasOwn(GROUPS, v.group) && { group: v.group }), ...(v.dense === true && { dense: true }) };
 }
 /** 英文的“盘后”是 After-hours，要宽一点才不会和旁边的标题叠在一起 */
 const wide = (c: Column) => WIDTH[c] + (EN && c === 'ext' ? 14 : 0);

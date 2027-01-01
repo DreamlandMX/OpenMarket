@@ -1,5 +1,59 @@
 [
   {
+    "version": "0.2.9",
+    "date": "2027-01-01",
+    "new": [
+      ["K 线之间的空隙去掉了，只留一条细缝，放大缩小都一样。成交量柱也一样", "Candles now sit side by side with only a hairline between them at any zoom. Volume bars too"]
+    ]
+  },
+  {
+    "version": "0.2.8",
+    "date": "2027-01-01",
+    "new": [
+      ["美股正股可以填五家免费密钥：Alpaca、Twelve Data、Massive、Financial Modeling Prep、Alpha Vantage。一家用满了、连不上，或者没有这只股票，会自动换下一家，恢复了再换回来。整张图一起换，左上角写着现在是哪家", "US stocks can use five free keys: Alpaca, Twelve Data, Massive, Financial Modeling Prep and Alpha Vantage. When one is used up, unreachable or lacks the stock, the next takes over, and it switches back later. The whole chart switches at once and the top left shows the source", "desktop"],
+      ["设置里的“美股数据”换成了“数据密钥”，每一家都有一步一步的图文教程", "Settings, US stock data is now Data keys, with a step-by-step picture guide for each provider", "desktop"],
+      ["能看标普、原油、黄金、美债这些期货了，用 Massive 的免费密钥，晚 8 小时", "S&P, oil, gold, Treasury and other futures with a free Massive key, 8 hours behind", "desktop"],
+      ["能看 OANDA 的外汇、贵金属和股指了，用免费的模拟账户", "OANDA forex, metals and indices with a free demo account", "desktop"],
+      ["多了四家加密货币交易所，不用密钥：Kraken、Gemini、HTX、Deribit", "Four more crypto exchanges with no key: Kraken, Gemini, HTX and Deribit", "desktop"],
+      ["多了 Solana 市值占比（SOL.D）和加密货币总市值（TOTAL）", "Added Solana dominance (SOL.D) and total crypto market cap (TOTAL)"]
+    ]
+  },
+  {
+    "version": "0.2.7",
+    "date": "2027-01-01",
+    "new": [
+      ["电脑和网页能看美股正股了，包括 ETF：在设置的“美股数据”里填一个 Twelve Data 的免费密钥，再搜代码或名字。密钥只存在自己的电脑上", "US stocks and ETFs on desktop and web: add a free Twelve Data key in Settings, US stock data, then search by ticker or name. The key stays on your computer", "desktop"],
+      ["正股的历史从 1980 年开始，分钟线从 2020 年开始。开盘时大约一分钟更新一次，没有盘前和盘后", "Stock history goes back to 1980, and to 2020 for intraday. Prices update about once a minute while the market is open, with no extended hours", "desktop"]
+    ]
+  },
+  {
+    "version": "0.2.6",
+    "date": "2027-01-01",
+    "new": [
+      ["电脑和网页换了新外观：底色更黑，按钮文字更亮，图表更大。浅色主题也一起换了", "A new look on desktop and web: darker background, brighter buttons and a larger chart. The light theme is updated too", "desktop"],
+      ["电脑和网页的自选列表更紧凑，一屏能看更多品种。小走势图还在。想看盘外涨跌，在列表设置里换回“详细”", "A more compact watchlist on desktop and web that fits more symbols. Mini charts stay. Switch back to Detailed in the list settings for extended-hours changes", "desktop"],
+      ["自选里美股的涨跌和涨跌幅现在按同一个价格算，不会再一个绿一个红", "Change and change % for US stocks in the watchlist now use the same base price, so they no longer disagree"],
+      ["手机上如果因为内存不够崩溃，再打开时先不运行脚本，不会一直进不去。想用时点“运行脚本”", "If the phone version crashes for lack of memory, scripts stay paused on the next open so you can always get in. Tap Run scripts when ready"]
+    ]
+  },
+  {
+    "version": "0.2.5",
+    "date": "2026-12-31",
+    "new": [
+      ["内存占用少了很多：脚本算完就把用不着的历史放掉，几个脚本一起打开时排队算，不会一下子冲得很高", "Uses much less memory: scripts release history they no longer need, and take turns when many open at once"],
+      ["没在看的标签页和最小化的窗口，两分钟后脚本先休息，图留着，回来马上接着算。提醒照常工作", "Scripts in tabs you are not viewing, or in a minimized window, rest after two minutes. The chart stays and catches up when you return. Alerts keep working"],
+      ["整天开着也不会越占越多", "Memory stays steady when the app is open all day"]
+    ]
+  },
+  {
+    "version": "0.2.4",
+    "date": "2026-12-30",
+    "new": [
+      ["取好几个更大周期的 Pine 脚本快了很多，例如 Wyckoff，不再报“有一根 K 线算了超过 8 秒”", "Pine scripts that read several higher timeframes, such as Wyckoff, run much faster and no longer stop with the 8 seconds per bar message"],
+      ["窗口最小化以后，策略脚本不再反复重算，不白占处理器", "Strategy scripts no longer keep recalculating while the window is minimized"]
+    ]
+  },
+  {
     "version": "0.2.3",
     "date": "2026-12-30",
     "new": [

@@ -19,7 +19,9 @@ import { Fresh } from './shell/Fresh.tsx';
 import { booted, stuck, unloaded } from './boot.ts';
 import { isFull } from './roomy.ts';
 import { Heed } from './shell/Heed.tsx';
+import { Halt } from './shell/Halt.tsx';
 import { Lost } from './shell/Lost.tsx';
+import { guardStart } from './crash.ts';
 import { desk, go } from './shell/state.ts';
 
 const trouble = new Box(''), moved = new Box(false), Main = new Box<(() => React.JSX.Element) | null>(null);
@@ -52,13 +54,14 @@ function Phone() {
   useEffect(() => { if (gone || bad || App) booted(); }, [gone, bad, App]);
   if (gone) return <div className="ph-cover"><p>已经在另一个页面继续</p><button type="button" className="ph-main" onClick={() => location.reload()}>回到这个页面</button></div>;
   if (bad) return <div className="ph-cover" role="alert"><p>{bad}</p><button type="button" className="ph-main" onClick={() => location.reload()}>重新打开</button></div>;
-  return <>{App && <Lost />}{App && <Heed />}{App ? <App /> : <div className="ph-cover"><p>正在启动行情</p></div>}{fresh && <Fresh {...fresh} />}</>;
+  return <>{App && <Halt />}{App && <Lost />}{App && <Heed />}{App ? <App /> : <div className="ph-cover"><p>正在启动行情</p></div>}{fresh && <Fresh {...fresh} />}</>;
 }
 createRoot(document.getElementById('root')!).render(<Phone />);
 /** 点别人发来的链接进来的，直接看那张图，不先停在自选页 */
 const linked = () => location.hash.startsWith('#view=');
 function showChart() { try { const v = JSON.parse(localStorage.getItem('om.view') ?? '{}') as object; localStorage.setItem('om.view', JSON.stringify({ ...v, side: null })); } catch { /* 存坏了就照默认的来 */ } }
 async function begin() {
+  await guardStart();
   addEventListener('hashchange', () => { if (linked() && desk.top) go('chart'); }, true);
   if (APK) { settle(); hearBack(); void shell('info').then(i => setSystem(i.font), () => {}); }
   pages.postMessage('take'); const s = await engine.start(); if (thrifty.get()) void engine.thrift(true); void navigator.storage?.persist?.().catch(() => false);

@@ -9,3 +9,7 @@ export function Unreached({ name, error, onNet }: { /** 哪一家，空的是一
   return <div className="cover" role="alert"><p><b>{name ? `连不上 ${name}` : '行情网站都连不上'}</b></p><p>{name ? '这个品种的行情来自这家网站。别家的品种照常能看，连上以后这里会自己出来。' : '软件没有坏，是网络到不了行情网站。换个网络，或者打开代理再试。'}</p>
     <div className="go"><button className="b text line" onClick={onNet}><Icon name="signal" />网络和代理</button><button className="primary" disabled={busy} onClick={() => { setBusy(true); retryMarket().catch(() => { /* 下面还会自己重试 */ }).finally(() => setBusy(false)); }}>{busy ? '正在重试' : '重试'}</button></div></div>;
 }
+/** 正在看的要填密钥才有，但是没有密钥 */
+export function NoKey({ onSetup }: { onSetup: () => void }) {
+  return <div className="cover" role="alert"><p><b>看这个品种，要先填一个免费密钥</b></p><p>填好以后这里会自己出来。别的品种照常能看。</p><div className="go"><button className="primary" onClick={onSetup}>去填密钥</button></div></div>;
+}

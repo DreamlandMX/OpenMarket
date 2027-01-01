@@ -10,6 +10,8 @@ import { makeUpdater } from './dist/updater.js';
 const HERE = dirname(fileURLToPath(import.meta.url)), BODY = app.isPackaged ? join(process.resourcesPath, 'openmarket') : join(HERE, 'build', 'openmarket');
 // 行情缓存会长到几百 MB，放在本机的目录，不放会跟着账号同步的那个
 const HOME = process.env.OPENMARKET_HOME || join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'OpenMarket');
+// 让网页引擎勤收垃圾。脚本多时占的内存差不多少一半，算起来慢一成左右
+app.commandLine.appendSwitch('js-flags', '--memory-saver-mode');
 app.setPath('userData', HOME); app.setAppUserModelId('app.openmarket.desktop');
 const DATA = join(HOME, 'data'), CONFIG = join(HOME, 'desktop.json');
 
@@ -95,7 +97,7 @@ function placeOf(b) {
 const browse = () => shell.openExternal(url);
 function showWindow() {
   if (win) { if (win.isMinimized()) win.restore(); const to = placeOf(win.getBounds()); if (to.center && !win.isMaximized()) { win.setSize(to.width, to.height); win.center(); } win.show(); win.focus(); return; }
-  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, ...placeOf(config.bounds), show: false, title: 'OpenMarket', icon: join(HERE, 'icon.ico'), backgroundColor: '#0f1113', autoHideMenuBar: true, webPreferences: { preload: join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
+  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, ...placeOf(config.bounds), show: false, title: 'OpenMarket', icon: join(HERE, 'icon.ico'), backgroundColor: '#0b0c0d', autoHideMenuBar: true, webPreferences: { preload: join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
   const w = win, web = w.webContents;
   // 复制网址、图片和全屏要用，别的权限都用不到
   web.session.setPermissionRequestHandler((from, what, answer) => answer(from.getURL().startsWith(`${url}/`) && ['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(what)));
@@ -120,7 +122,7 @@ function showWindow() {
 /** 另开的窗口，自己看自己的。关掉就没了，提醒由后台照看，不受影响 */
 const more = new Set();
 function another() {
-  const b = win?.getNormalBounds(), w = new BrowserWindow({ width: 1200, height: 800, minWidth: 900, minHeight: 600, ...(b && { x: b.x + 40, y: b.y + 40 }), show: false, title: 'OpenMarket', icon: join(HERE, 'icon.ico'), backgroundColor: '#0f1113', autoHideMenuBar: true, webPreferences: { preload: join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
+  const b = win?.getNormalBounds(), w = new BrowserWindow({ width: 1200, height: 800, minWidth: 900, minHeight: 600, ...(b && { x: b.x + 40, y: b.y + 40 }), show: false, title: 'OpenMarket', icon: join(HERE, 'icon.ico'), backgroundColor: '#0b0c0d', autoHideMenuBar: true, webPreferences: { preload: join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
   more.add(w); w.on('closed', () => more.delete(w)); w.once('ready-to-show', () => w.show());
   w.webContents.setWindowOpenHandler(({ url: to }) => { const u = URL.canParse(to) ? new URL(to) : undefined; if (u && ['http:', 'https:'].includes(u.protocol)) { if (u.origin !== url) void shell.openExternal(u.href); else if (u.searchParams.get('own') === '1') another(); else void browse(); } return { action: 'deny' }; });
   w.webContents.on('will-navigate', (e, to) => { if (!URL.canParse(to) || new URL(to).origin !== url) e.preventDefault(); }); w.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') w.reload(); });

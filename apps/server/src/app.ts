@@ -1,6 +1,6 @@
 import { clock } from './clock.ts';
 import { publicListId, readPublicList } from './tradingview.ts';
-import { type Recovered, isPushId, isPushKeys, isPushSub, PUSH_KEYS, type PushState, isExternalRow, validSection } from '@om/shared';
+import { houseOf, type KeyId, type Recovered, isPushId, isPushKeys, isPushSub, PUSH_KEYS, type PushState, isExternalRow, validSection } from '@om/shared';
 import { existsSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import type { Quote } from '@om/shared';
@@ -16,6 +16,8 @@ import type { Companies } from './company.ts';
 import type { Backups } from './backup.ts';
 import type { Net } from './net.ts';
 import type { Images } from './images.ts';
+import type { Stocks } from './providers/stocks.ts';
+import type { Keys } from './providers/keys.ts';
 import { Points } from './market/points.ts';
 import type { Ipos } from './ipo.ts';
 import { Scanner } from './market/scan.ts';
@@ -38,7 +40,7 @@ const hostOf = (v: string) => { try { return new URL(v).hostname; } catch { retu
 
 const isVolume = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 100 && v % 10 === 0;
 /** 后来加的几样，没有就没有对应的接口 */
-export interface Extras { scripts?: ScriptScanner; payouts?: PayoutFeed; ipos?: Ipos; econ?: Econ; rates?: Rates; outside?: Outside; /** 换成界面的语言 */ words?: (s: string) => string; disk?: Disk; updates?: Updates; sync?: Sync; pusher?: Pusher; /** 走不走代理。手机版没有 */ net?: Net; /** 数据文件坏过、换了新的，要告诉用户 */ recovered?: { get: () => Recovered | null; drop: () => void }; /** 出了错，看看是不是数据文件坏了 */ broken?: (e: unknown) => void }
+export interface Extras { scripts?: ScriptScanner; payouts?: PayoutFeed; ipos?: Ipos; econ?: Econ; rates?: Rates; outside?: Outside; /** 换成界面的语言 */ words?: (s: string) => string; disk?: Disk; updates?: Updates; sync?: Sync; pusher?: Pusher; /** 走不走代理。手机版没有 */ net?: Net; /** 美股正股，要自己填密钥。手机版没有 */ stocks?: Stocks; keys?: Keys; /** 数据文件坏过、换了新的，要告诉用户 */ recovered?: { get: () => Recovered | null; drop: () => void }; /** 出了错，看看是不是数据文件坏了 */ broken?: (e: unknown) => void }
 export async function buildApp(market: Market, store: Store, webDir?: string, alerts?: Alerts, icons?: Icons, companies?: Companies, backups?: Backups, images?: Images, more: Extras = {}) {
   const app = Fastify({ bodyLimit: 256 * 1024 });
   await app.register(websocket, { options: { maxPayload: 16 * 1024 } });
@@ -71,6 +73,17 @@ export async function buildApp(market: Market, store: Store, webDir?: string, al
     app.get('/api/net', () => net.state()); app.post('/api/net/test', () => net.test());
     app.put<{ Body: { mode?: unknown; url?: unknown } | null }>('/api/net', async (req, reply) => { const { mode, url = '' } = req.body ?? {}; if (mode !== 'auto' && mode !== 'off' && mode !== 'manual' || typeof url !== 'string' || url.length > 200) return reply.code(400).send({ error: '代理设置不对' }); const error = net.set(mode, url); if (error) return reply.code(400).send({ error }); void market.retry(); return net.state(); });
   }
+  const { stocks, keys } = more;
+  if (stocks) {
+    app.get('/api/keys', () => stocks.board());
+    /** 哪家的密钥变了，它的品种名单跟着变 */
+    const again = async (id: KeyId) => { await Promise.all((id === 'oanda' ? ['oanda'] : id === 'massive' ? ['us', 'cme'] : ['us']).map(p => market.relist(p).catch(e => console.warn('品种名单没有换上', p, (e as Error).message)))); return stocks.board(); };
+    app.put<{ Params: { id: string }; Body: { key?: unknown; secret?: unknown } | null }>('/api/keys/:id', { bodyLimit: 1024 }, async (req, reply) => { const h = houseOf(req.params.id), key = req.body?.key, secret = req.body?.secret; if (!h) return reply.code(404).send({ error: '没有这一家' }); if (typeof key !== 'string' || !key.trim()) return reply.code(400).send({ error: '还没填密钥' }); const error = await keys!.meter(h.id).fill(key, typeof secret === 'string' ? secret : ''); if (error) return reply.code(400).send({ error }); return again(h.id); });
+    app.delete<{ Params: { id: string } }>('/api/keys/:id', async (req, reply) => { const h = houseOf(req.params.id); if (!h) return reply.code(404).send({ error: '没有这一家' }); keys!.drop(h.id); return again(h.id); });
+    app.post<{ Body: { id?: unknown } | null }>('/api/keys-first', { bodyLimit: 1024 }, (req, reply) => { const h = houseOf(String(req.body?.id ?? '')); if (req.body?.id && !h?.stock) return reply.code(400).send({ error: '没有这一家' }); keys!.prefer(h?.id); return stocks.board(); });
+    app.get<{ Querystring: { q?: string } }>('/api/stocks/find', req => stocks.find(String(req.query.q ?? '').slice(0, 40)));
+    app.post<{ Body: { code?: unknown } | null }>('/api/stocks/pick', { bodyLimit: 1024 }, async (req, reply) => { const got = await stocks.pick(String(req.body?.code ?? '')); if (!got) return reply.code(404).send({ error: '没有这只美股' }); await market.relist('us'); return got; });
+  }
   app.get('/api/recovered', () => ({ got: recovered?.get() ?? null })); app.delete('/api/recovered', () => { recovered?.drop(); return { got: null }; });
   app.post('/api/retry', async () => { await market.retry(); return { done: true }; });
 
@@ -84,7 +97,7 @@ export async function buildApp(market: Market, store: Store, webDir?: string, al
   app.get<{ Querystring: { symbol?: string } }>('/api/ratio', async (req, reply) => { const { symbol = '' } = req.query; return await market.ratio(symbol) ?? reply.code(404).send({ error: `没有这个比值或价差：${symbol}` }); });
 
   if (icons) app.get<{ Querystring: { symbol?: string } }>('/api/icon', async (req, reply) => {
-    const { symbol = '' } = req.query, i = (await market.instruments()).find(x => x.id === symbol), icon = i && await icons.get(i);
+    const { symbol = '' } = req.query, i = (await market.instruments()).find(x => x.id === symbol) ?? /* 搜到了还没选过的美股 */ (more.stocks?.on && /^us:[A-Z.]{1,7}$/.test(symbol) ? { kind: 'stock' as const, underlying: symbol.slice(3).replace('.', '') } : undefined), icon = i && await icons.get(i);
     if (!icon) return reply.code(404).header('cache-control', i ? 'max-age=86400' : /* 名单还没拿到，不是真的没有 */ 'no-store').send({ error: '没有图标' });
     // 图标来自别的网站，就算里面藏了代码也不让运行
     return reply.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox").header('x-content-type-options', 'nosniff').header('cache-control', 'max-age=604800').type(icon.type).send(icon.body);
@@ -101,8 +114,9 @@ export async function buildApp(market: Market, store: Store, webDir?: string, al
     for (const v of [from, to]) if (v !== undefined && +v >= 1e9 && +v < 1e10) return bad('时间要用毫秒，这个像是秒');
     if (from !== undefined && +from > clock.now() + 864e5) return bad('开始时间还没到');
     if (+limit < 1 || +limit > 2000) return bad('一次最多取 2000 根，最少 1 根');
-    if (stored === '1') return { candles: market.stored(symbol, interval, +limit), hasMore: true };
-    if (from !== undefined) return { candles: await market.since(symbol, interval, +from), hasMore: true };
+    /** 页面靠它知道换了一家，要整张图重新取 */ const via = () => { const v = market.viaOf(symbol, interval); return v && { via: v }; };
+    if (stored === '1') return { candles: market.stored(symbol, interval, +limit), hasMore: true, ...via() };
+    if (from !== undefined) { const candles = await market.since(symbol, interval, +from); return { candles, hasMore: true, ...via() }; }
     // 页面换了周期或品种，就不再替它去取
     const gone = new AbortController(), close = () => gone.abort(); reply.raw.once('close', close);
     try { return await market.page(symbol, interval, to === undefined ? undefined : +to, +limit, { signal: gone.signal, quiet: quiet === '1', short: true }); }

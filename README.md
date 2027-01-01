@@ -2,13 +2,13 @@
 
 **中文** | [English](README.en.md)
 
-免费、开源的看盘软件，看美股合约和加密货币的实时行情，电脑和手机都能用。不用注册，也不用填任何密钥。
+免费、开源的看盘软件，看美股合约和加密货币的实时行情，电脑和手机都能用。不用注册，也不用填密钥。电脑版还能看美股正股、期货和外汇，要自己填一个免费密钥。
 
 [介绍页](https://dreamlandmx.github.io/OpenMarket/) · [网页版看图](https://dreamlandmx.github.io/OpenMarket/?app) · [下载](https://github.com/DreamlandMX/OpenMarket/releases)
 
-**现在是 0.2.3，有 Windows、安卓和 iPhone。** 功能还比较新，可能有小问题。发到邮箱、手机、Telegram 和 Discord 的通知是试验功能（没有逐个用真实账号试过），用之前请先点“发一条试试”。发现问题可以到 [Issues](https://github.com/DreamlandMX/OpenMarket/issues) 告诉我们，发截图前请先检查里面有没有个人信息。
+**现在是 0.2.9，有 Windows、安卓和 iPhone。** 功能还比较新，可能有小问题。发到邮箱、手机、Telegram 和 Discord 的通知是试验功能（没有逐个用真实账号试过），用之前请先点“发一条试试”。发现问题可以到 [Issues](https://github.com/DreamlandMX/OpenMarket/issues) 告诉我们，发截图前请先检查里面有没有个人信息。
 
-**请注意：** 这里的美股价格来自交易所的永续合约，不是美股交易所的正式报价，两者可能有差别。
+**请注意：** 不填密钥时，美股价格来自交易所的永续合约，不是美股交易所的正式报价，两者可能有差别。标着“正股”的来自你自己填的数据源，开盘时的价格只来自一部分交易所。
 
 ## 看看样子
 
@@ -45,10 +45,11 @@
 ## 有什么
 
 - 实时 K 线，多种图形和周期，多图布局，标签页切换，历史回放
-- 指标、画线工具、指标模板；可以自己写或粘贴 Pine 脚本，由 [PineTS](https://github.com/LuxAlgo/PineTS) 运行
+- 电脑版可以看美股正股和 ETF：在“设置”的“数据密钥”里填 Alpaca、Twelve Data、Massive、Financial Modeling Prep 或 Alpha Vantage 的免费密钥，每家都有一步一步的教程。填了几家的话，一家用满会自动换下一家。Massive 还有芝加哥的期货（晚 8 小时），OANDA 的模拟账户可以看外汇、贵金属和股指。这几家还没有用真实密钥完整试过
+- 指标、画线工具、指标布局；可以自己写或粘贴 Pine 脚本，由 [PineTS](https://github.com/LuxAlgo/PineTS) 运行
 - 策略回测，只在历史 K 线上计算
 - 价格、指标、画线和脚本的提醒，有声音、桌面通知和页面弹出；几个条件可以一起用，每个条件看自己的周期，比如 4 小时 RSI 加 15 分钟突破；也可以发到邮箱、手机（ntfy）、Webhook、Telegram 和 Discord，每次发没发成都有记录，默认都是关的
-- 组合品种：输入 `BTC/XAU`、`BTC-ETH*20` 这样的算式就能看 K 线，也能放进自选；`BTC.D`、`ETH.D` 是市值占比，历史部分是估算
+- 组合品种：输入 `BTC/XAU`、`BTC-ETH*20` 这样的算式就能看 K 线，也能放进自选；`BTC.D`、`ETH.D`、`SOL.D` 是市值占比，`TOTAL` 是加密货币总市值，历史部分是估算
 - 自选表菜单选择“从链接或文件导入”，粘贴已开启 Share list 的 TradingView 公开链接，无需登录。读取时仅向 TradingView 请求该公开表。确认后新建本地快照，最多 2,000 行（含分组）。未匹配及重复项保留原代码，匹配的合约可能与原品种不同。
 - 多张自选表，放大成整页可以看一周、一个月、今年以来的涨跌、RSI 和技术评级；热力图、盘口和成交
 - 筛选器可以自己填数值，也可以用自己的 Pine 脚本筛一张自选表，算了多少、漏了多少都写明
@@ -69,7 +70,9 @@
 
 自选、画线、提醒、脚本和行情缓存都存在自己电脑的 `%LOCALAPPDATA%\OpenMarket`，没有账号，也不收集任何使用数据。用手机版时存在手机里。软件只监听 `127.0.0.1`，同一个网络里的其他电脑打不开。
 
-运行时会直接向下面这些公开来源取行情和资料：Bitget、Hyperliquid、Binance、Bybit、MEXC、Gate、Cboe、OKX、Coinbase、CoinGecko、SEC EDGAR、雅虎财经、Deribit、纽约证券交易所、美国财政部、欧洲央行、日本财务省、美联储、美国经济分析局、美国普查局、圣路易斯联储、Forex Factory，以及几个提供品种图标的网站。它们能看到你的 IP 地址，和你平时上网一样。
+运行时会直接向下面这些公开来源取行情和资料：Bitget、Hyperliquid、Binance、Bybit、MEXC、Gate、Cboe、OKX、Coinbase、Kraken、Gemini、HTX、CoinGecko、SEC EDGAR、雅虎财经、Deribit、纽约证券交易所、美国财政部、欧洲央行、日本财务省、美联储、美国经济分析局、美国普查局、圣路易斯联储、Forex Factory，以及几个提供品种图标的网站。它们能看到你的 IP 地址，和你平时上网一样。
+
+如果你填了数据密钥，电脑版会用它向对应的数据商取行情，也会向 Twelve Data 取美股名单。密钥只存在本机的 `stocks.json` 里，不会进备份和同步。这些免费额度一般只给个人自己用，每个人要用自己的密钥，并看一下数据商的条款。
 
 如果你打开了外部通知，提醒的品种、价格和内容会发给你选的那个服务商。填的密码和令牌只存在本机的 `outside.json` 里，不会进备份。
 

@@ -1,3 +1,4 @@
+import { DESK } from '../lib/desk.ts';
 import type { Cursor } from './cursor.ts';
 import type { Chart } from 'klinecharts';
 import { AREAS, BLOCKS, ROWS, SPANS, type Span } from './tpo.ts';
@@ -77,7 +78,7 @@ export function brightness(hex: string) {
 }
 /** 深色字和浅色字在这个亮度上一样清楚 */
 const MIDDLE = 0.184;
-const BASE = { dark: { bg: '#15181a', bg2: '#0f1113' }, light: { bg: '#fafbf9', bg2: '#eceeeb' } };
+const BASE = DESK ? { dark: { bg: '#0b0c0d', bg2: '#151617' }, light: { bg: '#ffffff', bg2: '#f2f3f4' } } : { dark: { bg: '#15181a', bg2: '#0f1113' }, light: { bg: '#fafbf9', bg2: '#eceeeb' } };
 /** 背景。没改过时是 null；tone 是和主题明暗相反时，图上的字要换成哪一套颜色 */
 export function backdrop({ theme, look }: Skin): { from: string; to: string; tone: Theme | null } | null {
   const c = look.colors[theme], from = c.bg ?? BASE[theme].bg, to = look.gradient ? c.bg2 ?? BASE[theme].bg2 : from; if (!c.bg && !look.gradient) return null;

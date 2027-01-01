@@ -204,3 +204,76 @@ it('美元和美元稳定币之间的汇率是 1，别的货币给空值并说�
   const r = await run('plot(close * request.currency_rate(syminfo.currency, "USD") - close, "a")\nplot(nz(request.currency_rate("USD", "EUR"), 5), "b")', 1);
   expect(new Set(values(r, 'a'))).toEqual(new Set([0])); expect(new Set(values(r, 'b'))).toEqual(new Set([5])); expect(r.warnings).toEqual(['没有 USD 和 EUR 之间的汇率，相关内容是空的']);
 });
+/** 循环里挨个取更大的周期，外面还有 if，算的是一整套带对象的状态，画图部分又引用到它们 */
+const LADDER = `type Node
+    float hi = na
+    int n = 0
+type Side
+    float p1 = na
+keep = input.bool(true, "k")
+var Side gone = Side.new(1.0)
+var array<Node> all = array.new<Node>()
+var array<Node> queue = array.new<Node>()
+var Node base = Node.new(0.0, 0)
+base.n := base.n + 1
+base.hi := math.max(nz(base.hi), high)
+f_bump(Node s, float v) =>
+    s.hi := na(s.hi) ? v : math.max(s.hi * 0.99, v)
+    s.n := s.n + 1
+    true
+f_state(bool on) =>
+    var Node s = Node.new()
+    if on
+        f_bump(s, high)
+        if s.n > 20
+            s := Node.new()
+    [s.hi, s.n, base.n, base.hi]
+[aHi, aN, aB, aH] = f_state(barstate.isconfirmed)
+if barstate.isconfirmed
+    array.push(all, Node.new(aHi, aN))
+    array.push(queue, Node.new(aHi, aN))
+var string[] tfs = array.from("60", "120", "240", "360", "D")
+var array<float> best = array.new_float()
+if barstate.isfirst
+    for i = 0 to array.size(tfs) - 1
+        array.push(best, na)
+int used = 0
+own = float(timeframe.in_seconds(timeframe.period))
+float sum = 0.0
+float count = 0.0
+float deep = 0.0
+if keep or array.size(all) < 0
+    for i = 0 to array.size(tfs) - 1
+        string tf = array.get(tfs, i)
+        float secs = float(timeframe.in_seconds(tf))
+        if secs > own and used < 3
+            used += 1
+            [mHi, mN, mB, mH] = request.security(syminfo.tickerid, tf, f_state(true), lookahead = barmerge.lookahead_on, calc_bars_count = 90)
+            array.set(best, i, mHi)
+            f_bump(gone.p1 > 0 ? array.get(all, 0) : Node.new(), nz(mHi))
+            sum += nz(mHi)
+            count += nz(mN)
+            deep += nz(mB) * 1000 + nz(mH)
+if array.size(queue) > 0
+    for i = 0 to array.size(queue) - 1
+        Node q = array.get(queue, i)
+        if q.n < 0
+            label.new(bar_index, q.hi)
+    array.clear(queue)
+plot(sum, "sum")
+plot(count, "count")
+plot(deep, "deep")`;
+it('if 里的循环挨个取大周期：省掉画图部分后逐值一致，改对象里的一项也不会漏', async () => {
+  // 标准答案：不用循环，每个周期单独写一行，不提速也不省略
+  const rows = ['120', '240', '360'].map((tf, i) => `[h${i}, n${i}, b${i}, t${i}] = request.security(syminfo.tickerid, "${tf}", f_state(true), lookahead = barmerge.lookahead_on, calc_bars_count = 90)`), add = (f: (i: number) => string) => [0, 1, 2].map(f).join(' + ');
+  const flat = `${LADDER.slice(LADDER.indexOf('type Node'), LADDER.indexOf('type Side'))}${LADDER.slice(LADDER.indexOf('var Node base'), LADDER.indexOf('[aHi'))}${rows.join('\n')}\nplot(${add(i => `nz(h${i})`)}, "sum")\nplot(${add(i => `nz(n${i})`)}, "count")\nplot(${add(i => `nz(b${i}) * 1000 + nz(t${i})`)}, "deep")`;
+  const [fast, plain] = [await run(LADDER, 1), await run(flat, 1, { quick: false })];
+  for (const t of ['sum', 'count', 'deep']) { const x = values(fast, t), y = values(plain, t); x.forEach((v, i) => expect(v).toBeCloseTo(y[i]!, 6)); } expect(values(fast, 'deep').at(-1)).toBeGreaterThan(200_000);
+});
+it('calc_bars_count 要多少根就算多少根，算不完时才少取；也一样报告进度', async () => {
+  const body = 'plot(request.security(syminfo.tickerid, "240", bar_index, lookahead = barmerge.lookahead_on, calc_bars_count = 30), "n")\nplot(request.security(syminfo.tickerid, "240", bar_index, calc_bars_count = 300), "m")'; let beats = 0;
+  const r = await run(body, 1, { step: () => { beats++; } }), n = values(r, 'n'), m = values(r, 'm');
+  expect(n.at(-1)).toBe(29); expect(n[0]).toBeNaN(); expect(m.at(-1)).toBeGreaterThanOrEqual(298); expect(m.at(-1)).toBeLessThan(300);
+  const heavy = 'g() =>\n    s = 0.0\n    for i = 0 to 20000\n        s += math.sin(i)\n    s + bar_index\nplot(request.security(syminfo.tickerid, "240", g(), calc_bars_count = 5000), "h")';
+  await run(heavy, 1, { step: () => { beats++; } }); expect(beats).toBeGreaterThan(0);
+});

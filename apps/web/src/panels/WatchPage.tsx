@@ -1,7 +1,7 @@
 import { sectionTitle, isExternalRow } from '@om/shared';
 import { Fragment, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { isSpread } from '@om/shared';
-import { dividendOf, GRADE_LABEL, isUsStock, lastYear, nextReport, type Company, type Tech } from '@om/shared';
+import { dividendOf, GRADE_LABEL, isUsShare, lastYear, nextReport, type Company, type Tech } from '@om/shared';
 import { useCompanies } from '../lib/companies.ts';
 import type { Instrument, Notes, Quote, SymbolId, WatchList } from '@om/shared';
 import { useGone } from '../lib/reach.ts';
@@ -51,7 +51,7 @@ export function WatchPage({ list, acts, active, notes, onNotes, look, onLook, on
   // 价格一直在变，每几秒才重排一次
   const [, tick] = useState(0); useEffect(() => { const t = setInterval(() => tick(n => n + 1), 4000); return () => clearInterval(t); }, []);
   const ids = list.items.filter(id => !id.startsWith('#')), { rows: techs, left, error: bad } = useTechs(ids, columns.some(c => TECH.has(c[0])));
-  const firms = useCompanies(ids.filter(id => { const i = instruments.get(id); return i && isUsStock(i); }), columns.some(c => FIRM.has(c[0])));
+  const firms = useCompanies(ids.filter(id => { const i = instruments.get(id); return i && isUsShare(i); }), columns.some(c => FIRM.has(c[0])));
   const quoteOf = (id: SymbolId): Quote | undefined => { const live = feed.quotes.get(id), old = board[id]; return live ? { ...old, ...live } : old; };
   const valueOf = (id: string): number | string | undefined => {
     const i = instruments.get(id); if (sort?.by === 'name') return i?.code ?? codeOf(id); if (sort && TECH.has(sort.by)) return techs[id]?.[sort.by as TechKey]; const q = quoteOf(id); if (sort && FIRM.has(sort.by)) return firmOf(firms[id], q?.last, sort.by as Firm); if (!i || !q) return undefined; const d = dayMove(i, q);
@@ -98,7 +98,7 @@ function Row({ columns, firm, tech, id, instrument: i, old, on, flag, note, pick
       if (k === 'pct') return <Fragment key={k}><td className={t}>{d === undefined ? '—' : percentOf(i, d, q!.prev) || none}</td><td className={tone(ext ?? 0)}>{ext === undefined ? '' : `${signed(ext)}%`}</td></Fragment>;
       if (k === 'high' || k === 'low') return <td key={k}>{q?.[k] === undefined ? none : fixed(q[k], i.pricePrecision)}</td>; if (k === 'place') return <td key={k}>{place === undefined ? none : <span className="wplace" role="img" aria-label={`${Math.round(place)}%`} title={`${Math.round(place)}%`}><i style={{ left: `${place}%` }} /></span>}</td>;
       if (k === 'turnover') return <td key={k}>{q && !i.legs ? compact(q.turnover) : none}</td>; if (k === 'funding') return <td key={k} className={funding === undefined ? '' : tone(funding)}>{funding === undefined ? none : `${signed(funding, 4)}%`}</td>;
-      if (FIRM.has(k)) { const v = firmOf(firm, q?.last, k as Firm); return <td key={k}>{!isUsStock(i) ? none : firm === undefined ? <span className="mute">在取</span> : v === undefined ? none : typeof v === 'string' ? v : k === 'cap' ? compact(v) : k === 'pe' ? fixed(v, 1) : `${fixed(v, 2)}%`}</td>; }
+      if (FIRM.has(k)) { const v = firmOf(firm, q?.last, k as Firm); return <td key={k}>{!isUsShare(i) ? none : firm === undefined ? <span className="mute">在取</span> : v === undefined ? none : typeof v === 'string' ? v : k === 'cap' ? compact(v) : k === 'pe' ? fixed(v, 1) : `${fixed(v, 2)}%`}</td>; }
       const v = i.legs && isSpread(i.id) && k !== 'rsi' && k !== 'score' ? undefined : tech?.[k as TechKey]; if (v === undefined) return <td key={k}>{tech === undefined ? <span className="mute">在算</span> : none}</td>;
       return k === 'rsi' ? <td key={k}>{fixed(v, 1)}</td> : k === 'score' ? <td key={k} className={tone(tech!.grade ?? 0)}>{GRADE_LABEL[tech!.grade!]}</td> : <td key={k} className={tone(v)}>{signed(v)}%</td>;
     })}<td className="memoed" title={note}>{note}</td>{drop}</tr>;

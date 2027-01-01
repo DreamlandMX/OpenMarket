@@ -1,3 +1,4 @@
+import { via } from './via.ts';
 import { takeEarly } from './early.ts';
 import type { Me, SyncState, UpdateAct, UpdatePrefs, UpdateState, Channel, EconPage, EconRemind, OptionBoard, OptionCoin, OutsideState, Payouts, YieldDay, YieldArea, Dividend, Ipo, SentLog, DrawingPatch, FlowPage, Alert, AlertEvent, AlertInput, Candle, Drawing, Flags, HistoryPage, Instrument, Notes, Script, SymbolId, Template, WatchList, Company, Earning, OiPeriod, PointPage, QuoteBoard, Tone, BackupInfo, DiskFreed, DiskUse, PagePatch, PageSettings, SavedPage, ScanInterval, ScanResult, ScriptScan } from '@om/shared';
 import { WINDOW } from './elsewhere.ts';
@@ -14,13 +15,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const query = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString();
 
 export const getInstruments = () => request<Instrument[]>('/api/instruments').then(all => EN ? all.map(named) : all);
+/** 美股正股要自己填的密钥。给的是状态，密钥本身不会送回来 */
+type Board = import('@om/shared').KeyBoard;
+export const getKeys = () => request<Board>('/api/keys');
+export const putKey = (id: string, key: string, secret: string) => request<Board>(`/api/keys/${id}`, send('PUT', { key, secret }));
+export const dropKey = (id: string) => request<Board>(`/api/keys/${id}`, { method: 'DELETE' });
+/** 股票先用哪家，空着是原来的次序 */
+export const firstKey = (id = '') => request<Board>('/api/keys-first', send('POST', { id }));
+export const findStocks = (q: string, signal?: AbortSignal) => request<Instrument[]>(`/api/stocks/find?${query({ q })}`, { ...(signal && { signal }) }).then(all => EN ? all.map(named) : all);
+export const pickStock = (code: string) => request<Instrument>('/api/stocks/pick', send('POST', { code })).then(i => EN ? named(i) : i);
 const named = (i: Instrument): Instrument => ({ ...i, name: say(i.name) });
 /** 比值和价差不在品种列表里，单独问后台，小数位才准 */
 export const getRatio = (symbol: SymbolId) => request<Instrument>(`/api/ratio?${query({ symbol })}`).then(i => EN ? named(i) : i);
-export const getPage = (symbol: SymbolId, interval: string, to?: number, signal?: AbortSignal, limit = 1000, quiet = false) => request<HistoryPage>(`/api/candles?${query({ symbol, interval, limit, ...(to === undefined ? {} : { to }), ...(quiet && { quiet: 1 }) })}`, { signal });
+export const getPage = (symbol: SymbolId, interval: string, to?: number, signal?: AbortSignal, limit = 1000, quiet = false) => request<HistoryPage>(`/api/candles?${query({ symbol, interval, limit, ...(to === undefined ? {} : { to }), ...(quiet && { quiet: 1 }) })}`, { signal }).then(p => via.note(symbol, interval, p));
 /** 只要本机存着的，不等交易所。没有就是空的 */
-export const getStored = async (symbol: SymbolId, interval: string, signal?: AbortSignal): Promise<Candle[]> => (await request<HistoryPage>(`/api/candles?${query({ symbol, interval, stored: 1 })}`, { signal })).candles;
-export const getSince = async (symbol: SymbolId, interval: string, from: number): Promise<Candle[]> => (await request<HistoryPage>(`/api/candles?${query({ symbol, interval, from })}`)).candles;
+export const getStored = async (symbol: SymbolId, interval: string, signal?: AbortSignal): Promise<Candle[]> => via.note(symbol, interval, await request<HistoryPage>(`/api/candles?${query({ symbol, interval, stored: 1 })}`, { signal })).candles;
+export const getSince = async (symbol: SymbolId, interval: string, from: number): Promise<Candle[]> => via.note(symbol, interval, await request<HistoryPage>(`/api/candles?${query({ symbol, interval, from })}`)).candles;
 export const getPush = (id?: string) => request<import('@om/shared').PushState>(`/api/push${id ? `?${query({ id })}` : ''}`);
 export const testPush = () => request<{ sent: number }>('/api/push-test', { method: 'POST' });
 /** 最近 24 小时每小时的收盘价。null 是还在取 */

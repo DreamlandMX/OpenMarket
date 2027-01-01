@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import type { Candle } from '@om/shared';
 import { followLive } from '../chart/live.ts';
 import { getPage } from './api.ts';
+import { via } from './via.ts';
 
 /** 最近的日线，默认一年，最后一根实时更新。id 是 null 时不取 */
 export function useDaily(id: string | null, count = 400) {
+  const [turn, setTurn] = useState(0); useEffect(() => via.onMove((symbol, interval) => { if (symbol === id && interval === '1d') setTurn(n => n + 1); }), [id]);
   const [state, setState] = useState<{ id: string | null; bars: Candle[]; error?: boolean }>({ id, bars: [] });
   useEffect(() => {
     if (id === null) return;
@@ -20,6 +22,6 @@ export function useDaily(id: string | null, count = 400) {
     // 快速翻看列表时不必每个都下载
     timer = window.setTimeout(load, 300);
     return () => { abort.abort(); clearTimeout(timer); stop?.(); };
-  }, [id, count]);
+  }, [id, count, turn]);
   return state.id === id ? state : { id, bars: [] };
 }

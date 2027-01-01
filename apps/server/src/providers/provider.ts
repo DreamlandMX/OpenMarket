@@ -1,5 +1,5 @@
 import type { FetchOpts } from './http.ts';
-import type { PointPage, Book, Candle, FeedStatus, Instrument, Interval, Quote, Range, Trade } from '@om/shared';
+import type { PointPage, Book, Candle, FeedStatus, Instrument, Interval, KeyId, Quote, Range, Trade } from '@om/shared';
 
 export type Unsubscribe = () => void;
 
@@ -20,6 +20,16 @@ export interface MarketProvider {
   readonly idle?: boolean;
   /** 开盘时间在 [from, to) 内的 K 线，升序。from 早于可用历史时返回能拿到的部分。 */
   getCandles(symbol: string, interval: Interval, range: Range, opts?: FetchOpts): Promise<Candle[]>;
+  /** 休市时没有 K 线，一段时间里的根数比算出来的少得多 */
+  sparse?: boolean;
+  /** 问一次就算一次的数据源：把多拿到的也给出来存下。from 是从哪里开始是完整的，可以比要的更早 */
+  deep?(symbol: string, interval: Interval, range: Range, opts?: FetchOpts): Promise<{ bars: Candle[]; from: number }>;
+  /** 背后有好几家、会自动换的：现在这个周期用哪家。key 接在编号后面分开存，没有能用的返回 undefined */
+  via?(symbol: string, interval: Interval): { id: KeyId; key: string } | undefined;
+  /** 全部几家，先用的在前 */
+  vias?(): { id: KeyId; key: string }[];
+  /** 都用不了是为什么 */
+  why?(symbol: string, interval: Interval): string;
   /** 数据源最早还能提供的开盘时间 */
   earliest(interval: Interval, now: number, symbol: string): number;
   subscribeCandle(symbol: string, interval: Interval, on: (c: Candle) => void): Unsubscribe;

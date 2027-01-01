@@ -1,0 +1,31 @@
+/* 电脑和网页的外观：底色更黑，各块之间用一条细灰缝隔开，按钮和自选列表更紧凑。
+   只由网页版的 main.tsx 引入，手机版共用 style.css，不受这里影响 */
+:root,[data-theme=dark]{--bg:#151617;--gap:#2a2b2d;--panel:#0b0c0d;--raise:#25272a;--line:#2e3033;--ink:#dcdedf;--mute:#a3a7aa;--grid:#17191b}
+[data-theme=light]{--bg:#f2f3f4;--gap:#dfe1e4;--panel:#fff;--raise:#eceef0;--line:#d9dbde;--ink:#17191b;--mute:#5a5f63;--grid:#eff0f2}
+body,.charts,.tabbar{background:var(--gap)}
+.main,.side .panel{border-radius:4px 4px 0 0}.main{overflow:hidden}.draw{border-radius:0 4px 0 0}.rail{border-radius:4px 0 0 0}
+
+/* 顶栏和底栏：字更亮，选中的周期只加粗，别的按钮底色小一圈 */
+.top .b,.foot .b{color:var(--ink)}
+.top .b:is(.on,:focus-visible){background:linear-gradient(var(--raise),var(--raise)) center/calc(100% - 4px) 30px no-repeat}
+.top .iv.on{background:none;font-weight:700}
+@media(hover:hover){.top .b:hover:not(:disabled){background:linear-gradient(var(--raise),var(--raise)) center/calc(100% - 4px) 30px no-repeat}
+  /* 小箭头移上去或用键盘选到时才出现，触屏上一直在 */.draw .group .fly{opacity:0}.draw .group:is(:hover,:focus-within) .fly,.draw .fly:is(:focus-visible,[aria-expanded=true],.on){opacity:1}}
+.app .rail .b.on,.draw .b.on{background:var(--raise)}
+
+/* 紧凑的自选列表：一行 30 像素，只写价格、涨跌、涨跌幅 */
+.dense .wrow{border-bottom-color:var(--grid)}
+.dense .wrow.on{box-shadow:none;border-radius:0}
+.dense .w .wname{font-weight:400}.dense .wrow.on .wname{font-weight:600}
+.dense .w>span>.badge{width:18px;height:18px;font-size:11px}
+
+/* 数据密钥：每家一行，点开是一步一步的教程 */
+.keys,.teach{padding:0 8px 12px}.keys h3,.teach h3{margin:0;padding:0;color:var(--ink);font-weight:600;font-size:15px;line-height:1.5}.keys>h3:not(:first-child){margin-top:20px}.keys .note.flush{padding-inline:0;margin-inline:0}
+.kwhat{display:grid;gap:8px;margin:12px 0;padding-bottom:12px;border-bottom:1px solid var(--line)}.keys .kwhat>div{display:block;padding:0;border:0}.keys .kwhat dt{font-weight:600;color:var(--ink);text-align:left}.keys .kwhat dd{margin:0;color:var(--mute);line-height:1.55;text-align:left;font-weight:400}
+.krow{display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}.krow>div:first-child{flex:1;min-width:0}.krow small{display:block;color:var(--mute);font-size:13px;line-height:1.5}.krow em{margin-left:8px;padding:0 6px;border:1px solid var(--line);border-radius:4px;color:var(--accent);font-size:13px;font-style:normal;white-space:nowrap}.krow button,.kroute button{flex:none;min-height:32px;white-space:nowrap}.kbtns{display:flex;gap:8px}.keys .kok{color:var(--up)}.keys .kbad{color:var(--accent)}
+.kdone{padding:12px;border:1px solid var(--line);border-radius:6px}.kdone b{color:var(--up)}.kdone p{margin:4px 0 0;color:var(--mute);line-height:1.55}
+.kroute{margin:8px 0;padding:0;list-style:none;counter-reset:k}.kroute li{display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 0;border-bottom:1px solid var(--line);counter-increment:k}.kroute li::before{content:counter(k);width:16px;color:var(--mute)}.kroute span{flex:1;min-width:0}.kroute b{font-weight:400}.kroute .on b{font-weight:600}.kroute small{display:block;color:var(--mute);font-size:13px}.kroute .on small{color:var(--up)}
+.thead{display:flex;align-items:center;gap:10px}.thead small{color:var(--mute);font-size:13px}.tstep{margin:14px 0 8px;color:var(--accent);font-weight:600}.tbar{display:flex;gap:4px;margin-bottom:16px}.tbar i{flex:1;height:3px;border-radius:2px;background:var(--raise)}.tbar .on{background:var(--accent)}
+.tbody{display:grid;gap:16px}.tbody ol{margin:10px 0 14px;padding:0;list-style:none;counter-reset:t;display:grid;gap:10px;line-height:1.55}.tbody li{position:relative;padding-left:32px;counter-increment:t}.tbody li::before{content:counter(t);position:absolute;left:0;top:0;width:22px;height:22px;border-radius:50%;background:var(--raise);text-align:center;line-height:22px;font-size:13px}
+a.primary.tgo{display:inline-flex;align-items:center;min-height:36px;padding:0 16px;border-radius:4px;background:var(--btn);color:var(--btnink);text-decoration:none;font-weight:600}.ttip{margin:14px 0 0;padding-left:10px;border-left:2px solid var(--line);color:var(--mute);line-height:1.55}.tnav{position:sticky;bottom:-12px;z-index:1;padding-bottom:12px;background:var(--panel);display:flex;justify-content:space-between;gap:12px;margin-top:20px;padding-top:12px;border-top:1px solid var(--line)}.tnav button{height:auto;min-height:36px;padding:4px 16px}
+.sketch{margin:0}.sketch figcaption{margin-top:6px;color:var(--mute);font-size:13px}.sk{overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#f4f5f6;color:#1b1f20}.skurl{margin:0;padding:6px 12px;background:#dfe2e4;color:#3d4345;font-size:13px;overflow-wrap:anywhere}.sk>div{display:grid;gap:10px;padding:14px}.sk>div>b{font-size:15px}.skf small{display:block;color:#565d60;font-size:13px}.skf small b{color:#1b1f20}.skf>span,.skf div span{display:block;flex:1;min-width:0;padding:5px 10px;border:1px solid #b9bfc2;border-radius:4px;background:#fff;color:#3d4345}.skf div{display:flex;gap:8px}.skf i{padding:5px 12px;border-radius:4px;background:#2c3336;color:#fff;font-style:normal}.skb{padding:7px;border:1px solid #b9bfc2;border-radius:4px;background:#fff;text-align:center}.sk .here{outline:3px solid #d8930f;outline-offset:2px}.skb.here{border-color:#2c3336;background:#2c3336;color:#fff}.skcheck{margin:0;padding:6px 10px;border-radius:4px;background:#e6e9ea;color:#3d4345;font-size:13px}.sketch .sk em{padding:0;border:0;background:none;color:#7a5200;font-size:13px;font-style:normal;font-weight:600}

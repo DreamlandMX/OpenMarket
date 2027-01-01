@@ -7,14 +7,26 @@ const UNIT_LABEL = { m: '分', h: '时', d: '日', w: '周', M: '个月' } as co
 export const intervalLabel = (i: Interval) => { if (EN) return /[mh]$/.test(i) ? i : i.toUpperCase(); const n = parseInt(i), u = i.at(-1) as keyof typeof UNIT_LABEL; return n > 1 || u === 'm' || u === 'h' ? `${n}${UNIT_LABEL[u]}` : u === 'M' ? '月' : UNIT_LABEL[u]; };
 /** 顶栏用的短写 */
 export const shortInterval = (i: Interval) => EN ? /[mh]$/.test(i) ? i : i.replace(/^1(?=\D)/, '').toUpperCase() : intervalLabel(i);
-export const KIND_LABEL: Record<InstrumentKind, string> = { stock: '股票', index: '指数', 'stock-perp': '股票合约', 'crypto-spot': '加密现货', 'crypto-perp': '加密合约', 'commodity-perp': '商品合约', 'index-perp': '指数合约', 'fx-perp': '外汇合约', ratio: '比值', spread: '价差', calc: '组合', share: '市值占比' };
+export const KIND_LABEL: Record<InstrumentKind, string> = { stock: '正股', index: '指数', 'stock-perp': '股票合约', 'crypto-spot': '加密现货', 'crypto-perp': '加密合约', 'commodity-perp': '商品合约', 'index-perp': '指数合约', 'fx-perp': '外汇合约', ratio: '比值', spread: '价差', calc: '组合', share: '市值', future: '期货', otc: '券商报价' };
 /** 市值占比是怎么算的 */
 export const CAP_NOTE = '价格是实时的，流通数量来自 CoinGecko，每 6 小时更新。以前的按现在的数量估算，越往前越不准，2022 年以前不显示。';
 /** 用标记价的品种 */
 export const MARK_NOTE = '这个品种成交很少，成交价可能停在很久以前。图和现价用的是标记价，它跟着标的走，没有成交量。';
 /** 指数本身 */
 export const INDEX_NOTE = '芝加哥期权交易所每天收盘后公布的官方数据，从 1990 年开始。没有盘中的价格。';
-export const PROVIDER_LABEL: Record<string, string> = { bitget: 'Bitget', hl: 'Hyperliquid', binance: 'Binance', binancef: 'Binance 合约', okx: 'OKX', coinbase: 'Coinbase', coinbasef: 'Coinbase 合约', bybit: 'Bybit', mexc: 'MEXC', gate: 'Gate', cboe: 'Cboe' };
+export const PROVIDER_LABEL: Record<string, string> = { bitget: 'Bitget', hl: 'Hyperliquid', binance: 'Binance', binancef: 'Binance 合约', okx: 'OKX', coinbase: 'Coinbase', coinbasef: 'Coinbase 合约', bybit: 'Bybit', mexc: 'MEXC', gate: 'Gate', cboe: 'Cboe', us: '美股', cme: 'CME', oanda: 'OANDA', kraken: 'Kraken', gemini: 'Gemini', htx: 'HTX', deribit: 'Deribit' };
+/** 正股 */
+export const STOCK_NOTE = '开盘时的价格只来自一部分交易所，当天的成交量会偏小。没有盘前、盘后和夜盘。';
+/** 芝加哥的期货 */
+export const FUTURE_NOTE = '免费的数据晚 8 小时，只有最近两年。看的是现在最主要的那张合约，快到期时换下一张。';
+/** 外汇券商的报价 */
+export const OTC_NOTE = 'OANDA 模拟账户的报价，是买价和卖价的中间。成交量是报价变动的次数，不是真的成交量。';
+/** 没有盘口和成交的 */
+export const noBook = (i: Pick<Instrument, 'kind'>) => i.kind === 'stock' || i.kind === 'future' || i.kind === 'otc';
+/** 正股现在用的那家多久更新一次 */
+export const PACE: Record<'now' | 'minute' | 'close', string> = { now: '开盘时一直在更新', minute: '开盘时大约一分钟更新一次', close: '不是实时，收盘后才更新' };
+/** 正股和昨天收盘比，别的和 24 小时前比 */
+export const isShare = (i: Pick<Instrument, 'kind'>) => i.kind === 'stock';
 export const STATUS_LABEL: Record<FeedStatus, string> = { live: '正常', stale: '数据过期', offline: '已断开，正在重连' };
 /** 已经下架、只剩编号时显示的代码 */
 export const codeOf = (id: SymbolId) => { if (isExternalRow(id)) return externalCode(id); if (isCap(id)) return nativeOf(id); const p = pairOf(id), codes = (p?.legs ?? [id]).map(x => nativeOf(x).split(':').at(-1)!); return p ? written(p.op, codes) : codes[0]!; };

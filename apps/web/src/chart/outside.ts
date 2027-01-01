@@ -70,6 +70,8 @@ export class Outside {
   #of(a: Added) { return this.#wants(a).flatMap(w => this.#all.get(keyOf(w)) ?? []); }
   /** 主图最早到哪一根，这边也要取到那里 */
   reach(first: number | undefined) { this.#need = first; if (first !== undefined) this.#fillAll(); }
+  /** 这个品种换了一家数据，它的 K 线重新取 */
+  renew(id: SymbolId) { let some = false; for (const [key, s] of [...this.#all]) if (s.want.kind === 'bars' && s.want.id === id) { this.#drop(key); some = true; } if (some && this.#symbol && this.#interval) this.set(this.#items, this.#symbol, this.#interval); }
   #drop(key: string) { const s = this.#all.get(key); this.#all.delete(key); s?.abort.abort(); s?.stop?.(); clearTimeout(s?.again); }
   #fillAll() { for (const s of this.#all.values()) void this.#fill(s); }
 

@@ -14,6 +14,8 @@ export class Recent {
     if (!candles.length || isPair(symbol)) return; const key = `${symbol} ${interval}`;
     this.#kept.delete(key); this.#kept.set(key, candles.slice(-BARS)); if (this.#kept.size > MOST) this.#kept.delete(this.#kept.keys().next().value!);
   }
+  /** 换了一家数据，留着的都不能用了 */
+  drop(symbol: SymbolId) { for (const m of [this.#kept, this.#asked]) for (const key of [...m.keys()]) if (key.startsWith(`${symbol} `)) m.delete(key); }
   /** 点下去就先去要，图准备好时多半已经到了 */
   prime(symbol: SymbolId, interval: Interval): Promise<Candle[]> {
     const key = `${symbol} ${interval}`, have = this.#fresh(key, interval); if (have) return Promise.resolve(have.slice());

@@ -2,11 +2,11 @@ import { Indicator } from 'pinets';
 import { backtestOf, isStrategy, ordersOf, overridesOf, settingsOf } from './backtest.ts';
 import { bindInputs, resultOf } from './convert.ts';
 import { rename } from './names.ts';
-import type { Info, Packed, Result, Signal } from './result.ts';
+import type { Cut, Info, Packed, Result, Signal } from './result.ts';
 import { Stepper, TooMuch, type Limits } from './step.ts';
 
 export type Fetch = (ticker: string, timeframe: string, from?: number, to?: number) => Promise<{ bars: Packed; info: Info }>;
-interface Job { source: string; inputs: Record<string, unknown>; bars: Packed; warm?: number; info: Info; timeframe: string }
+interface Job { source: string; inputs: Record<string, unknown>; bars: Packed; warm?: number; cut?: Cut; info: Info; timeframe: string }
 
 const unpack = (p: Packed) => Array.from({ length: p.length / 7 }, (_, i) => ({ openTime: p[i * 7]!, closeTime: p[i * 7 + 1]!, open: p[i * 7 + 2]!, high: p[i * 7 + 3]!, low: p[i * 7 + 4]!, close: p[i * 7 + 5]!, volume: p[i * 7 + 6]! }));
 const symbolInfo = (i: Info) => ({
@@ -22,7 +22,9 @@ let last: { source: string; indicator: Indicator } | undefined;
 /** 算得慢的脚本留着上次的状态，下次只算变了的那根 */
 let live: { key: string; bars: Packed; engine: Stepper; context: Awaited<ReturnType<Stepper['run']>>; finish: (all: number, warm?: number) => Result; heavy: boolean } | undefined;
 /** 上次为了按时算完只用了多少根 */
-let cap: { key: string; count: number } | undefined;
+let cap: { key: string; count: number; /** 别的周期也少取一些 */ brief: boolean; from?: number } | undefined;
+/** 算完以后线程里留下了什么。下次开新线程时，截到哪一根要照旧 */
+export const left = (): { kept: boolean; cut?: Cut } => ({ kept: !!live, ...(cap && { cut: { ...(Number.isFinite(cap.count) && cap.from !== undefined && { from: cap.from }), brief: cap.brief } }) });
 /** 放宽到首屏 1000 根正常都能算完。会学习的脚本换个起点结果就不同，不能因为电脑忙就截短 */
 const BUDGET = 30_000;
 /** 回测要么算完要么不给结果，所以多等一会儿 */
@@ -48,18 +50,23 @@ export async function runScript(job: Job, fetchBars: Fetch, limits: Partial<Limi
     kept.bars = next; await kept.engine.updateTail(kept.context);
     const result = kept.finish(job.bars.length / 7, job.warm); live = kept; return result;
   }
-  for (let count = cap?.key === key ? cap.count : Infinity;;) {
+  if (cap?.key !== key && job.cut) { const i = job.cut.from === undefined ? -1 : job.bars.findIndex((v, i) => i % 7 === 0 && v === job.cut!.from); if (i >= 0 || job.cut.from === undefined) cap = { key, count: i < 0 ? Infinity : (job.bars.length - i) / 7, brief: job.cut.brief }; }
+  if (cap?.key !== key) cap = undefined;
+  for (let { count, brief } = cap?.key === key ? cap : { count: Infinity, brief: false };;) {
     const bars = job.bars.subarray(-Math.min(count, job.bars.length / 7) * 7);
-    try { return await full(job, key, bars, fetchBars, { ...LIMITS, ...(isStrategy(job.source) && !limits.alerts && { budget: PATIENT }), ...limits }); }
-    catch (e) { if (!(e instanceof TooMuch)) throw e; if (isStrategy(job.source) && !limits.alerts) throw new Error('STRATEGY_SLOW'); count = e.keep; cap = { key, count }; }
+    if (cap) cap.from = bars[0]!;
+    try { return await full(job, key, bars, fetchBars, { ...LIMITS, ...(isStrategy(job.source) && !limits.alerts && { budget: PATIENT }), ...(brief && { full: false }), ...limits }); }
+    catch (e) { if (!(e instanceof TooMuch)) throw e; if (isStrategy(job.source) && !limits.alerts) throw new Error('STRATEGY_SLOW'); if (!brief && /calc_bars_count/.test(job.source)) brief = true; else count = e.keep; cap = { key, count, brief }; }
   }
 }
+/** 写在外面：indicator 会一直留着，在里面写的话，上一次回测的全部历史也会跟着留在内存里 */
+const always = <T>(v: T) => () => v;
 async function full(job: Job, key: string, used: Packed, fetchBars: Fetch, limits: Limits): Promise<Result> {
   if (last?.source !== job.source) { last = undefined; last = { source: job.source, indicator: new Indicator(rename(job.source)) }; }
   const { indicator } = last, type = indicator.getDeclarationType();
   const { ids, inputs } = bindInputs(indicator.getInputsMeta(), job.inputs);
   indicator.inputs = ids;
-  if (type === 'strategy') { const mine = overridesOf(job.inputs); indicator.getRuntimePropOverrides = () => mine; }
+  if (type === 'strategy') indicator.getRuntimePropOverrides = always(overridesOf(job.inputs));
   const infos = new Map<string, Info>(), failed = new Set<string>(), ticker = job.info.ticker, count = used.length / 7, begun = performance.now();
   let asked = false, ready = false;
   // 代码或参数里有一串品种时，要到其中一个就把其余的一起取，不然几十个要排队等

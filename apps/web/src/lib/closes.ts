@@ -49,7 +49,7 @@ export function useMoved(i: Instrument, last: number | undefined, want: boolean,
   usePoint(i, at[0]); usePoint(i, at[1]); usePoint(i, at[2]); usePoint(i, at[3]); usePoint(i, at[4]); return want && isUsStock(i) ? movedOf(i, last, use) : [];
 }
 /** 正在走的那一段，排序用 */
-export const movedNow = (i: Instrument, last: number | undefined): number | undefined => isUsStock(i) ? movedOf(i, last, now.parts.slice(-1))[0]?.pct : undefined;
+export const movedNow = (i: Instrument, last: number | undefined): Moved | undefined => isUsStock(i) ? movedOf(i, last, now.parts.slice(-1))[0] : undefined;
 /** 盘外那一列现在叫什么 */
 export const extName = (phase: UsPhase) => phase === 'regular' ? '盘前' : phase === 'closed' ? '盘外' : PHASE_LABEL[phase];
 /** 美股这个时段还有多久结束，下一段是什么 */

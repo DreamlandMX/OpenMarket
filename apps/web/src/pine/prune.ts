@@ -2,7 +2,7 @@
  * 脚本在别的周期上再跑一遍时，只要请求里的那个表达式。这里从翻译好的代码里去掉和它无关的整条语句。
  * 判断从严：语句写到的名字都用不到才去掉；调用了不认识的函数时，提到的名字全部算写到。看不懂就整段不动。
  */
-const TEXT = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, NAME = /(?<![\w$])[A-Za-z_][\w$]*/g, CALL = /([\w$.]+)\s*\(/g;
+const TEXT = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, /** 对象里的项名（s.p1 的 p1）不是变量名 */ NAME = /(?<![\w$]|(?<!\$\.(?:let|var|const))\.)[A-Za-z_][\w$]*/g, CALL = /([\w$.]+)\s*\(/g;
 /** 只算数、不改动参数的函数 */
 const SAFE = /^(?:\$\.(?:get|init|initVar|set|precision|peekCtx|toTuple|call|param|pine\.math\.\w+)|(?:ta|math|na|str|color|timeframe|request|syminfo|barstate|ticker|input|nz|fixnan|Math)\.\w+|\w+\.param|na|nz|int|float|bool|string|if|for|while|switch|function|return|await)$/;
 const WRITE = /\$\$?\.(?:let|var|const)\.([\w$]+)\s*=(?!=)|\$\.set\(\$\$?\.(?:let|var|const)\.([\w$]+)|(?:const|let|var|function|class)\s+([\w$]+)/g;
@@ -18,14 +18,23 @@ function split(code: string) {
   return { head: lines[0]!, parts };
 }
 const namesIn = (p: string) => new Set<string>(p.match(NAME));
-const written = (p: string) => new Set([...p.matchAll(WRITE)].map(m => (m[1] ?? m[2] ?? m[3])!));
+/** 全局变量，和直接写在最外层的名字 */
+const SHARED = /(?<!\$)\$\.(?:let|var|const)\.([\w$]+)/g, OUTER = /^  (?:async )?(?:const|let|var|function|class)\s+([\w$]+)/;
+/** 只问数组多长，不会改到它 */
+const SIZE = /array\.size\(\$\.get\(\$\.(?:let|var)\.[\w$]+, 0\)\)/g;
+/** 改对象里的一项，例如 $.get($.var.s, 0).x = 1。看不出改的是谁，提到的都算改了 */
+const FIELD = /[)\]\w$]\??\.[A-Za-z_][\w$]* (?:[-+*/%]?=)(?!=)/;
+/** 一看就是单个值的写法。单个值传给别的函数，不会被改掉 */
+const PLAIN = /^(?:-?[\d.]+\)|""\)|(?:true|false)\)|(?:float|int|bool)\(|\$\.pine\.math\.|(?:math|input|timeframe)\.\w+\()/;
 
-/** 请求写在循环里（一次取好几个品种）时，算完表达式就不用往下走了。rest 是去掉的部分 */
+/** 请求写在循环或 if 里（一次取好几个品种、好几个周期）时，算完表达式就不用往下走了。rest 是去掉的部分 */
 function cut(part: string, target: string): { code: string; rest: string } | undefined {
-  if (!/^  for \(/.test(part)) return;
+  if (!/^  (?:for|if) \(/.test(part)) return;
   const lines = part.split('\n'), at = lines.findIndex(l => l.includes(target)); if (at < 1 || !/^\s+const p\d+ = request\.param\(.*\);$/.test(lines[at]!)) return;
   const head = lines.slice(0, at + 1), open = head.map(l => l.replace(TEXT, '""')).join('\n').split('').reduce((n, c) => n + (c === '{' ? 1 : c === '}' ? -1 : 0), 0);
-  return { code: `${head.join('\n')}\n  break;\n  ${'}'.repeat(open)}`, rest: lines.slice(at + 1).join('\n') };
+  // 外面还有没有没走完的循环，没有的话不能写 break
+  const looped = head.some((l, i) => { const deep = /^ */.exec(l)![0].length; return /^\s*(?:for|while) \(/.test(l) && head.slice(i + 1).every(x => !x.trim() || /^ */.exec(x)![0].length > deep); });
+  return { code: `${head.join('\n')}\n  ${looped ? 'break' : ''};\n  ${'}'.repeat(open)}`, rest: lines.slice(at + 1).join('\n') };
 }
 
 /**
@@ -57,13 +66,28 @@ export function prune(code: string, place: string, short = true): string | undef
   const plain = s.parts.map(p => p.replace(TEXT, '""')), bodies = new Map<string, string>(), known = new Map<string, boolean>();
   for (const p of plain) { const f = /^  (?:async )?function ([\w$]+)/.exec(p); if (f) bodies.set(f[1]!, p); }
   // 函数里再调用的函数也要都是安全的
-  const pure = (p: string): boolean => [...p.matchAll(CALL)].every(([, f]) => SAFE.test(f!) || bodies.has(f!)) && [...p.matchAll(/\$\.call\(([\w$]+)/g)].every(([, f]) => clean(f!));
+  const pure = (p: string): boolean => !FIELD.test(p.replace(/\$\$?\.(?:let|var|const)\.[\w$]+ =|\.__pineParamTypes__ =/g, '')) && [...p.matchAll(CALL)].every(([, f]) => SAFE.test(f!) || bodies.has(f!)) && [...p.matchAll(/\$\.call\(([\w$]+)/g)].every(([, f]) => clean(f!));
   const clean = (f: string): boolean => { let v = known.get(f); if (v === undefined) { known.set(f, false); const b = bodies.get(f); known.set(f, v = !!b && pure(b)); } return v; };
+  // 语句里面用 const、let 写的名字（循环的 i、临时参数）出不了这条语句；函数里的变量每个调用处各有一份。都连不到别的语句
+  const outer = new Set(plain.flatMap(p => [OUTER.exec(p)?.[1] ?? '', ...[...p.matchAll(SHARED)].map(m => m[1]!)]));
+  const written = (p: string) => new Set([...p.matchAll(WRITE)].map(m => (m[1] ?? m[2] ?? m[3])!).filter(n => outer.has(n)));
   const declared = new Set(plain.flatMap(p => [...written(p)]));
+  const temps = new Map(plain.flatMap(p => { const m = /^  const (temp_\d+) = ([\s\S]*);$/.exec(p); return m ? [[m[1]!, m[2]!] as const] : []; })), kinds = new Map<string, boolean>(), left = new Map<string, number>(), count = (n: string, by: number) => { left.set(n, (left.get(n) ?? 0) + by); };
+  for (const p of plain) {
+    for (const m of p.matchAll(WRITE)) count((m[1] ?? m[2] ?? m[3])!, 1);
+    for (const m of p.matchAll(/(?<!\$)\$\.(?:(?:let|var)\.([\w$]+) = \$\.init(?:Var)?\(\$\.(?:let|var)\.\1|set\(\$\.(?:let|var)\.([\w$]+)), (.*)/g)) { const n = (m[1] ?? m[2])!, right = m[3]!, temp = /^(temp_\d+)\)/.exec(right)?.[1]; count(n, -1); kinds.set(n, kinds.get(n) !== false && PLAIN.test(temp ? temps.get(temp) ?? '' : right)); }
+  }
+  // 还有别的写法会改到它的，不算单个值。类型定义写好就不变
+  const single = new Set([...kinds].filter(([n, ok]) => ok && !left.get(n)).map(([n]) => n)); for (const p of plain) { const n = /^  \$\.const\.([\w$]+) = \$\.init\(\$\.const\.\1, Type\(/.exec(p)?.[1]; if (n) single.add(n); }
+  // 当周期名用的一定是文字
+  for (const m of code.matchAll(/(?<![\w$.])timeframe\.param\(\$\.(?:let|var)\.([\w$]+), undefined/g)) single.add(m[1]!);
   /** 提到的名字，包括它调用的函数里提到的 */
   const touched = (p: string) => {
     const out = new Set<string>(), todo = [p];
-    for (let q = todo.pop(); q !== undefined; q = todo.pop()) for (const n of namesIn(q)) if (declared.has(n) && !out.has(n)) { out.add(n); const b = bodies.get(n); if (b) todo.push(b); }
+    for (let q = todo.pop(); q !== undefined; q = todo.pop()) for (const n of namesIn(q.replace(SIZE, ''))) if (declared.has(n) && !out.has(n)) { out.add(n); const b = bodies.get(n); if (b) todo.push(b); }
+    // 函数本身和单个值改不了，除非这条语句或者它调用的函数直接写它
+    const direct = new Set([p, ...[...out].flatMap(n => bodies.get(n) ?? [])].flatMap(q => [...written(q)]));
+    for (const n of out) if (bodies.has(n) || ((n === '__maxLoops' || single.has(n)) && !direct.has(n))) out.delete(n);
     return out;
   };
   // 请求写在函数里时，一路调用到它的语句都要留

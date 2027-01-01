@@ -34,7 +34,7 @@ describe('自己定的周期', () => {
   it('多个月跨年从 1 月重新起算', () => { expect(floorTime('5M', t('2026-12-20T00:00'))).toBe(t('2026-11-01T00:00')); expect(nextTime('5M', t('2026-11-01T00:00'))).toBe(t('2027-01-01T00:00')); expect(floorTime('12M', t('2026-12-20T00:00'))).toBe(t('2026-01-01T00:00')); });
   it('用能整除的最大现成周期合成', () => {
     expect((['1h', '10m', '13m', '21m', '45m', '3h', '6h', '90m', '2w', '12M'] as const).map(i => baseOf(i))).toEqual([undefined, '5m', '1m', '3m', '15m', '1h', '2h', '30m', '1d', '1d']);
-    expect(baseOf('8h', ['8h', '1w'])).toBe('4h'); expect(baseOf('16h', ['8h', '1w'])).toBe('4h'); expect(baseOf('1w', ['1w'])).toBe('1d');
+    expect(baseOf('8h', ['8h', '1w'])).toBe('4h'); expect(baseOf('16h', ['8h', '1w'])).toBe('4h'); expect(baseOf('1w', ['1w'])).toBe('1d'); expect(baseOf('1d', ['8h', '12h', '1d', '1w'])).toBe('4h'); expect(baseOf('1M', ['4h', '8h', '12h', '1d', '3d', '1w', '1M'])).toBe('2h');
   });
 });
 

@@ -94,7 +94,7 @@ export class Companies {
     const file = join(this.#dir, 'industries.json'), sics = await (this.#sics ??= readFile(file, 'utf8').then(t => JSON.parse(t) as Record<string, string | null>).catch(() => ({})).then(all => new Map(Object.entries(all)))); // 同时来问两次也只读一份
     const rows: Record<string, string | null> = {}, waiting = new Set<string>();
     for (const i of list) {
-      const cik = i.kind === 'stock-perp' ? CIK.get(i.underlying) : undefined; if (!cik) { rows[i.id] = null; continue; } if (sics.has(cik)) { rows[i.id] = sics.get(cik)!; continue; }
+      const cik = i.kind.startsWith('stock') ? CIK.get(i.underlying) : undefined; if (!cik) { rows[i.id] = null; continue; } if (sics.has(cik)) { rows[i.id] = sics.get(cik)!; continue; }
       // 没取到的过十分钟再试
       const at = this.#asked.get(cik); if (at === undefined || at && Date.now() - at > 6e5) {
         this.#asked.set(cik, 0); this.#last = this.#last.then(async () => {
@@ -112,7 +112,7 @@ export class Companies {
     const file = join(this.#dir, 'earnings.json'), news = await (this.#news ??= readFile(file, 'utf8').then(t => JSON.parse(t) as Record<string, Earning & { at: number }>).catch(() => ({})).then(all => new Map(Object.entries(all))));
     const rows: Record<string, Earning | null> = {}, waiting = new Set<string>();
     for (const i of list) {
-      const cik = i.kind === 'stock-perp' ? CIK.get(i.underlying) : undefined; if (!cik) { rows[i.id] = null; continue; }
+      const cik = i.kind.startsWith('stock') ? CIK.get(i.underlying) : undefined; if (!cik) { rows[i.id] = null; continue; }
       const had = news.get(cik), at = this.#tried.get(cik); if (had) rows[i.id] = { name: had.name, reports: had.reports };
       if ((!had || now - had.at > 432e5) && (at === undefined || at && now - at > 6e5)) {
         this.#tried.set(cik, 0); this.#last = this.#last.then(async () => {
@@ -125,7 +125,7 @@ export class Companies {
   }
   async #ask(path: string, cik: string) { const r = await this.#fetch(`https://data.sec.gov/${path}CIK${cik.padStart(10, '0')}.json`, { headers: { 'user-agent': 'OpenMarket/1.0 (personal local app)' }, signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() as Promise<unknown>; }
   get(i: Pick<Instrument, 'kind' | 'underlying'>): Promise<Company | null> {
-    const cik = i.kind === 'stock-perp' ? CIK.get(i.underlying) : undefined; if (!cik) return Promise.resolve(null);
+    const cik = i.kind.startsWith('stock') ? CIK.get(i.underlying) : undefined; if (!cik) return Promise.resolve(null);
     const now = this.#busy.get(cik); if (now) return now;
     const job = this.#load(cik).finally(() => this.#busy.delete(cik)); this.#busy.set(cik, job); return job;
   }

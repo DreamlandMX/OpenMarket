@@ -9,6 +9,10 @@ export interface StreamOptions {
   encode(op: 'subscribe' | 'unsubscribe', topics: string[]): string[];
   /** 解析一条消息，与行情无关的返回 null。一条里有几个品种时给几份 */
   decode(raw: string): Message | Message[] | null;
+  /** 压缩过的先解开 */
+  unpack?(raw: Buffer): string;
+  /** 对方来问在不在时，要回什么 */
+  answer?(raw: string): string | undefined;
   /** 应用层心跳。没有就用 WebSocket 自带的 ping */
   ping?: string;
   pingEvery?: number;
@@ -95,7 +99,7 @@ export class Stream {
     ws.on('message', raw => {
       seen();
       let m: ReturnType<StreamOptions['decode']>;
-      try { m = this.#o.decode(raw.toString()); } catch (e) { console.warn('无法解析行情消息', this.#o.url, e); return; }
+      try { const text = this.#o.unpack ? this.#o.unpack(raw as Buffer) : raw.toString(), back = this.#o.answer?.(text); if (back !== undefined) { if (ws.readyState === WebSocket.OPEN) ws.send(back); return; } m = this.#o.decode(text); } catch (e) { console.warn('无法解析行情消息', this.#o.url, e); return; }
       if (m) for (const one of Array.isArray(m) ? m : [m]) for (const f of this.#topics.get(one.topic) ?? []) f(one.data);
     });
     ws.on('pong', seen);

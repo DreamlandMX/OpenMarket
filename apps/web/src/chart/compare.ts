@@ -70,6 +70,8 @@ export class Compare {
     for (const id of below) if (!this.#sent.has(id)) { this.#sent.set(id, 0); foreign.set(`${this.#tag} ${id}`, bars => this.#aligned(id, bars)); }
     this.draw();
   }
+  /** 这个品种换了一家数据，整条重新取 */
+  renew(id: SymbolId) { if (!this.#all.has(id) || !this.#interval) return; this.#drop(id); this.set(this.#items, this.#interval, this.#codes); }
   #line(id: string) { for (const c of this.#items) { const a = c.lines?.find(x => x.id === id), s = a && this.#all.get(c.id); if (a && s) return { a, s, lines: c.lines! }; } return undefined; }
   /** 单独一格的指标：它自己的每一根算好，再按时间放到主图的每一根上。对不上的空着 */
   #aligned(id: string, bars: readonly { timestamp: number }[]) {

@@ -41,7 +41,7 @@ export function nextTime(i: Interval, open: number): number {
 /** 用哪个现成的小周期合成，挑能整除的里面最大的。本来就有的返回 undefined。missing 是数据源不提供的 */
 export function baseOf(i: Interval, missing: readonly Interval[] = []): Interval | undefined {
   const has = (x: Interval) => !missing.includes(x); if (INTERVALS.includes(i as (typeof INTERVALS)[number]) && has(i)) return;
-  if (/[dwM]$/.test(i)) return '1d';
+  if (/[dwM]$/.test(i)) return i !== '1d' && has('1d') ? '1d' : /* 日线不从 UTC 零点分的几家，用小时线合成 */ INTERVALS.findLast(x => /[mh]$/.test(x) && has(x)) ?? '1m';
   return INTERVALS.findLast(x => /[mh]$/.test(x) && has(x) && intervalMs(x) < intervalMs(i) && intervalMs(i) % intervalMs(x) === 0) ?? '1m';
 }
 /** 按长短排，去掉重复 */

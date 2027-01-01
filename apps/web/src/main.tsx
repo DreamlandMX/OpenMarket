@@ -1,5 +1,6 @@
 import { EN, loadWords, savedLang } from './lib/words.ts';
 import './style.css';
+import './desk.css';
 
 // 手机版有自己的入口，不会写这一项。只有这里才显示标签栏
 document.documentElement.dataset.shell = 'web';

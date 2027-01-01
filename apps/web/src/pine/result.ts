@@ -47,5 +47,7 @@ export interface Info { ticker: string; name: string; tick: number; digits: numb
 export type Packed = Float64Array;
 /** 一组参数的结果。late 是最后三成时间里赚了本金的百分之几 */
 export interface Score { net: number; percent: number; drawdown: number; trades: number; rate?: number; factor?: number; late?: number }
-export type ToWorker = { type: 'run'; id: number; source: string; inputs: Record<string, unknown>; bars: Packed; /** bars 开头有多少根是图左边之外的预热 */ warm?: number; info: Info; timeframe: string; /** 只要几个结果数字，自动试参数用 */ brief?: boolean } | { type: 'bars'; key: number; bars?: Packed; info?: Info; error?: string };
-export type FromWorker = { type: 'need'; id: number; key: number; ticker: string; timeframe: string; from?: number; to?: number } | { type: 'step'; id: number; done: number } | { type: 'done'; id: number; ms: number; result: Result } | { type: 'score'; id: number; score: Score } | { type: 'fail'; id: number; error: string };
+/** 脚本太重时只算最近一段：从哪根开始，别的周期有没有少取 */
+export interface Cut { from?: number; brief: boolean }
+export type ToWorker = { type: 'run'; id: number; source: string; inputs: Record<string, unknown>; bars: Packed; /** bars 开头有多少根是图左边之外的预热 */ warm?: number; /** 上次截到了哪里，这次照旧 */ cut?: Cut; info: Info; timeframe: string; /** 只要几个结果数字，自动试参数用 */ brief?: boolean } | { type: 'bars'; key: number; bars?: Packed; info?: Info; error?: string };
+export type FromWorker = { type: 'need'; id: number; key: number; ticker: string; timeframe: string; from?: number; to?: number } | { type: 'step'; id: number; done: number } | { type: 'done'; id: number; ms: number; result: Result; /** 线程里留着状态，下次只算最后一根 */ kept?: boolean; cut?: Cut } | { type: 'score'; id: number; score: Score } | { type: 'fail'; id: number; error: string };

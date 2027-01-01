@@ -5,7 +5,7 @@ import type { Book, DepthView, Trade } from './book.ts';
 export type SymbolId = string;
 
 /** index 是指数本身，不能交易，只有日线 */
-export type InstrumentKind = 'stock' | 'index' | 'stock-perp' | 'crypto-spot' | 'crypto-perp' | 'commodity-perp' | 'index-perp' | 'fx-perp' | 'ratio' | 'spread' | 'calc' | 'share';
+export type InstrumentKind = 'stock' | 'index' | 'stock-perp' | 'crypto-spot' | 'crypto-perp' | 'commodity-perp' | 'index-perp' | 'fx-perp' | /* 交易所的期货 */ 'future' | /* 外汇券商的报价，也有贵金属和指数 */ 'otc' | 'ratio' | 'spread' | 'calc' | 'share';
 
 export interface Instrument {
   id: SymbolId;
@@ -13,6 +13,8 @@ export interface Instrument {
   code: string;
   name: string;
   kind: InstrumentKind;
+  /** 期货和外汇券商的报价：跟踪的是什么 */
+  cat?: 'index' | 'commodity' | 'fx' | 'crypto';
   /** 把同一标的的股票、合约和现货关联起来 */
   underlying: string;
   priceTick: number;
@@ -45,6 +47,8 @@ export interface Quote {
   /** 资金费率多少小时结算一次 */
   fundingHours?: number;
   openInterest?: number;
+  /** 正股用的是哪家的数据 */
+  via?: KeyId;
 }
 
 /** 全部品种的行情，筛选器用。failed 是这次没取到、给的是上次的或者没有 */
@@ -53,7 +57,7 @@ export interface QuoteBoard { quotes: Record<SymbolId, Quote>; failed: string[];
 /** live 正常；stale 连接还在但很久没有数据；offline 已断开，正在重连 */
 export type FeedStatus = 'live' | 'stale' | 'offline';
 
-export interface HistoryPage { candles: Candle[]; hasMore: boolean }
+export interface HistoryPage { candles: Candle[]; hasMore: boolean; /** 正股用的是哪家的数据 */ via?: KeyId; /** 每家都用不了，给的是存着的。写着为什么 */ halted?: string }
 
 export type ClientMessage =
   | { op: 'sub' | 'unsub'; channel: 'quote'; symbol: SymbolId }
@@ -62,6 +66,17 @@ export type ClientMessage =
   | { op: 'sub' | 'unsub'; channel: 'book'; symbol: SymbolId; step: number }
   | { op: 'sub' | 'unsub'; channel: 'depth'; symbol: SymbolId; range: number }
   | { op: 'sub' | 'unsub'; channel: 'trades'; symbol: SymbolId };
+
+/** 要自己填密钥的几家。次序就是股票先用哪家：前面的用满了换后面的 */
+export type KeyId = 'alpaca' | 'twelve' | 'massive' | 'fmp' | 'alpha' | 'oanda';
+/** pace 是多久更新一次：now 一直在更新，minute 大约一分钟一次，close 收盘后才更新。two 是密钥有两串 */
+export const KEY_HOUSES: { id: KeyId; name: string; stock: boolean; pace: 'now' | 'minute' | 'close'; two?: true }[] = [
+  { id: 'alpaca', name: 'Alpaca', stock: true, pace: 'now', two: true }, { id: 'twelve', name: 'Twelve Data', stock: true, pace: 'minute' }, { id: 'massive', name: 'Massive', stock: true, pace: 'close' },
+  { id: 'fmp', name: 'Financial Modeling Prep', stock: true, pace: 'close' }, { id: 'alpha', name: 'Alpha Vantage', stock: true, pace: 'close' }, { id: 'oanda', name: 'OANDA', stock: false, pace: 'now' }];
+export const houseOf = (id: string | undefined) => KEY_HOUSES.find(h => h.id === id);
+/** 一家的密钥填了没有、用了多少次。密钥本身不在里面 */
+export interface KeyState { id: KeyId; on: boolean; /** 今天用了几次 */ used: number; /** 每分钟能问几次 */ minute: number; /** 每天能问几次。不限的没有 */ daily?: number; /** 什么时候重新算 */ resets: number; /** 现在用不了：密钥不对、这一分钟用满、今天用满、连不上 */ stuck?: 'key' | 'none' | 'minute' | 'day' | 'down'; /** 到什么时候 */ until?: number }
+export interface KeyBoard { keys: KeyState[]; /** 自己选的先用哪家 */ first?: KeyId; /** 股票现在用的是哪家 */ using?: KeyId }
 
 export const SHARED = ['page', 'drawings', 'scripts', 'watchlists', 'flags', 'notes', 'templates', 'outside', 'econ-remind', 'instruments', 'update', 'sync', 'me', 'all'] as const;
 export type Shared = typeof SHARED[number];

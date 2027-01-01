@@ -1,4 +1,6 @@
 {
+  "上次打开时崩溃了，脚本先没有运行。可以先隐藏几个再运行": "It crashed last time, so scripts are paused. You can hide some before running them",
+  "运行脚本": "Run scripts",
   "提醒建好了": "Alert created",
   "还没有允许通知": "Notifications are not allowed yet",
   "现在切到别的软件，或者锁屏，就看不到提醒。": "You will not see alerts in other apps or with the screen locked.",

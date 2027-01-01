@@ -2,17 +2,17 @@ import { assetKey, isUsStock, providersOf, sameAsset, wordsOf, type Instrument, 
 
 /** 搜索里的分类：是什么、怎么交易、从哪来、哪种交易所 */
 export type Cat = 'stock' | 'index' | 'commodity' | 'fx' | 'crypto';
-export type Form = 'spot' | 'perp' | 'index' | 'share';
+export type Form = 'spot' | 'perp' | 'future' | 'index' | 'share';
 export type Venue = 'cex' | 'dex';
 export const CATS: [Cat, string][] = [['stock', '股票'], ['index', '指数'], ['commodity', '商品'], ['fx', '外汇'], ['crypto', '加密货币']];
-export const FORMS: [Form, string][] = [['spot', '现货'], ['perp', '永续合约'], ['index', '指数本身'], ['share', '市值占比']];
+export const FORMS: [Form, string][] = [['spot', '现货'], ['perp', '永续合约'], ['future', '期货'], ['index', '指数本身'], ['share', '市值']];
 export const VENUES: [Venue, string, string][] = [['cex', '中心化交易所', 'Binance、Bitget 这类公司经营的'], ['dex', '链上交易所', 'Hyperliquid，成交记在链上']];
 /** 来源的先后 */
-export const SOURCES = ['binance', 'binancef', 'coinbase', 'coinbasef', 'okx', 'bybit', 'bitget', 'hl', 'mexc', 'gate', 'cboe'];
+export const SOURCES = ['binance', 'binancef', 'coinbase', 'coinbasef', 'okx', 'bybit', 'bitget', 'hl', 'mexc', 'gate', 'kraken', 'gemini', 'htx', 'deribit', 'cboe', 'us', 'cme', 'oanda'];
 
 const CAT: Partial<Record<InstrumentKind, Cat>> = { stock: 'stock', index: 'index', 'stock-perp': 'stock', 'index-perp': 'index', 'commodity-perp': 'commodity', 'fx-perp': 'fx' };
-export const catOf = (i: Pick<Instrument, 'kind'>): Cat => CAT[i.kind] ?? 'crypto';
-export const formOf = (i: Pick<Instrument, 'kind'>): Form => i.kind === 'share' || i.kind === 'index' ? i.kind : i.kind.endsWith('-perp') ? 'perp' : 'spot';
+export const catOf = (i: Pick<Instrument, 'kind' | 'cat'>): Cat => CAT[i.kind] ?? i.cat ?? (i.kind === 'future' ? 'index' : 'crypto');
+export const formOf = (i: Pick<Instrument, 'kind'>): Form => i.kind === 'share' || i.kind === 'index' || i.kind === 'future' ? i.kind : i.kind.endsWith('-perp') ? 'perp' : 'spot';
 const venueOf = (source: string): Venue => source === 'hl' ? 'dex' : 'cex';
 
 export interface Chosen { cat?: Cat | undefined; form?: Form | undefined; source?: string | undefined; venue?: Venue | undefined }

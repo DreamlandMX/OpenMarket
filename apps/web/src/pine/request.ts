@@ -18,7 +18,7 @@ type Request = (...raw: unknown[]) => Promise<unknown>;
 interface Inside { markAsSecondary(c: Context): void; runPretranspiled(fn: unknown, inputs: unknown): Promise<Context>; _initializeContext(...a: unknown[]): Context; _executeIterations(c: Context, fn: unknown, from: number, to: number): Promise<void> }
 const Base = PineTS as unknown as new (source: object, ticker: string, timeframe: string, count?: number, from?: number, to?: number) => Inside;
 
-export interface Hooks { /** 换成提速写法 */ quick: boolean; /** 跳过用不到的表达式 */ lazy: boolean; /** 不存没人读的历史 */ trim: boolean; /** 每算一小段调用一次，用来报告进度和停下算不完的脚本 */ beat: () => void; /** 小周期的数据从什么时候开始有 */ since: (time: number) => void; /** 缺了什么数据 */ lack: (what: string) => void }
+export interface Hooks { /** 换成提速写法 */ quick: boolean; /** 跳过用不到的表达式 */ lazy: boolean; /** 不存没人读的历史 */ trim: boolean; /** 脚本写明要多少根就算多少根。算不完时关掉，只多取平常那么多 */ full: boolean; /** 每算一小段调用一次，用来报告进度和停下算不完的脚本 */ beat: () => void; /** 小周期的数据从什么时候开始有 */ since: (time: number) => void; /** 缺了什么数据 */ lack: (what: string) => void }
 const DAY = 86_400_000, MOST = 40, CHUNK = 20;
 /** 大周期往前多取这么多根，长均线在图的最左边才算得出来 */
 const AHEAD = 500;
@@ -74,6 +74,11 @@ function shorten(body: unknown, name: string, lazy: boolean): unknown {
   return out;
 }
 
+/** calc_bars_count 写成名字还是写在最后都认。没写是 0 */
+function countOf(raw: unknown[], lower: boolean): number {
+  const named = raw.find((a): a is { calc_bars_count: unknown } => typeof a === 'object' && a !== null && 'calc_bars_count' in a), last = named ? named.calc_bars_count : raw[lower ? 6 : 7];
+  const v = Array.isArray(last) ? last[0] as unknown : last, n = Number((v as { get?: (i: number) => unknown } | null | undefined)?.get?.(0) ?? v ?? 0); return n > 0 ? Math.floor(n) : 0;
+}
 /** 换掉这个环境里的两个取数函数 */
 export function attach(c: Context, role: Role) {
   const { request } = c.pine, { hooks } = role; roles.set(c, role);
@@ -91,14 +96,17 @@ export function attach(c: Context, role: Role) {
     request[kind] = async (...raw) => {
       const [ticker, timeframe, expression] = [0, 1, 2].map(i => { const v = raw[i]; return Array.isArray(v) && v.length === 2 && typeof v[1] === 'string' ? v as [unknown, string] : undefined; }), name = expression?.[1];
       const to = name && name !== role.own ? target(c, ticker?.[0], timeframe?.[0], lower) : undefined;
-      if (!name || !to || raw.length > 6 || raw.some(a => typeof a === 'object' && a !== null && 'calc_bars_count' in a)) return original(...raw);
+      if (!name || !to || raw.length > (lower ? 7 : 8)) return original(...raw);
       // 小周期只要开高低收这些现成的数据时，PineTS 不用再跑一遍
       const source = c._requestParamSources?.[name], builtins = Object.values(c.data);
       if (lower && (Array.isArray(source) ? source : [source]).every(s => typeof s === 'object' && s !== null && (builtins.includes(s as Series) || '_udt' in s || (s as Series).data?.some(v => typeof v === 'object' && v !== null && '_udt' in v)))) return original(...raw);
       const key = `${to.symbol}_${to.frame}_${name}${lower ? '_lower' : ''}`;
       if (!c.cache[key] && (c.secondaryContextCount ?? 0) < MOST) {
         c.secondaryContextCount = (c.secondaryContextCount ?? 0) + 1;
-        const start = c.sDate || c.marketData[0]!.openTime, side = new Side(c, to.symbol, to.frame, lower ? start : start - Math.max(Math.min(30 * DAY, WARM * to.long), AHEAD * to.long), { hooks, deep: lower, own: name });
+        const start = c.sDate || c.marketData[0]!.openTime, from = lower ? start : start - Math.max(Math.min(30 * DAY, WARM * to.long), AHEAD * to.long);
+        // 写了 calc_bars_count 就算最近这么多根，不多也不少
+        const most = countOf(raw, lower), exact = c.marketData.at(-1)!.closeTime + 1 - most * to.long, since = !most ? from : hooks.full && !lower ? exact : Math.max(from, exact);
+        const side = new Side(c, to.symbol, to.frame, since, { hooks, deep: lower, own: name });
         const place = /p\d+$/.exec(name)?.[0] ?? name, body = c._ltfTruncatedBodies?.[place] ?? c.transpiledFn, context = await side.runPretranspiled(shorten(body, name, hooks.lazy), c.inputs).catch((e: unknown) => { if (e instanceof Error && e.message === 'TOO_MUCH' || !raw[5]) throw e; return undefined; });
         // 写了 ignore_invalid_symbol 的，没有这个品种时给空值
         if (!context) { c.cache[key] = { failed: true } as unknown as { context: Context }; return NaN; }

@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { dividendDates, isUsStock, type Dividend, type Instrument, type Payouts, type SymbolId } from '@om/shared';
+import { dividendDates, isUsShare, type Dividend, type Instrument, type Payouts, type SymbolId } from '@om/shared';
 
 const FRESH = 864e5, AGAIN = 6e5;
 interface Raw { chart?: { result?: { events?: { dividends?: Record<string, { amount: number; date: number }>; splits?: Record<string, { date: number; numerator: number; denominator: number }> } }[] | null } }
@@ -22,14 +22,14 @@ export class PayoutFeed {
   dividends(list: readonly Pick<Instrument, 'id' | 'kind' | 'underlying'>[], now = Date.now()): { rows: Record<SymbolId, Dividend | null>; left: number } {
     const rows: Record<SymbolId, Dividend | null> = {}, left = new Set<string>();
     for (const i of list) {
-      const code = i.underlying; if (!isUsStock(i) || !/^[A-Z]{1,6}$/.test(code)) { rows[i.id] = null; continue; } const k = this.#known.get(code); if (k) rows[i.id] = k.v && dividendDates(k.v.dividends, now);
+      const code = i.underlying; if (!isUsShare(i) || !/^[A-Z]{1,6}$/.test(code)) { rows[i.id] = null; continue; } const k = this.#known.get(code); if (k) rows[i.id] = k.v && dividendDates(k.v.dividends, now);
       if (!k || now - k.at > FRESH) { if (!k) left.add(code); if (!this.#busy.has(code)) void this.get(i).then(v => { this.#known.set(code, { at: Date.now(), v }); }, () => { this.#known.set(code, { at: Date.now() - FRESH + AGAIN, v: k?.v ?? null }); }); }
     }
     return { rows, left: left.size };
   }
   /** 不是美股的返回 null */
   get(i: Pick<Instrument, 'kind' | 'underlying'>): Promise<Payouts | null> {
-    const code = i.underlying; if (!isUsStock(i) || !/^[A-Z]{1,6}$/.test(code)) return Promise.resolve(null); const now = this.#busy.get(code); if (now) return now;
+    const code = i.underlying; if (!isUsShare(i) || !/^[A-Z]{1,6}$/.test(code)) return Promise.resolve(null); const now = this.#busy.get(code); if (now) return now;
     const job = this.#load(code).finally(() => this.#busy.delete(code)); this.#busy.set(code, job); return job;
   }
   async #load(code: string): Promise<Payouts | null> {

@@ -14,7 +14,7 @@ import { recent as charts } from './lib/recent.ts';
 import { later, warmUp } from './lib/later.tsx';
 import { roomOf as barRoom } from './chart/styles.ts';
 import { Readout } from './chart/readout.ts';
-import { lackOf, missingOf, Reach, reachOf } from './lib/reach.ts';
+import { lackOf, missingOf, needsKey, Reach, reachOf } from './lib/reach.ts';
 import { Unreached } from './panels/Unreached.tsx';
 import { RecoveredBar } from './panels/Recovered.tsx';
 import { Replay } from './chart/replay.ts';
@@ -29,10 +29,10 @@ import { keepSettings, pullSettings, putSettings } from './lib/pageSettings.ts';
 import { useElsewhere } from './lib/elsewhere.ts';
 import { settleTogether, type Held, type Member } from './lib/together.ts';
 import { comeBack, LIST_ORDER, orderLists, readOrder } from './lib/listOrder.ts';
-import { classNamed, classOf, groupFor, needOf, putInto } from './lib/watch.ts';
+import { classNamed, classOf, drawnLook, groupFor, needOf, putInto } from './lib/watch.ts';
 import { feed, useFeedState } from './lib/feed.ts';
 import { LANG_KEY } from '../../../packages/shared/src/words.ts';
-import { KIND_LABEL, codeOf, fixed, PROVIDER_LABEL, sourceOf } from './lib/labels.ts';
+import { noBook, KIND_LABEL, codeOf, fixed, PROVIDER_LABEL, sourceOf } from './lib/labels.ts';
 import { lineInk, MAX_COMPARED, MAX_LINES, ownerOf, returnCompared, roomOf, setLines, toggleCompared, type Compared } from './lib/compared.ts';
 import { CompareEditor } from './panels/CompareEditor.tsx';
 import { align, arrange, change as changePane, LAYOUTS, MAX_CHARTS, paneOf, parseGrid, putSet, split, type Grid, type Layout, type Pane } from './lib/panes.ts';
@@ -77,6 +77,7 @@ import { MainMenu } from './panels/MainMenu.tsx';
 import { ArtEditor, PineInputs } from './panels/PineInputs.tsx';
 import { linesOf } from './pine/looks.ts';
 import { Search } from './panels/Search.tsx';
+import { NoKey } from './panels/Unreached.tsx';
 import { LayoutList, LayoutName, LayoutsMenu, type LayoutAsk } from './panels/LayoutsMenu.tsx';
 import { TopBar, type Shot } from './panels/TopBar.tsx';
 import { makeLink, openLink, readLink } from './lib/link.ts';
@@ -142,7 +143,9 @@ const deckOf = (id: string, grid: Grid): Deck => {
 };
 /** 选中的标签页。下面几个名字都是它的，切换标签页时一起换 */
 let deck = deckOf(first.at, firstGrid), { parts, together, timeline } = deck;
-const useDeck = (d: Deck) => { deck = d; ({ parts, together, timeline } = d); };
+/** 没在看的标签页先不算脚本。换过去时先放着上次的图，马上接着算 */
+const awake = () => { for (const d of decks.values()) for (const p of d.parts) p.engine.away(d !== deck); };
+const useDeck = (d: Deck) => { deck = d; ({ parts, together, timeline } = d); awake(); };
 const everyPart = () => [...decks.values()].flatMap(d => d.parts);
 /** 按住不放时接着做的 */
 const MOVES = new Set<KeyId>(['left', 'right', 'farLeft', 'farRight', 'zoomIn', 'zoomOut']);
@@ -186,7 +189,7 @@ export function App() {
   }, []);
   const [instruments, setInstruments] = useState<Instrument[]>([]), [allLists, setLists] = useState<WatchList[]>([]), held = useRef(allLists), [listOrder, setListOrder] = useState(() => readOrder(localStorage.getItem(LIST_ORDER))), lists = useMemo(() => orderLists(allLists, listOrder), [allLists, listOrder]), [flags, setFlags] = useState<Flags>({}), [notes, setNotes] = useState<Notes>({});
   // 设置窗口开着时先看草稿，点确定才存
-  const [meOpen, setMeOpen] = useState(false), [setup, setSetup] = useState<boolean | 'update' | 'sync' | 'net' | 'away' | 'backup' | 'disk' | 'flow' | 'alerts' | 'axis' | 'legend' | 'help' | 'canvas'>(false), [draft, setDraft] = useState<ChartLook | null>(null), look = draft ?? view.look, skin = useMemo((): Skin => ({ theme: view.theme, updown: view.updown, look, cursor: view.cursor }), [view.theme, view.updown, look, view.cursor]), lookNow = useRef(look); lookNow.current = look;
+  const [meOpen, setMeOpen] = useState(false), [setup, setSetup] = useState<boolean | 'update' | 'sync' | 'net' | 'keys' | 'away' | 'backup' | 'disk' | 'flow' | 'alerts' | 'axis' | 'legend' | 'help' | 'canvas'>(false), [draft, setDraft] = useState<ChartLook | null>(null), look = draft ?? view.look, skin = useMemo((): Skin => ({ theme: view.theme, updown: view.updown, look, cursor: view.cursor }), [view.theme, view.updown, look, view.cursor]), lookNow = useRef(look); lookNow.current = look;
   const [range, setRange] = useState<RangeRequest & { pane: number } | null>(null), [search, setSearch] = useState<string | null>(null), /** 正在直接打周期 */ [typing, setTyping] = useState<string | null>(null), [comparing, setComparing] = useState(false), /** 正在给哪个品种写备注 */ [memo, setMemo] = useState<SymbolId | null>(null), [error, setError] = useState(''), [price, setPrice] = useState<{ id: SymbolId; value: number }>(), prices = useRef(new Map<SymbolId, number>());
   const [favorites, setFavorites] = useState(() => loadIndicators().favorites), indicators = useMemo<IndicatorSettings>(() => ({ items: pane.items, folded: pane.folded, favorites }), [pane.items, pane.folded, favorites]), liked = useRef(favorites), [listing, setListing] = useState(false), /** 正在给哪个指标上面加指标 */ [onto, setOnto] = useState<string | null>(null), [editing, setEditing] = useState<string | null>(null), /** 正在改哪个对比品种，line 是它的哪个指标 */ [matching, setMatching] = useState<{ id: SymbolId; line?: string; /** 从图上直接打开的，关掉就完了，不回到对比设置 */ only?: true } | null>(null);
   const scripts = useSyncExternalStore(engine.subscribe, engine.state), [tuning, setTuning] = useState<string | null>(null), /** 正在改脚本画的哪一个图形 */ [arting, setArting] = useState<{ id: string; mark: string } | null>(null);
@@ -431,7 +434,7 @@ export function App() {
   const warm = warmOf({ ...tabs, all: tabList }, recent.current), warmText = warm.join();
   useEffect(() => {
     if (!instruments.length) return; const extra = [...decks.values()].filter(d => d !== deck && !warm.includes(d.id)); if (extra.length) { for (const d of extra) d.close(); setWarmed(n => n + 1); }
-    let t = 0; const next = () => { const id = warm.find(id => !decks.has(id)), tab = tabsNow.current.all.find(x => x.id === id); if (!tab) return; deckOf(tab.id, tab.grid); setWarmed(n => n + 1); t = window.setTimeout(next, 800); }; t = window.setTimeout(next, 1500); return () => clearTimeout(t);
+    let t = 0; const next = () => { const id = warm.find(id => !decks.has(id)), tab = tabsNow.current.all.find(x => x.id === id); if (!tab) return; deckOf(tab.id, tab.grid); awake(); setWarmed(n => n + 1); t = window.setTimeout(next, 800); }; t = window.setTimeout(next, 1500); return () => clearTimeout(t);
   }, [warmText, deck.id, instruments.length > 0]);
   const renameLayout = (x: Template, name: string) => { if (x.name === name) return; const t = { ...x, name }; clearTimeout(touchTimer.current); setTemplates(all => all?.map(y => y.id === t.id ? t : y) ?? all); saveTemplate(t); touched.current(); };
   const nameLayout = (what: Exclude<LayoutAsk, 'open'>, name: string) => {
@@ -695,6 +698,8 @@ export function App() {
     const { compare, symbol } = pane, fresh = ids.filter(id => id !== symbol && !compare.some(c => c.id === id)), room = MAX_COMPARED - compare.length, add = fresh.slice(0, room), go = () => setGrid(g => changePane(g, g.active, { compare: add.reduce((all, id) => toggleCompared(all, id, active!.id), g.panes[g.active]!.compare) })), pairs = add.filter(isPair); if (!add.length) return;
     if (pairs.length) void learn(pairs).then(go); else go(); if (fresh.length > add.length) setNotice(`最多对比 ${MAX_COMPARED} 个品种，只加了前 ${add.length} 个`);
   };
+  /** 刚从全部美股里选的，后台的名单还没送来就先放上 */
+  const takeStock = (i: Instrument) => { if (market.some(x => x.id === i.id)) return; market = [...market, i]; for (const p of everyPart()) p.engine.market(market); setInstruments(market); };
   const pick = (symbol: SymbolId) => { setSearch(null); if (isPair(symbol)) void learn([symbol]).then(() => set({ symbol })); else set({ symbol }); };
 
   /** 按现在这一格图移动或缩放，几格同步时别的跟着动 */
@@ -783,7 +788,7 @@ export function App() {
   /** 回放时先把现在的价格藏起来，不然等于看了答案 */
   const [peek, setPeek] = useState(false), secret = playing.on && !peek; useEffect(() => { if (!playing.on) setPeek(false); }, [playing.on]);
   const { side } = view, lastSide = useRef(side ?? 'list'); if (side) lastSide.current = side;
-  const need = side === 'list' ? needOf(view.watch.columns, view.watch.spark) : 0, width = Math.max(view.sideWidth, need);
+  const need = side === 'list' ? needOf(drawnLook(view.watch).columns, drawnLook(view.watch).spark) : 0, width = Math.max(view.sideWidth, need);
   const watchedBy = (ids: readonly string[]) => alerts.alerts.filter(a => a.on && a.list && ids.includes(a.list)).length;
   const rowActs: RowActs = { lists, at: watchlist?.id ?? '', instruments: byId, flags, onFlags: saveFlags, onCompare: compareWith, onCompareAll: compareAll, onAlert: symbol => { set({ symbol }); newAlert(feed.quotes.get(symbol)?.last); }, onCopy: copyWatch, onMove: moveWatch, onRemove: ids => saveList(list.filter(x => !ids.includes(x))), onOrder: saveList,
     compared: id => { const on = pane.compare.some(c => c.id === id); return { on, off: isSpread(active?.id ?? '') ? NO_PERCENT : !active || id === active.id ? '图上正在看这个品种，不能和自己对比。' : !on && pane.compare.length >= MAX_COMPARED ? `最多对比 ${MAX_COMPARED} 个品种，先去掉一个。` : '' }; } };
@@ -801,12 +806,12 @@ export function App() {
         <RecoveredBar onBackup={() => setSetup('backup')} />
         {!feedState.connected && <div className="warn" role="status">本机服务已断开，正在重连。图上是断开前的数据。</div>}
         <div className="decks">{[...decks.values()].map(d => { const now = d === deck, g = now ? grid : tabs.all.find(t => t.id === d.id)?.grid; if (!g) return null; return <div key={d.id} className={`deck ${now ? '' : 'away'}`} inert={!now} aria-hidden={!now || undefined}><Syncs value={syncOf(d)}><ChartGrid grid={g} solo={now && solo} onActive={now ? activate : NOTHING} onSize={size => edit(d, g => ({ ...g, ...size }))}>{n => {
-          const p = g.panes[n]!, i = showOf(p.symbol), own = d.parts[n]!; if (!i) return <Unreached name={missingOf(p.symbol, reach)} error="" onNet={() => setSetup('net')} />;
+          const p = g.panes[n]!, i = showOf(p.symbol), own = d.parts[n]!; if (!i) return needsKey(p.symbol) && reach ? <NoKey onSetup={() => setSetup('keys')} /> : <Unreached name={missingOf(p.symbol, reach)} error="" onNet={() => setSetup('net')} />;
           return <PaneChart pane={p} instrument={i} instruments={byId} layer={own.layer} engine={own.engine} replay={own.replay} readout={own.readout} actions={actionsOf(d)[n]!} script={script} skin={skin} range={now && range?.pane === n ? range : null} seek={now && seek && (seek.pane === n || seek.all) ? seek : null} status={statusOf(i)} warning={warningOf(i)} onLast={onLast} alerts={alerts.alerts} marks={marks} solo={chartsOf(g) > 1 ? now && solo && n === g.active : undefined} onSolo={turnSolo} />;
         }}</ChartGrid></Syncs></div>; })}</div>
         {undo && <UndoBar key={undoing.current.n} text={undo.text} onUndo={takeBack} onClose={() => setUndo(null)} />}
         {view.showTools && <FavoriteBar notes={look.toolNotes} layer={layer} tools={view.tools} at={view.toolsAt} onMove={toolsAt => set({ toolsAt })} onClose={() => set({ showTools: false })} />}
-      </div> : <div className="stage"><Unreached name={missingOf(view.symbol, reach)} error={error} onNet={() => setSetup('net')} /></div>}
+      </div> : <div className="stage">{needsKey(view.symbol) && reach ? <NoKey onSetup={() => setSetup('keys')} /> : <Unreached name={missingOf(view.symbol, reach)} error={error} onNet={() => setSetup('net')} />}</div>}
       {coding !== undefined && <PineEditor engine={engine} current={coding} onCurrent={setCoding} onInputs={setTuning} onDrop={(id, forever) => actions[at]!.legend.dropScript(id, forever)} onTest={openTest} onScreen={screenBy} onClose={() => setCoding(undefined)} />}
       {showTest && <BacktestPanel key={tested.id} engine={engine} id={tested.id} all={strategies} digits={active?.pricePrecision ?? 2} ratio={!!active?.legs} onPick={openTest} onInputs={setTuning} onSeek={from => setSeek(r => ({ from, id: (r?.id ?? 0) + 1, pane: at }))} onClose={() => setTesting(null)} />}
       {showTable && active && <DataTable key={round} pane={pane} instrument={active} instruments={byId} engine={engine} scripts={scripts} readout={parts[at]!.readout} onSeek={from => setSeek(r => ({ from, id: (r?.id ?? 0) + 1, pane: at, jump: true, all: grid.sync.date }))} onClose={() => setTabling(false)} />}
@@ -826,8 +831,9 @@ export function App() {
       {side === 'dues' && <CalendarPanel onAway={() => setSetup('away')} lists={lists} list={watchlist?.id} instruments={byId} active={active?.id} onPick={symbol => set({ symbol })} />}
       {side === 'book' && active?.legs && <section className="panel book" aria-label="盘口、深度和成交"><div className="ph"><h2>{active.code}</h2></div><p className="note">{KIND_LABEL[active.kind]}是算出来的，没有盘口和成交。可以分别看每一个的：</p>{active.legs.map(l => <button key={l.id} className="b text leg" onClick={() => set({ symbol: l.id })}>打开 {l.code} · {sourceOf(l.id)}</button>)}</section>}
       {side === 'book' && active?.kind === 'index' && <section className="panel book" aria-label="盘口、深度和成交"><div className="ph"><h2>{active.code}</h2></div><p className="note">这是指数本身，不能交易，所以没有盘口和成交。</p></section>}
+      {side === 'book' && active && noBook(active) && <section className="panel book" aria-label="盘口、深度和成交"><div className="ph"><h2>{active.code}</h2></div><p className="note">免费的数据里没有它的盘口和成交。想看的话，可以搜同一个名字的合约。</p></section>}
       {side === 'book' && secret && <section className="panel hush"><p className="note">正在回放，先不显示现在的价格，免得看到后来怎么走。</p><button className="b text line" onClick={() => setPeek(true)}>还是显示</button></section>}
-      {side === 'book' && !secret && active && !active.legs && active.kind !== 'index' && <BookPanel key={active.id} instrument={active} price={shownPrice} status={statusOf(active)} />}
+      {side === 'book' && !secret && active && !active.legs && active.kind !== 'index' && !noBook(active) && <BookPanel key={active.id} instrument={active} price={shownPrice} status={statusOf(active)} />}
     </aside>}
     <nav className="rail" aria-label="侧边面板">
       {([['list', 'list', '自选列表和品种详情'], ['alerts', 'bell', '提醒'], ['objects', 'layers', '图上内容和数据窗口'], ['book', 'book', '盘口和成交'], ['dues', 'calendar', '财报和经济日历']] as const).map(([k, icon, t]) => <button key={k} className={`b ${side === k ? 'on' : ''}`} aria-pressed={side === k} aria-label={t} title={side === k ? `收起${t}` : t}
@@ -845,7 +851,7 @@ export function App() {
     {matched && !matching?.line && <CompareEditor key={matched.id} item={matched} name={byId.get(matched.id)?.code ?? codeOf(matched.id)} onChange={setMatched} onLine={a => setMatching({ id: matched.id, line: a.id })} onDrop={a => actions[at]!.legend.remove(a.id)} refuse={code => crowded(code, pane.items, crowd)} onClose={() => setMatching(m => m?.line ? m : null)} />}
     {matched && matchLine && <IndicatorEditor key={matchLine.id} item={matchLine} items={matched.lines!} own={lineInk(matched, matchLine)} overlay={slotOf(matchLine, matched.lines!) === MAIN} {...(slotOf(matchLine, matched.lines!) !== MAIN && { frames: pane.frames?.[matchLine.id], onFrames: (v: string | undefined) => actions[at]!.legend.frames(matchLine.id, v) })} title={`${byId.get(matched.id)?.code ?? codeOf(matched.id)} 的${indicatorOf(matchLine.code)!.name}`} onChange={a => setMatched(setLines(matched, matched.lines!.map(x => x.id === a.id ? a : x)))} onClose={() => setMatching(matching!.only ? null : { id: matched.id })} />}
     {edited && <IndicatorEditor key={edited.id} item={edited} items={indicators.items} lines={pineLines} frames={pane.frames?.[edited.id]} onFrames={v => actions[at]!.legend.frames(edited.id, v)} interval={pane.interval} custom={view.custom} onRival={() => setRival(edited.id)} onChange={a => change(all => all.map(x => x.id === a.id ? a : x))} onClose={() => setEditing(null)} />}
-    {rival && <Search initial="" title="和哪个品种比" instruments={instruments} watch={new Set(list)} onPick={(id: SymbolId) => { const i = byId.get(id); if (isPair(id) || !i) setNotice('只能和单个品种比，不能用比值和价差'); else change(all => all.map(x => x.id === rival ? { ...x, with: { id, code: i.code } } : x)); setRival(null); }} onToggle={id => saveList(list.includes(id) ? list.filter(x => x !== id) : joined(id))} onClose={() => setRival(null)} />}
+    {rival && <Search onFresh={takeStock} initial="" title="和哪个品种比" instruments={instruments} watch={new Set(list)} onPick={(id: SymbolId) => { const i = byId.get(id); if (isPair(id) || !i) setNotice('只能和单个品种比，不能用比值和价差'); else change(all => all.map(x => x.id === rival ? { ...x, with: { id, code: i.code } } : x)); setRival(null); }} onToggle={id => saveList(list.includes(id) ? list.filter(x => x !== id) : joined(id))} onClose={() => setRival(null)} />}
     {tuning && scripts.scripts.some(s => s.id === tuning) && <PineInputs key={tuning} engine={engine} id={tuning} frames={pane.frames?.[tuning]} onFrames={v => actions[at]!.legend.frames(tuning, v)} onArt={mark => { setTuning(null); setArting({ id: tuning, mark }); }} nameOf={id => byId.get(id)?.code ?? codeOf(id)} onClose={() => setTuning(null)} />}
     {arting && <ArtEditor key={`${arting.id} ${arting.mark}`} engine={engine} {...arting} onClose={() => setArting(null)} />}
     {alerting !== undefined && active && <AlertDialog key={alerting?.id ?? 'new'} alert={alerting} copied={!!alerting && !alerts.alerts.some(a => a.id === alerting.id)} instrument={byId.get(alerting?.symbol ?? aside?.id ?? active.id)} first={(a => a && !aside ? everyOf(a, indicators.items) : undefined)(indicators.items.find(a => a.id === alertOn))} interval={view.interval} custom={view.custom} at={alerting ? undefined : alertAt} on={alerting ? undefined : aside?.lines?.find(a => a.id === alertOn) ?? indicators.items.find(a => a.id === alertOn) ?? scripts.scripts.find(s => s.id === alertOn) ?? layer.state().items.find(d => d.id === alertOn)} to={alerting ? undefined : alertList} lists={lists} drawings={alerting && alerting.symbol !== active.id || aside ? [] : [...layer.state().items].reverse().filter(d => canAlert(d.tool))} log={pane.scale === 'log' && !pane.compare.length} price={aside || alerting && alerting.symbol !== active.id ? undefined : shownPrice} indicators={aside?.lines ?? indicators.items} scripts={scripts.scripts} lines={pineLines} onAway={() => setSetup('away')} onSaved={() => { set({ side: 'alerts' }); setAlerting(undefined); }} onClose={() => setAlerting(undefined)} />}
@@ -863,8 +869,8 @@ export function App() {
     {board === 'today' && <Today instruments={instruments} byId={byId} list={watchlist} events={alerts.events} onPick={pick} onClose={() => setBoard(null)} />}{board === 'yields' && <Yields onClose={() => setBoard(null)} />}{board === 'options' && <Options first={active?.underlying} onClose={() => setBoard(null)} />}
     {meOpen && <MeDialog onClose={() => setMeOpen(false)} />}
     {setup && <ChartSettings volume={alerts.volume} first={setup !== true ? setup : ['footprint', 'tpo'].includes(pane.type) ? 'flow' : 'candle'} onRestore={goBack} skin={skin} templates={shelfOf} onChange={setDraft} lock={pane.lock} noLock={pane.compare.length > 0} onSave={lock => set({ look, ...(lock !== pane.lock && { lock }) })} onClose={() => { setSetup(false); setDraft(null); }} onKeys={() => setKeyList(true)} />}
-    {comparing && active && <Search initial="" instruments={instruments} watch={new Set(list)} compare={{ main: active.id, have: new Set(pane.compare.map(c => c.id)), most: MAX_COMPARED }} onPick={compareWith} onToggle={() => {}} onClose={() => setComparing(false)} />}
-    {adding && <Search initial="" adding={spot?.startsWith('#') ? `会放进“${spot.slice(1)}”。` : spot ? `会放在 ${byId.get(spot)?.code ?? spot} 下面。` : list.some(x => x.startsWith('#')) ? '会放进同一类的那一组。' : '会放在最下面。'} instruments={instruments} watch={new Set(list)} onPick={addWatch} onToggle={id => list.includes(id) ? saveList(list.filter(x => x !== id)) : addWatch(id)} onClose={() => setAdding(false)} />}
-    {search !== null && <Search initial={search} instruments={instruments} watch={new Set(list)} onPick={pick} onToggle={id => saveList(list.includes(id) ? list.filter(x => x !== id) : joined(id))} onClose={() => setSearch(null)} />}
+    {comparing && active && <Search onFresh={takeStock} initial="" instruments={instruments} watch={new Set(list)} compare={{ main: active.id, have: new Set(pane.compare.map(c => c.id)), most: MAX_COMPARED }} onPick={compareWith} onToggle={() => {}} onClose={() => setComparing(false)} />}
+    {adding && <Search onFresh={takeStock} initial="" adding={spot?.startsWith('#') ? `会放进“${spot.slice(1)}”。` : spot ? `会放在 ${byId.get(spot)?.code ?? spot} 下面。` : list.some(x => x.startsWith('#')) ? '会放进同一类的那一组。' : '会放在最下面。'} instruments={instruments} watch={new Set(list)} onPick={addWatch} onToggle={id => list.includes(id) ? saveList(list.filter(x => x !== id)) : addWatch(id)} onClose={() => setAdding(false)} />}
+    {search !== null && <Search onFresh={takeStock} initial={search} instruments={instruments} watch={new Set(list)} onPick={pick} onToggle={id => saveList(list.includes(id) ? list.filter(x => x !== id) : joined(id))} onClose={() => setSearch(null)} />}
   </div></QuickTemplates></Shelf></Reach>;
 }

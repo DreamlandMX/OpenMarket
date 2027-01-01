@@ -3,6 +3,7 @@ import { registerOverlay, type Bounding, type Chart, type Coordinate, type KLine
 import { DRAWING_POINTS, isOpen, MAX_VERTICES, type Drawing, type DrawingTool } from '@om/shared';
 import { signed } from '../lib/labels.ts';
 import { fontSize } from './fontSize.ts';
+import { widthOf } from './measure.ts';
 
 /** 画线时要用到的外观，由 DrawingLayer 按当前主题算好 */
 export interface Look { color: string; /** 用户选过颜色 */ custom: boolean; width: number; dash: boolean; precision: number; text?: string; /** 图片的编号 */ image?: string; up: string; down: string; ink: string; raise: string; levels?: Drawing['levels']; size?: Drawing['size']; extend?: Drawing['extend']; stats?: string }
@@ -99,14 +100,8 @@ export function inkOn(color: string) {
 }
 const PAD = { style: 'fill', borderRadius: 3, paddingLeft: 6, paddingRight: 6, paddingTop: 4, paddingBottom: 4 };
 export const badge = (p: Coordinate, text: string, color: string, background: string) => label(p.x, p.y, text, color, { ...PAD, backgroundColor: background }, 'center');
-let ruler: CanvasRenderingContext2D | null | undefined;
 /** 12 像素的文字有多宽 */
-export function textWidth(text: string) {
-  ruler ??= typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-  if (!ruler) return [...text].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 12.5 : 7), 0);
-  ruler.font = '600 12px "Segoe UI",sans-serif';
-  return ruler.measureText(text).width;
-}
+export const textWidth = (text: string) => typeof document === 'undefined' ? [...text].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 12.5 : 7), 0) : widthOf(text, '600 12px "Segoe UI",sans-serif');
 /** 放在点右边的说明，超出图的右边缘时往里收 */
 export function note(p: Coordinate, text: string, k: Pick<Kit, 'look' | 'box'>) {
   const width = textWidth(text) + 12, x = p.x + 12;
