@@ -1,0 +1,1 @@
+var e=!1,t=!1,n=new Set,r=()=>{for(let e of n)e()},i={on:()=>e,wanted:()=>e&&t,set(n){n!==e&&(e=n,t=!1,r())},missed(){t||(t=!0,r())},hear:e=>(n.add(e),()=>{n.delete(e)})};export{i as t};
