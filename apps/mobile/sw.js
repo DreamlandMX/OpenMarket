@@ -12,16 +12,18 @@ self.addEventListener('fetch', e => {
 });
 /* 电脑送来的提醒。手机关着、页面没开也会走到这里。苹果要求每条都弹出来 */
 const SOON = 90_000;
+/* 介绍页也归这里管，它不收提醒。只认软件自己的那一页 */
+const pages = async () => (await self.clients.matchAll({ type: 'window' })).filter(c => c.url.split(/[?#]/)[0].replace(/index\.html$/, '') === self.registration.scope);
 self.addEventListener('push', e => e.waitUntil((async () => {
   let n = {}; try { n = e.data.json() ?? {}; } catch { /* 内容坏了也要弹，不然苹果会取消订阅 */ }
   const title = String(n.t || 'OpenMarket'), at = Number(n.at) || Date.now(), tag = String(n.id || at);
   // 页面在后台时可能已经自己弹过同一条
   for (const old of await self.registration.getNotifications().catch(() => [])) if (old.tag !== tag && old.title === title && Math.abs((old.data?.at ?? 0) - at) < SOON) old.close();
   // 页面正开着时它自己会响，这里只弹不响
-  const seen = (await self.clients.matchAll({ type: 'window' })).some(c => c.visibilityState === 'visible');
+  const seen = (await pages()).some(c => c.visibilityState === 'visible');
   await self.registration.showNotification(title, { silent: seen, body: String(n.b ?? ''), icon: 'icon-192.png', tag, timestamp: at, data: { at, open: n.symbol, every: n.interval } });
 })()));
 self.addEventListener('notificationclick', e => { e.notification.close(); const { open, every } = e.notification.data ?? {}; e.waitUntil((async () => {
-  const [page] = await self.clients.matchAll({ type: 'window' }); if (page) { if (open) page.postMessage({ open, every }); return page.focus(); }
+  const [page] = await pages(); if (page) { if (open) page.postMessage({ open, every }); return page.focus(); }
   const to = new URL(self.registration.scope); to.searchParams.set('app', ''); if (open) { to.searchParams.set('open', open); if (every) to.searchParams.set('every', every); } return self.clients.openWindow(to.href);
 })()); });

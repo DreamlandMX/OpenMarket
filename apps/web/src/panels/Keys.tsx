@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { houseOf, KEY_HOUSES, type KeyBoard, type KeyId, type KeyState } from '@om/shared';
-import { dropKey, firstKey, getKeys, putKey } from '../lib/api.ts';
+import { dropKey, firstKey, getKeys, putKey, shareKeys } from '../lib/api.ts';
 import { GUIDES, type Sketch, type Step } from '../lib/guides.ts';
 import { PACE } from '../lib/labels.ts';
 import { EN } from '../lib/words.ts';
 
-const clock = (t: number) => new Date(t).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+export const clock = (t: number) => new Date(t).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
 /** 现在能不能用，一句话 */
-const nowOf = (k: KeyState) => k.stuck === 'key' ? '密钥不对，要重新填' : k.stuck ? `${k.stuck === 'minute' ? '这一分钟用满了' : k.stuck === 'day' ? '今天用满了' : '连不上'}，${clock(k.until!)} 自动再试` : k.daily ? `今天用了 ${k.used} / ${k.daily} 次` : `每分钟能问 ${k.minute} 次`;
+export const nowOf = (k: KeyState) => k.stuck === 'key' ? '密钥不对，要重新填' : k.stuck ? `${k.stuck === 'minute' ? '这一分钟用满了' : k.stuck === 'day' ? '今天用满了' : '连不上'}，${clock(k.until!)} 自动再试` : k.daily ? `今天用了 ${k.used} / ${k.daily} 次` : `每分钟能问 ${k.minute} 次`;
 
 /** 那个网页大概的样子，英文照原样，旁边写中文 */
 function Picture({ s }: { s: Sketch }) {
@@ -39,7 +39,7 @@ function Teach({ id, paste, onDone, onBack }: { id: KeyId; /** 换密钥时直�
 }
 
 /** 各家行情的密钥，和股票先用哪家 */
-export function KeysPage() {
+export function KeysPage({ onSync }: { /** 去“同步”那一页 */ onSync: () => void }) {
   const [b, setB] = useState<KeyBoard>(), [error, setError] = useState(''), [open, setOpen] = useState<{ id: KeyId; paste: boolean } | null>(null), [done, setDone] = useState<KeyId | null>(null), [busy, setBusy] = useState(false);
   useEffect(() => { let gone = false; const load = () => getKeys().then(v => { if (!gone) setB(v); }, e => { if (!gone) setError((e as Error).message); }); void load(); const t = setInterval(load, 10_000); return () => { gone = true; clearInterval(t); }; }, []);
   if (!b) return <p className="note" role="status">{error || '正在读取'}</p>;
@@ -55,7 +55,10 @@ export function KeysPage() {
     <div className="krow"><div><b>Kraken、Gemini、HTX、Deribit</b><small>加密货币。不用密钥，直接就能看</small></div><small className="kok">不用填</small></div>
     {some && <><h3>股票先用哪一家</h3><p className="note flush">从上往下用。上面的用满了、连不上，或者没有这只股票，就自动换到下面的，恢复了再换回来。整张图一起换，不会把两家的价格拼在一起。</p>
       <ol className="kroute">{order.map(h => { const k = of(h.id); return <li key={h.id} className={k.on && h.id === b.using ? 'on' : ''}><span><b>{h.name}</b><small className={k.on && k.stuck ? 'kbad' : ''}>{!k.on ? '没填密钥，跳过' : k.stuck ? nowOf(k) : `${h.id === b.using ? '正在用' : '等着'}，${PACE[h.pace]}`}</small></span>{k.on && h.id !== order[0]!.id && <button className="b text line" disabled={busy} onClick={() => run(firstKey(h.id))}>先用这家</button>}</li>; })}</ol>{b.first && <button className="textlink" disabled={busy} onClick={() => run(firstKey())}>恢复原来的次序</button>}</>}
-    <p className="note flush">密钥只存在这台电脑上，不进同步和备份，只用来看行情，不会下单。只用免费的次数，用完就停，不会扣钱。</p>
+    {!none && <><h3>手机上也能看</h3><div className="krow"><div><b>同步到我的手机</b><small>{b.synced ? '手机自己去取行情，电脑关着也能看。在这里换了或删了密钥，手机也跟着变' : '手机和电脑还没有连上同步，先去连上，再回来打开'}</small>{b.share && <small className="kok">已经打开。手机也要更新到 0.2.9.1 以上</small>}</div>
+      {b.synced ? <button className={b.share ? 'b text line' : 'primary'} disabled={busy} aria-pressed={!!b.share} onClick={() => run(shareKeys(!b.share))}>{b.share ? '关掉' : '打开'}</button> : <button className="b text line" onClick={onSync}>去连手机</button>}</div>
+      <p className="note flush">密钥先在这台电脑上加密，再送到扫过码的设备，中转看不懂。免费次数是电脑和手机一起用的。手机丢了，要到行情网站上换一个新密钥。</p></>}
+    <p className="note flush">密钥存在这台电脑上，不进备份，只用来看行情，不会下单。只用免费的次数，用完就停，不会扣钱。</p>
     <p className="note flush">这些免费额度是给个人自己用的。把软件发给别人时，每个人要填自己的密钥。</p>
   </div>;
 }

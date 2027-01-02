@@ -5,7 +5,7 @@ import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEve
 import { FLAG_COLORS, isUsStock, MAX_LIST_ITEMS, MAX_NOTE, PHASE_LABEL, type FlagColor, type Instrument, type Notes, type SymbolId, type WatchList } from '@om/shared';
 import { feed, useQuote } from '../lib/feed.ts';
 import { extName, extOf, movedNow, useExt, useMoved, usePhaseEnd, useSession } from '../lib/closes.ts';
-import { codeOf, compact, dayMove, KIND_LABEL, percentOf, signed, sourceOf, tone } from '../lib/labels.ts';
+import { isShare, codeOf, compact, dayMove, KIND_LABEL, percentOf, signed, sourceOf, tone } from '../lib/labels.ts';
 import { headOf, LAST_HEADS, useIndustries } from '../lib/industries.ts';
 import { arrangeList, COLUMN_IDS, drawnLook, COLUMNS, gridOf, groupList, GROUPS, nextSort, showsPhases, type GroupBy, toggleColumn, type SortKey, type WatchLook } from '../lib/watch.ts';
 import { ContextMenu } from '../ui/ContextMenu.tsx';
@@ -186,7 +186,7 @@ function LiveRow({ instrument: i, twin, look, flag, note, on, picked, hands }: R
         : c === 'diff' && now ? <span key={c} className={tone(now.diff)}>{plain(signed(now.diff, i.pricePrecision))}</span>
         : c === 'ext' ? <span key={c} className={`${tone(ext ?? 0)}${over ? ' over' : ''}`} title={ext === undefined ? undefined : over ? '今天盘前的涨跌，开盘后不再变' : `${PHASE_LABEL[phase]}，和美股收盘那一刻的合约价比`}>{ext === undefined ? '' : `${plain(signed(ext))}%`}</span>
         : c === 'turnover' ? <span key={c}>{q && !i.legs ? compact(q.turnover) : '—'}</span>
-        : <span key={c} className={t}>{diff === undefined ? '—' : plain(c === 'diff' ? signed(diff, i.pricePrecision) : percentOf(i, diff, q!.prev)) || '—'}{tall && c === 'pct' && diff !== undefined && <small className="part">24 小时</small>}</span>)}
+        : <span key={c} className={t}>{diff === undefined ? '—' : plain(c === 'diff' ? signed(diff, i.pricePrecision) : percentOf(i, diff, q!.prev)) || '—'}{tall && c === 'pct' && diff !== undefined && <small className="part">{isShare(i) ? '今天' : '24 小时'}</small>}</span>)}
     </button>
     <span className="acts"><button aria-label={`从自选移除 ${i.code}`} title="移除" onClick={() => hand()?.remove()}><Icon name="close" /></button></span>
   </div>;

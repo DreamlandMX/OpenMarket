@@ -1,4 +1,4 @@
-import { hasText, type Drawing, type DrawingTool } from '@om/shared';
+import { type Drawing, type DrawingTool } from '@om/shared';
 import { day } from '../lib/dates.ts';
 import { fixed } from '../lib/labels.ts';
 

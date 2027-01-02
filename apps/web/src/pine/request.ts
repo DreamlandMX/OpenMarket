@@ -1,5 +1,6 @@
 import { PineTS } from 'pinets';
-import { lazyVars, quick, trim } from './direct.ts';
+import { capture } from './capture.ts';
+import { forget, lazyVars, quick, trim } from './direct.ts';
 import { prune, reach } from './prune.ts';
 
 /*
@@ -10,15 +11,17 @@ import { prune, reach } from './prune.ts';
 interface Bar { openTime: number; closeTime: number }
 interface Series { data: unknown[] }
 export interface Context {
-  tickerId: string; timeframe: string; source: object; isSecondaryContext: boolean; cache: Record<string, { context: Context }>; params: Record<string, unknown[]>; data: Record<string, Series>; inputs: Record<string, unknown>; marketData: Bar[]; sDate?: number;
+  tickerId: string; timeframe: string; source: object; isSecondaryContext: boolean; cache: Record<string, { context: Context; pineTS?: Side; dataVersion?: number }>; params: Record<string, unknown[]>; data: Record<string, Series>; inputs: Record<string, unknown>; marketData: Bar[]; sDate?: number;
   get(s: unknown, i: number): unknown; dataVersion: number; idx: number; secondaryContextCount?: number; transpiledFn: unknown; _ltfTruncatedBodies?: Record<string, unknown>; _requestParamSources?: Record<string, unknown>;
   pine: { request: Record<'security' | 'security_lower_tf', Request> & { param: (source: unknown, index: unknown, name: string) => unknown }; array: { new_float: (n: number) => object } };
 }
 type Request = (...raw: unknown[]) => Promise<unknown>;
-interface Inside { markAsSecondary(c: Context): void; runPretranspiled(fn: unknown, inputs: unknown): Promise<Context>; _initializeContext(...a: unknown[]): Context; _executeIterations(c: Context, fn: unknown, from: number, to: number): Promise<void> }
+interface Inside { markAsSecondary(c: Context): void; runPretranspiled(fn: unknown, inputs: unknown): Promise<Context>; _initializeContext(...a: unknown[]): Context; _executeIterations(c: Context, fn: unknown, from: number, to: number): Promise<void>; _restoreVarState(c: Context, s: unknown): void; updateTail(c: Context): Promise<boolean> }
 const Base = PineTS as unknown as new (source: object, ticker: string, timeframe: string, count?: number, from?: number, to?: number) => Inside;
 
-export interface Hooks { /** 换成提速写法 */ quick: boolean; /** 跳过用不到的表达式 */ lazy: boolean; /** 不存没人读的历史 */ trim: boolean; /** 脚本写明要多少根就算多少根。算不完时关掉，只多取平常那么多 */ full: boolean; /** 每算一小段调用一次，用来报告进度和停下算不完的脚本 */ beat: () => void; /** 小周期的数据从什么时候开始有 */ since: (time: number) => void; /** 缺了什么数据 */ lack: (what: string) => void }
+export interface Hooks { /** 换成提速写法 */ quick: boolean; /** 跳过用不到的表达式 */ lazy: boolean; /** 不存没人读的历史 */ trim: boolean; /** 脚本写明要多少根就算多少根。算不完时关掉，只多取平常那么多 */ full: boolean; /** 每算一小段调用一次，用来报告进度和停下算不完的脚本 */ beat: () => void; /** 小周期的数据从什么时候开始有 */ since: (time: number) => void; /** 缺了什么数据 */ lack: (what: string) => void; /** 这次用到了只能从头算的取法 */ whole: () => void }
+/** 别的周期变了，前面的 K 线也跟着变，只更新最后一根不够 */
+export class Redo extends Error { constructor() { super('REDO'); } }
 const DAY = 86_400_000, MOST = 40, CHUNK = 20;
 /** 大周期往前多取这么多根，长均线在图的最左边才算得出来 */
 const AHEAD = 500;
@@ -56,8 +59,8 @@ class Side extends Base {
   readonly #role: Role;
   constructor(parent: Context, ticker: string, timeframe: string, from: number, role: Role) { super(parent.source, ticker, timeframe, undefined, from, parent.marketData.at(-1)!.closeTime); this.#role = role; this.markAsSecondary(parent); }
   override _initializeContext(...a: unknown[]) { const c = super._initializeContext(...a); attach(c, this.#role); if (this.#role.hooks.trim) trim(c); return c; }
-  /** 每次都从头算，不用存档 */
-  _snapshotVarState() { return null; }
+  _snapshotVarState(c: Context & { _varSnapshot?: unknown; result?: unknown }) { if (this.#role.deep) return null; c._varSnapshot = undefined; return capture(c, [this, ...Object.values(this), c.data, ...Object.values(c.data), ...Object.values(c.data).map(s => s?.data), c.result, c.marketData, c.source]); }
+  override _restoreVarState(c: Context & { _varSnapshot?: unknown }, undo: unknown) { (undo as () => void)(); forget(c); delete this.#role.at; c._varSnapshot = undo; }
   override async _executeIterations(c: Context, fn: unknown, from: number, to: number) {
     const { quick: fast, beat } = this.#role.hooks; fn = lazyVars(fn); if (fast) fn = quick(fn);
     for (let i = from; i < to; i += CHUNK) { await super._executeIterations(c, fn, i, Math.min(to, i + CHUNK)); beat(); }
@@ -79,6 +82,16 @@ function countOf(raw: unknown[], lower: boolean): number {
   const named = raw.find((a): a is { calc_bars_count: unknown } => typeof a === 'object' && a !== null && 'calc_bars_count' in a), last = named ? named.calc_bars_count : raw[lower ? 6 : 7];
   const v = Array.isArray(last) ? last[0] as unknown : last, n = Number((v as { get?: (i: number) => unknown } | null | undefined)?.get?.(0) ?? v ?? 0); return n > 0 ? Math.floor(n) : 0;
 }
+/** 有没有写 lookahead_on。看不准的都当有 */
+const ahead = (raw: unknown[]) => { const on = (v: unknown): boolean => v === true || v === 'lookahead_on' || Array.isArray(v) && typeof v[1] === 'string' && on(v[0]) || typeof v === 'object' && v !== null && 'lookahead' in v && v.lookahead !== 'lookahead_off'; return raw.slice(3).some(on); };
+const words = (v: unknown): string => JSON.stringify(v, (_, x: unknown) => typeof x === 'number' && !Number.isFinite(x) ? String(x) : x) ?? '';
+/** 图上只更新最后一根时，那边也只更新尾巴。那边变了的那根如果还管着图上前面的 K 线，就要整段重算 */
+async function refresh(c: Context, key: string, name: string, wide: boolean) {
+  const hit = c.cache[key]; if (!hit?.pineTS || !hit.context || c.dataVersion <= (hit.dataVersion ?? 0)) return;
+  const list = () => hit.context.params[name] ?? [], at = list().length - 1, was = words(list()[at]), open = hit.context.marketData[at]?.openTime ?? 0;
+  await hit.pineTS.updateTail(hit.context); hit.dataVersion = c.dataVersion;
+  if ((wide || list().length - 1 > at) && open < c.marketData.at(-1)!.openTime && words(list()[at]) !== was) throw new Redo();
+}
 /** 换掉这个环境里的两个取数函数 */
 export function attach(c: Context, role: Role) {
   const { request } = c.pine, { hooks } = role; roles.set(c, role);
@@ -97,10 +110,11 @@ export function attach(c: Context, role: Role) {
       const [ticker, timeframe, expression] = [0, 1, 2].map(i => { const v = raw[i]; return Array.isArray(v) && v.length === 2 && typeof v[1] === 'string' ? v as [unknown, string] : undefined; }), name = expression?.[1];
       const to = name && name !== role.own ? target(c, ticker?.[0], timeframe?.[0], lower) : undefined;
       if (!name || !to || raw.length > (lower ? 7 : 8)) return original(...raw);
+      if (lower) hooks.whole();
       // 小周期只要开高低收这些现成的数据时，PineTS 不用再跑一遍
       const source = c._requestParamSources?.[name], builtins = Object.values(c.data);
       if (lower && (Array.isArray(source) ? source : [source]).every(s => typeof s === 'object' && s !== null && (builtins.includes(s as Series) || '_udt' in s || (s as Series).data?.some(v => typeof v === 'object' && v !== null && '_udt' in v)))) return original(...raw);
-      const key = `${to.symbol}_${to.frame}_${name}${lower ? '_lower' : ''}`;
+      const key = `${to.symbol}_${to.frame}_${name}${lower ? '_lower' : ''}`; if (lower || role.deep) hooks.whole(); else await refresh(c, key, name, ahead(raw) || clean(to.frame) === clean(c.timeframe));
       if (!c.cache[key] && (c.secondaryContextCount ?? 0) < MOST) {
         c.secondaryContextCount = (c.secondaryContextCount ?? 0) + 1;
         const start = c.sDate || c.marketData[0]!.openTime, from = lower ? start : start - Math.max(Math.min(30 * DAY, WARM * to.long), AHEAD * to.long);

@@ -1,3 +1,4 @@
+import type { Follow } from './follow.ts';
 /** 脚本算完后要画的东西。颜色 null 表示不画，空字符串表示用默认颜色 */
 export type Color = string | null;
 export type PlotStyle = 'line' | 'step' | 'area' | 'columns' | 'histogram' | 'circles' | 'cross' | 'hline';
@@ -37,6 +38,7 @@ export interface Result {
   strategy: boolean; title: string; short: string; main: boolean; /** 脚本指定的小数位 */ digits?: number;
   layers: Layer[]; drawings: { main: Drawings; sub: Drawings }; inputs: Input[]; warnings: string[];
   /** 从哪根开始算、算了多少根。太慢的脚本只算最近一段 */ first?: number; count?: number; /** 前面多少根只是预热，不画。first 和 count 已经不含它们 */ skip?: number;
+  /** 模拟账户跟单时才有 */ follow?: Follow;
   /** 后台检查提醒时才有。time 是触发的那根 K 线 */ alerts?: Signal[];
   /** 策略脚本才有 */ backtest?: Backtest;
 }

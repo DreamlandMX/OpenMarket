@@ -1,7 +1,7 @@
 import { eventIn } from './api.ts';
 import { WINDOW } from './elsewhere.ts';
 import { useCallback, useRef, useSyncExternalStore } from 'react';
-import { Burst } from './burst.ts';
+import { Burst, LastBar } from './burst.ts';
 import type { AlertEvent, Book, Candle, ClientMessage, DepthView, FeedStatus, Quote, ServerMessage, Shared, SymbolId, Trade } from '@om/shared';
 
 type Topic = { channel: 'quote'; symbol: SymbolId } | { channel: 'candle'; symbol: SymbolId; interval: string } | { channel: 'book'; symbol: SymbolId; step: number } | { channel: 'depth'; symbol: SymbolId; range: number } | { channel: 'trades'; symbol: SymbolId };
@@ -19,7 +19,7 @@ class Feed {
   readonly #topics = new Map<string, { topic: Topic; handlers: Set<(v: any) => void> }>();
   readonly quotes = new Map<SymbolId, Quote>();
   /** 一瞬间来的很多价格合在一起通知，页面只画一次 */
-  readonly #burst = new Burst();
+  readonly #burst = new Burst(); readonly #bars = new LastBar<Candle>(this.#burst, (key, c) => this.#topics.get(key)?.handlers.forEach(f => f(c)));
   readonly alertsChanged = new Emitter<void>();
   /** 别的窗口存了东西。重新连上时不知道错过了什么，算 all */
   readonly changed = new Emitter<{ what: Shared; symbol?: SymbolId }>();
@@ -50,20 +50,21 @@ class Feed {
     };
     ws.onmessage = e => {
       const m = JSON.parse(e.data) as ServerMessage;
-      if (m.type === 'candle') this.#dispatch({ channel: 'candle', symbol: m.symbol, interval: m.interval }, m.candle);
+      if (m.type === 'candle') this.#bars.put(keyOf({ channel: 'candle', symbol: m.symbol, interval: m.interval }), m.candle);
       else if (m.type === 'book') this.#dispatch({ channel: 'book', symbol: m.symbol, step: m.step }, m.book);
       else if (m.type === 'depth') this.#dispatch({ channel: 'depth', symbol: m.symbol, range: m.range }, m.depth);
       else if (m.type === 'trades') this.#dispatch({ channel: 'trades', symbol: m.symbol }, m);
       else if (m.type === 'quote') { this.quotes.set(m.symbol, m.quote); this.#burst.hit(m.symbol); }
       else if (m.type === 'status') this.#setState({ providers: { ...this.state.providers, [m.provider]: m.status } });
       else if (m.type === 'clock') this.#setState({ off: m.off });
-      else if (m.type === 'resync') this.resync.emit(m.provider);
+      else if (m.type === 'resync') { this.#bars.flush(); this.resync.emit(m.provider); }
       else if (m.type === 'changed') this.changed.emit(m);
       else if (m.type === 'alerts') this.alertsChanged.emit();
       else if (m.type === 'alert') { this.fired.emit(eventIn(m.event)); this.alertsChanged.emit(); }
       else console.warn(m.message);
     };
     ws.onclose = () => {
+      this.#bars.flush();
       this.#setState({ connected: false });
       setTimeout(() => this.#connect(), this.#delay);
       this.#delay = Math.min(5000, this.#delay * 2);
@@ -81,7 +82,8 @@ class Feed {
       if (!entry.handlers.size && this.#topics.get(key) === entry) { this.#topics.delete(key); this.#send('unsub', topic); }
     };
   }
-  onCandle(symbol: SymbolId, interval: string, f: (c: Candle) => void) { return this.#subscribe({ channel: 'candle', symbol, interval }, f); }
+  onCandle(symbol: SymbolId, interval: string, f: (c: Candle) => void) { const t: Topic = { channel: 'candle', symbol, interval }, off = this.#subscribe(t, f), key = keyOf(t); if (this.#topics.get(key)!.handlers.size === 1) this.#barOff.set(key, this.#bars.on(key)); return () => { off(); if (!this.#topics.has(key)) { this.#barOff.get(key)?.(); this.#barOff.delete(key); } }; }
+  readonly #barOff = new Map<string, () => void>();
   onBook(symbol: SymbolId, step: number, f: (b: Book | null) => void) { return this.#subscribe({ channel: 'book', symbol, step }, f); }
   onDepth(symbol: SymbolId, range: number, f: (d: DepthView | null) => void) { return this.#subscribe({ channel: 'depth', symbol, range }, f); }
   onTrades(symbol: SymbolId, f: (m: { trades: Trade[]; reset?: boolean }) => void) { return this.#subscribe({ channel: 'trades', symbol }, f); }

@@ -46,7 +46,6 @@ const box = (x: number, y: number, X: number, Y: number): string => `${x},${y} $
 /** 轮廓和底色用同一个形状 */
 const shape = (d: string): Draft => ({ d, tintD: d });
 const area = (l: Line): Draft => ({ main: [l], tint: [l] });
-const candle = (x: number, top: number, y: number, Y: number, bottom: number): string => `M${x} ${top}V${y}M${x} ${Y}V${bottom}M${x - 2.5} ${y}h5V${Y}h-5z`;
 const bar = (x: number, top: number, bottom: number, open: number, close: number): string => `M${x} ${top}V${bottom}M${x - 2.5} ${open}H${x}M${x} ${close}h2.5`;
 /** 成交量分布的轮廓 */
 const PROFILE = '4.5,6.5 11.5,6.5 11.5,10.5 18.5,10.5 18.5,14.5 15.5,14.5 15.5,18.5 9.5,18.5 9.5,22.5 4.5,22.5';

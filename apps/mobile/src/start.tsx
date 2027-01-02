@@ -5,6 +5,7 @@ import { Box, useBox } from './box.ts';
 import { holdMenus } from './touch.ts';
 import { listen } from './sound.ts';
 import { pullAll } from './pull.ts';
+import { holdPops } from './pops.ts';
 import { feelChart } from './feel.ts';
 import { dropWithSync, hearTaps, keepPush } from './push.ts';
 import { APK, settle, shell } from './apk.ts';
@@ -72,8 +73,9 @@ async function begin() {
   if (!fresh && !localStorage.getItem('om.phone.day')) try { const v = JSON.parse(localStorage.getItem('om.view') ?? '{}') as { look?: object }; localStorage.setItem('om.view', JSON.stringify({ ...v, look: { ...v.look, legDay: true } })); } catch { /* 存坏了就照默认的来 */ } localStorage.setItem('om.phone.day', '1');
   const { takeSettings } = await import('../../web/src/lib/pageSettings.ts'); const seen = localStorage.getItem('om.welcomed'); await takeSettings(); /* 换回备份时设置也是旧的，欢迎窗不用再看一遍 */ if (seen) { localStorage.setItem('om.welcomed', seen); localStorage.setItem('om.phone.new', ''); } if (linked()) showChart();
   // 满屏的表格和筛选器不留到下次，打开先看到图或自选
-  for (const k of ['om.table', 'om.screening']) localStorage.setItem(k, 'off'); localStorage.setItem('om.phone.yield', APK || await engine.fromPc().catch(() => 0) ? 'us' : 'eu');
-  const [{ App }, { started, watchAway }] = await Promise.all([import('../../web/src/App.tsx'), import('./checks.ts')]); started.set(s); watchAway(text => trouble.set(text)); listen(); holdMenus(); pullAll(); feelChart(); hearTaps(); void dropWithSync(); Main.set(App); setTimeout(() => void keepPush(), 6000);
+  /* 下单那一屏也不留 */ try { const v = JSON.parse(localStorage.getItem('om.view') ?? '{}') as { side?: string }; if (v.side === 'trade') localStorage.setItem('om.view', JSON.stringify({ ...v, side: null })); } catch { /* 存坏了就照默认的来 */ }
+  for (const k of ['om.table', 'om.screening', 'om.paper.open', 'om.journal.open']) localStorage.setItem(k, 'off'); localStorage.setItem('om.phone.yield', APK || await engine.fromPc().catch(() => 0) ? 'us' : 'eu');
+  const [{ App }, { started, watchAway }] = await Promise.all([import('../../web/src/App.tsx'), import('./checks.ts')]); started.set(s); watchAway(text => trouble.set(text)); listen(); holdMenus(); pullAll(); holdPops(); feelChart(); hearTaps(); void dropWithSync(); Main.set(App); setTimeout(() => void keepPush(), 6000);
   if (APK) void startWatching().catch(e => console.warn('后台盯盘没有开起来', e));
 }
 begin().catch(e => { const why = (e as Error).message; if (unloaded(why)) stuck(); else trouble.set(isFull(e) ? '这台手机的空间满了，OpenMarket 打不开。先清出一点空间，再重新打开' : why); });

@@ -22,12 +22,13 @@ async function settle(key: string, saved: PushSub | undefined, test?: number) {
   if (!test && saved?.endpoint === endpoint && saved.key === key && saved.lang === lang) return; await ask('PUT', { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, key, lang, ...(test && { test }) } satisfies PushSub);
 }
 const set = (on: boolean) => { localStorage.setItem(ON, on ? 'on' : 'off'); pushing.set(on); };
+const quit = async () => { await (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe(); };
 /** 要由用户点一下来调用，不然手机不让问 */
 export async function pushOn() {
   if (Notification.permission !== 'granted') { const said = await Notification.requestPermission(); allowed.set(said); if (said !== 'granted') throw new Error('没有允许通知。可以到手机的设置里打开 OpenMarket 的通知'); }
   const s = await pushState(); if (!s.key) throw new Error('先和电脑配对同步，电脑连上以后再打开'); await settle(s.key, s.mine); set(true);
 }
-export async function pushOff() { set(false); await ask('DELETE'); await (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe(); }
+export async function pushOff() { set(false); /* 没告诉成电脑，这边也要退掉，不然还会一直送来 */ try { await ask('DELETE'); } finally { await quit(); } }
 export async function pushTry() { const s = await pushState(); if (!s.key) throw new Error('先和电脑配对同步，电脑连上以后再打开'); await settle(s.key, s.mine, Date.now()); }
 /** 打开软件时看一眼地址还对不对 */
 export async function keepPush() { if (!pushing.get() || !canPush || Notification.permission !== 'granted') return; try { const s = await pushState(); if (s.key) await settle(s.key, s.mine); } catch (e) { console.warn('通知没有续上', e); } }
@@ -36,7 +37,7 @@ export async function keepPush() { if (!pushing.get() || !canPush || Notificatio
 export async function dropWithSync() {
   // 这两个一加载就会去连行情，要等引擎启动以后
   const [{ feed }, { getSync }] = await Promise.all([import('../../web/src/lib/feed.ts'), import('../../web/src/lib/api.ts')]);
-  feed.changed.on(({ what }) => { if (what !== 'sync' && what !== 'all' || !pushing.get()) return; void getSync().then(async s => { if (s.on || !pushing.get()) return; set(false); await (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe(); }).catch(e => console.warn('收信地址没有退掉', e)); });
+  feed.changed.on(({ what }) => { if (what !== 'sync' && what !== 'all' || !pushing.get()) return; void getSync().then(async s => { if (s.on || !pushing.get()) return; set(false); await quit(); }).catch(e => console.warn('收信地址没有退掉', e)); });
 }
 
 /** 点了通知，要打开的那张图 */

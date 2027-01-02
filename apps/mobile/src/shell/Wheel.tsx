@@ -40,7 +40,7 @@ export function Wheel<T extends string>({ label, all, value, show, set, children
     /* 时间用手指动的那一刻，不用现在：页面忙的时候几次会挤在一起到 */ g.track = [...g.track.filter(p => t - p[0] < 90), [t, y]]; g.pos = bound(g.from - (y - g.y) / (on === 'cap' ? CAP : ROW), kept.current.length); paint(); return true; };
   /** 返回真表示滑过，不算点 */
   const up = (on: 'cap' | 'drum', end: number, y?: number) => { if (!g.live) return true; g.live = false;
-    if (!g.moved) { if (on === 'cap') return false; if (y !== undefined && drum.current) { const r = drum.current.getBoundingClientRect(), to = inside(Math.round(g.pos + (y - r.top - r.height / 2) / ROW), kept.current.length); glide(to, SLOW, () => { take(); close(); }); } return true; }
+    if (!g.moved) { if (on === 'cap') { /* 还在滑时点一下是让它停在这里。不收起来的话，那一列会一直留在图上 */ if (now.current.open !== 'drag') return false; take(); close(); return true; } if (y !== undefined && drum.current) { const r = drum.current.getBoundingClientRect(), to = inside(Math.round(g.pos + (y - r.top - r.height / 2) / ROW), kept.current.length); glide(to, SLOW, () => { take(); close(); }); } return true; }
     const a = g.track[0]!, b = g.track.at(-1)!, idle = end - b[0] > 80, v = idle || b[0] === a[0] ? 0 : -(b[1] - a[1]) / (b[0] - a[0]) / (on === 'cap' ? CAP : ROW), to = /* 胶囊上惯性小，轻轻滑一下正好走一个 */ landing(g.pos, on === 'cap' ? v * 0.3 : v, kept.current.length, on === 'cap' ? 2 : 8);
     glide(to, Math.abs(to - g.pos) > 1 ? FAST : SLOW, () => { take(); if (now.current.open !== 'list') g.bye = window.setTimeout(close, 120); }); return true; };
   const tap = () => { if (onTap) onTap(); else if (open === 'list') close(); else begin('list'); };

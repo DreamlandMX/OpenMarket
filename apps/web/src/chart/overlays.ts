@@ -117,7 +117,7 @@ export function barAt(data: readonly Pick<KLineData, 'timestamp'>[], t: number) 
 }
 
 /** 要在价格轴上标出价格的画线和提醒。标签由 tags.ts 统一画，才能互相让开 */
-export const TAGGED = new Set(['om_hline', 'om_hray', 'om_cross', 'om_alert']);
+export const TAGGED = new Set(['om_hline', 'om_hray', 'om_cross', 'om_alert', 'om_paper']);
 export const priceTag: Partial<OverlayTemplate<Look>> = { needDefaultYAxisFigure: false, needDefaultXAxisFigure: false };
 registerOverlay<Look>({
   ...common('channel'),

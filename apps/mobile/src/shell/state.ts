@@ -15,7 +15,7 @@ export const wide = new Box(room.matches); const mark = () => { wide.set(room.ma
 export const desk: { top?: Top; draw?: ComponentProps<typeof DrawBar>; foot?: ComponentProps<typeof BottomBar> } = {};
 
 export type Page = 'chart' | 'list' | 'details' | 'alerts' | 'objects' | 'book' | 'dues' | 'more';
-export const pageOf = (v: Top['view'], isMore: boolean): Page => isMore ? 'more' : !v.side ? 'chart' : v.side === 'list' && v.showDetails ? 'details' : v.side;
+export const pageOf = (v: Top['view'], isMore: boolean): Page => isMore ? 'more' : /* 下单是盖在上面的一层，底下还是图 */ !v.side || v.side === 'trade' ? 'chart' : v.side === 'list' && v.showDetails ? 'details' : v.side;
 /** 有底部标签的几页，和从图表点关闭时回到哪一页 */
 const TABS: Page[] = ['list', 'alerts', 'more']; let home: Page = 'list', /** 日历、盘口这类带叉的页是从哪里打开的 */ came: Page = 'chart';
 export function go(p: Page) {

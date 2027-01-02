@@ -18,12 +18,12 @@ export class Box {
   /** 连品种名都不让中转看到，所以名字也换掉 */
   async #name(key: string) { return toText(new Uint8Array(await crypto.subtle.sign('HMAC', this.names, enc.encode(key))).subarray(0, 24)); }
   /** 名字和时间一起封进去，中转换不了 */
-  async seal(key: string, value: string | null, at: number): Promise<Sealed> {
-    const k = await this.#name(key), iv = crypto.getRandomValues(new Uint8Array(12)), body = await through(enc.encode(JSON.stringify([key, value])), new CompressionStream('deflate-raw'));
+  async seal(key: string, value: string | null, at: number, /** 日记的来历，旧版不看 */ line?: readonly string[]): Promise<Sealed> {
+    const k = await this.#name(key), iv = crypto.getRandomValues(new Uint8Array(12)), body = await through(enc.encode(JSON.stringify(line?.length ? [key, value, line] : [key, value])), new CompressionStream('deflate-raw'));
     const made = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(`${k} ${at}`) }, this.key, body)), all = new Uint8Array(12 + made.length); all.set(iv); all.set(made, 12); return { k, at, v: toText(all) };
   }
-  async unseal({ k, at, v }: Sealed): Promise<{ key: string; value: string | null; at: number }> {
+  async unseal({ k, at, v }: Sealed): Promise<{ key: string; value: string | null; at: number; line?: unknown }> {
     const all = toBytes(v), body = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.subarray(0, 12), additionalData: enc.encode(`${k} ${at}`) }, this.key, all.subarray(12)));
-    const [key, value] = JSON.parse(dec.decode(await through(body, new DecompressionStream('deflate-raw')))) as [string, string | null]; if (typeof key !== 'string' || value !== null && typeof value !== 'string' || await this.#name(key) !== k) throw new Error('同步的内容不对'); return { key, value, at };
+    const [key, value, line] = JSON.parse(dec.decode(await through(body, new DecompressionStream('deflate-raw')))) as [string, string | null, unknown]; if (typeof key !== 'string' || value !== null && typeof value !== 'string' || await this.#name(key) !== k) throw new Error('同步的内容不对'); return { key, value, at, ...(line !== undefined && { line }) };
   }
 }

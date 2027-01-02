@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('klinecharts', () => ({ registerIndicator() {}, registerYAxis() {} }));
 import type { Chart } from 'klinecharts';
 import type { Candle, Instrument, Script } from '@om/shared';
-import { LIFE, NAP, ScriptEngine, TIMEOUT, type Port } from './engine.ts';
+import { LIFE, NAP, restless, ScriptEngine, TIMEOUT, type Port } from './engine.ts';
 import { still } from './still.ts';
 import { ScriptShelf, type ScriptApi } from './shelf.ts';
 import { rangeOf } from './layer.ts';
@@ -23,18 +23,18 @@ const RESULT: Result = { strategy: false, title: 't', short: 't', main: false, l
 const A: Instrument = { id: 'hl:BTC', code: 'BTC', name: 'BTC', kind: 'crypto-perp', underlying: 'BTC', priceTick: 1, pricePrecision: 0, volumePrecision: 2, session: '24x7' };
 const script = (id: string, v: Partial<Script> = {}): Script => ({ id, source: 's', on: true, hidden: false, inputs: {}, ...v });
 
-let passed: object[] = [], ports: Fake[], shown: Map<string, string>, times: number[], api: { [K in keyof ScriptApi]: ReturnType<typeof vi.fn> }, engine: ScriptEngine, shelf: ScriptShelf;
-const chart = { getDataList: () => times.map(timestamp => ({ timestamp, open: 1, high: 1, low: 1, close: 1 })), getSize: () => ({ height: 500 }), setPaneOptions() {}, getPaneOptions: () => null, overrideIndicator(i: object) { passed.push(i); },
+let price = 1, passed: object[] = [], ports: Fake[], shown: Map<string, string>, times: number[], api: { [K in keyof ScriptApi]: ReturnType<typeof vi.fn> }, engine: ScriptEngine, shelf: ScriptShelf;
+const chart = { getDataList: () => times.map((timestamp, i) => ({ timestamp, open: 1, high: 1, low: 1, close: i === times.length - 1 ? price : 1 })), getSize: () => ({ height: 500 }), setPaneOptions() {}, getPaneOptions: () => null, overrideIndicator(i: object) { passed.push(i); },
   getIndicators: (f?: { id: string }) => [...shown].filter(([id]) => !f || id === f.id).map(([id, paneId]) => ({ id, paneId })), createIndicator: (i: { id: string; paneId: string }) => shown.set(i.id, i.paneId), removeIndicator: (i: { id: string }) => shown.delete(i.id) } as unknown as Chart;
 beforeEach(async () => {
-  vi.useFakeTimers(); ports = []; shown = new Map(); times = [0, 60_000, 120_000];
+  vi.useFakeTimers(); vi.setSystemTime(1.8e12); price = 1; ports = []; shown = new Map(); times = [0, 60_000, 120_000];
   api = { load: vi.fn(async () => [script('a')]), save: vi.fn(async () => ({})), remove: vi.fn(async () => ({})), page: vi.fn(async () => ({ candles: [], hasMore: false })) };
   shelf = new ScriptShelf(api as unknown as ScriptApi); engine = new ScriptEngine(shelf, () => '#000', () => { const p = new Fake(); ports.push(p); return p; });
   engine.attach(chart); engine.market([A]); await engine.load();
 });
 afterEach(() => { vi.useRealTimers(); });
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
-const run = () => engine.state().runs.a!, feed = () => engine.feed(A, '1m');
+const run = () => engine.state().runs.a!, /** 每次都动一下价，不动价的话不用重算 */ feed = () => { price++; engine.feed(A, '1m'); };
 
 it('有 K 线后才运行，结果画到自己的格子里', () => {
   expect(ports).toHaveLength(0); feed(); expect(ports[0]!.last).toMatchObject({ type: 'run', source: 's', timeframe: '1' });
@@ -320,7 +320,22 @@ it('同时最多算三个，算完一个再上一个；等行情的让出位子�
   const f = await fresh(uses); f.feed(A, '1m'); expect(ports).toHaveLength(7); f.quit();
 });
 it('开久了换新线程；什么都没留着又要等很久的，算完就关；截到哪根要告诉新线程', async () => {
-  const e = await fresh(); e.feed(A, '1m'); const p = ports[0]!; await settle(p); p.say({ type: 'done', id: -1, ms: 1, result: RESULT }); vi.advanceTimersByTime(LIFE + 30_000); expect(p.dead).toBe(true); expect(e.state().runs.a!.result).toBeTruthy();
-  e.feed(A, '1m'); vi.advanceTimersByTime(3000); const q = ports[1]!; expect(q.dead).toBe(false); q.say({ type: 'done', id: q.last.id, ms: 4000, result: RESULT, kept: false, cut: { from: 60_000, brief: false } }); expect(q.dead).toBe(true);
-  e.feed(A, '1m'); vi.advanceTimersByTime(16_100); const r = ports[2]!; expect(r.last.cut).toEqual({ from: 60_000, brief: false }); r.done(); e.put({ ...e.state().scripts[0]!, inputs: { n: 9 } }); expect(ports.at(-1)!.last.cut).toBeUndefined(); e.quit();
+  const e = await fresh(); (price++, e.feed(A, '1m')); const p = ports[0]!; await settle(p); p.say({ type: 'done', id: -1, ms: 1, result: RESULT }); vi.advanceTimersByTime(LIFE + 30_000); expect(p.dead).toBe(true); expect(e.state().runs.a!.result).toBeTruthy();
+  (price++, e.feed(A, '1m')); vi.advanceTimersByTime(3000); const q = ports[1]!; expect(q.dead).toBe(false); q.say({ type: 'done', id: q.last.id, ms: 4000, result: RESULT, kept: false, cut: { from: 60_000, brief: false } }); expect(q.dead).toBe(true);
+  (price++, e.feed(A, '1m')); vi.advanceTimersByTime(16_100); const r = ports[2]!; expect(r.last.cut).toEqual({ from: 60_000, brief: false }); r.done(); e.put({ ...e.state().scripts[0]!, inputs: { n: 9 } }); expect(ports.at(-1)!.last.cut).toBeUndefined(); e.quit();
+});
+
+it('价格没动就不重算；看成交量、看时间或取别的行情的脚本照样算', async () => {
+  feed(); await flush(); const go = () => { vi.advanceTimersByTime(5000); return ports.at(-1)!.sent.length; }; ports[0]!.done(); await flush(); go(); const n = ports[0]!.sent.length; if (run().busy) ports[0]!.done(); const was = go(); engine.feed(A, '1m'); expect(go()).toBe(was); feed(); expect(go()).toBe(was + 1); expect(n).toBeGreaterThan(0);
+  expect(restless('plot(close)')).toBe(false); for (const x of ['plot(volume)', 'ta.vwap(close)', 'ta.obv']) expect(restless(x)).toBe(true); for (const x of ['request.security("A", "D", close)', 'plot(timenow)', 'varip int n = 0']) expect(restless(x, true)).toBe(true); expect(restless('ta.sma(close, 3)', true)).toBe(false);
+});
+
+it('回测的历史没取到，过一会儿自己再试', async () => {
+  const s = script('a', { source: 'strategy("x")' }); api.load.mockResolvedValue([s]); const e = new ScriptEngine(new ScriptShelf(api as unknown as ScriptApi), () => '#000', () => { const p = new Fake(); ports.push(p); return p; }); e.attach(chart); e.market([A]); await e.load();
+  api.page.mockRejectedValue(new Error('断网')); e.feed(A, '1m'); await vi.advanceTimersByTimeAsync(0); await flush(); expect(e.state().runs.a!.error!.text).toContain('没有取到'); const n = api.page.mock.calls.length; await vi.advanceTimersByTimeAsync(20_000); expect(api.page.mock.calls.length).toBeGreaterThan(n);
+});
+it('先放上次存的图、又没有更早的历史：还是要重新算一遍，不能一直停在旧图', async () => {
+  const s = script('a'), v = { version: '', source: 's', inputs: '{}', result: RESULT, first: 0, count: 3, last: 120_000 }; let bars = (_: object) => {}; api.page.mockReturnValue(new Promise(r => { bars = r; }));
+  const sh = new ScriptShelf(api as unknown as ScriptApi, { get: async () => v, put: async () => {} } as never); api.load.mockResolvedValue([s]); v.version = sh.version; const e = new ScriptEngine(sh, () => '#000', () => { const p = new Fake(); ports.push(p); return p; }); e.attach(chart); e.market([A]); await e.load();
+  e.feed(A, '1m'); await flush(); expect(e.state().runs.a).toMatchObject({ old: true }); const sent = () => ports.reduce((n, p) => n + p.sent.length, 0), n = sent(); bars({ candles: [], hasMore: false }); await flush(); vi.advanceTimersByTime(1000); expect(sent()).toBeGreaterThan(n);
 });

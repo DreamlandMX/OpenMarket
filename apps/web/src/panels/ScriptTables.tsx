@@ -1,10 +1,11 @@
 import { titleOf } from '../pine/library.ts';
-import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { type CSSProperties } from 'react';
 import { type Script } from '@om/shared';
 import type { EngineState } from '../pine/engine.ts';
 import { sizeOf } from '../pine/paint.ts';
 import type { Cell, Table } from '../pine/result.ts';
 import { Icon } from '../ui/Icon.tsx';
+import { Grip, useHeight } from '../ui/Grip.tsx';
 
 const HEIGHT = 'om.scripttables';
 /** 库里没指定颜色时给的是纯黑，图上的文字色固定是浅灰，两种都换成跟着主题走 */
@@ -15,15 +16,9 @@ export const Sheet = ({ table: t }: { table: Table }) => <table className="sheet
 
 /** 从图上移到下面来的脚本表格 */
 export function ScriptTables({ docked, scripts, onBack, onClose }: { docked: Script[]; scripts: EngineState; onBack: (id: string) => void; onClose: () => void }) {
-  const [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT)) || 240), panel = useRef<HTMLElement>(null);
-  const resize = (v: number) => { const h = Math.round(Math.max(160, Math.min(v, innerHeight * 0.7))); localStorage.setItem(HEIGHT, String(h)); setHeight(h); };
-  const drag = (e: PointerEvent) => {
-    const from = e.clientY, start = panel.current!.offsetHeight, el = e.currentTarget; el.setPointerCapture(e.pointerId);
-    const move = (m: Event) => resize(start + from - (m as globalThis.PointerEvent).clientY), stop = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', stop); el.removeEventListener('pointercancel', stop); };
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', stop); el.addEventListener('pointercancel', stop);
-  };
-  return <section className="pine sheets" ref={panel} style={{ height }} aria-label="脚本表格">
-    <div className="grip" role="separator" aria-orientation="horizontal" aria-label="调整脚本表格高度" aria-valuenow={height} tabIndex={0} onPointerDown={drag} onKeyDown={e => { const d = { ArrowUp: 20, ArrowDown: -20 }[e.key]; if (d) { e.preventDefault(); resize(height + d); } }} />
+  const size = useHeight(HEIGHT, 240), { height } = size;
+  return <section className="pine sheets" style={{ height }} aria-label="脚本表格">
+    <Grip label="调整脚本表格高度" at={size} />
     <div className="ph"><h2>脚本表格</h2><span className="grow" /><button className="b ic" aria-label="关闭脚本表格" title="先收起来，下面的按钮能再打开" onClick={onClose}><Icon name="close" /></button></div>
     <div className="scroll" tabIndex={0} role="region" aria-label="脚本表格内容">{docked.map(s => {
       const run = scripts.runs[s.id], d = run?.result?.drawings, tables = d ? [...d.main.tables, ...d.sub.tables] : [], name = titleOf(s.source);

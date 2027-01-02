@@ -1,4 +1,4 @@
-import { closeSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync, writeSync, statSync, readFileSync } from 'node:fs';
+import { renameSync, closeSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync, writeSync, statSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -27,6 +27,12 @@ it('只有 K 线坏了：用的时候发现，下次启动时把自选和画线�
   const size = statSync(db).size; hit(Math.floor(size * 0.6 / 4096) * 4096, 4096 * 60); s = openStore(db, auto); let bad: unknown; try { s.candles('hl:BTC', '1m', [0, 1e13]); } catch (e) { bad = e; } expect(isBroken(bad)).toBe(true); s.close();
   markHurt(db); s = openStore(db, auto); expect(s.watchlists()[0]!.name).toBe('改过的'); expect(readRecovered(dir)!.from).toBe(0); expect(s.candles('hl:BTC', '1m', [0, 1e13])).toEqual([]); s.close(); expect(readdirSync(dir)).not.toContain('openmarket.db.hurt');
 });
+it('换到一半断电，下次启动还会接着恢复', () => {
+  hit(0, 100); const tmp = new Store(`${db}.new`); tmp.close(); let s = openStore(db, auto); expect(s.watchlists()[0]!.name).toBe('我的'); s.close(); expect(readdirSync(dir).filter(n => /\.(?:new|ready)/.test(n))).toEqual([]);
+  // 旧的已经挪走、新的还没换上
+  renameSync(db, `${db}.ready`); s = openStore(db, auto); expect(s.watchlists()[0]!.name).toBe('我的'); s.close();
+});
+it('时间调到过 2030 年再调回来：照样每小时存，恢复时不挑那一份', () => { const s = openStore(db, auto), far = Date.UTC(2035, 0, 1); new Backups(s, auto, () => far).save(); s.setWatchlist({ id: 'main', name: '现在的', items: ['hl:BTC'] }); const b = new Backups(s, auto); b.save(); expect(b.latest()!.data.watchlists.find(w => w.id === 'main')!.name).toBe('现在的'); expect(readdirSync(auto).filter(n => n.startsWith('hour-')).length).toBeGreaterThan(1); s.close(); });
 it('没有备份时也能打开；不是坏了的错照样报', () => { rmSync(auto, { recursive: true }); hit(0, 100); const s = openStore(db, auto); expect(s.watchlists()).toHaveLength(1); expect(readRecovered(dir)!.from).toBeNull(); s.close(); expect(isBroken(new Error('database is locked'))).toBe(false); });
 it('备份存成文件带走，换一台电脑能读回来；别的文件不认', () => {
   const a = openStore(db, auto), text = JSON.stringify(new Backups(a, auto).file()), b = new Store(':memory:'), to = new Backups(b, join(dir, 'b')); expect(text).not.toContain('secret');

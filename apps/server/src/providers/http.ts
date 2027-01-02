@@ -24,7 +24,7 @@ export class WeightLimiter {
     for (let w; w = this.#waiting[0];) {
       if (w.signal?.aborted) { this.#waiting.shift(); w.fail(w.signal.reason); continue; }
       const need = Math.min(this.#burst, w.weight + w.reserve), now = Date.now();
-      this.#tokens = Math.min(this.#burst, this.#tokens + (now - this.#at) * this.#rate); this.#at = now;
+      this.#tokens = Math.min(this.#burst, this.#tokens + Math.max(0, now - this.#at) * this.#rate); this.#at = now;
       if (this.#tokens >= need) { this.#waiting.shift(); this.#tokens -= w.weight; w.done(); }
       // 期间来了更急的就叫醒
       else await Promise.race([sleep(Math.min(1000, Math.max(20, (need - this.#tokens) / this.#rate))), new Promise<void>(r => { this.#wake = r; })]);

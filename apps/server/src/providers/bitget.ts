@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import { floorTime, intervalMs, isValidCandle, perEight, type Point, type PointPage, type Candle, type Instrument, type InstrumentKind, type Interval, type Quote, type Range, type Trade, OrderBook, type Book, type Level } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
 import { fetchJson, WeightLimiter, type FetchOpts } from './http.ts';
@@ -33,7 +34,7 @@ export class Bitget implements MarketProvider {
   /** 跟踪股票、指数、商品和外汇的，2025 年才有 */
   readonly #late = new Set<string>();
 
-  constructor(rest = 'https://api.bitget.com/api/v2/mix/market', ws = 'wss://ws.bitget.com/v2/ws/public', now: () => number = Date.now) {
+  constructor(rest = 'https://api.bitget.com/api/v2/mix/market', ws = 'wss://ws.bitget.com/v2/ws/public', now: () => number = clock.now) {
     this.#rest = rest; this.#now = now;
     this.#stream = new Stream({
       url: ws, ping: 'ping',

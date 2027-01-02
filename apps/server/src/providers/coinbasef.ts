@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import { intervalMs, OrderBook, type Book, type Candle, type Instrument, type InstrumentKind, type Interval, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
 import { Sizes } from './sizes.ts';
@@ -25,7 +26,7 @@ export class CoinbaseFutures implements MarketProvider {
   /** 数量按张算，一张是多少 */
   readonly #size = new Sizes('Coinbase 合约', () => this.#all()); readonly #since = new Map<string, number>();
 
-  constructor(rest = 'https://api.coinbase.com/api/v3/brokerage/market', ws = 'wss://advanced-trade-ws.coinbase.com', now: () => number = Date.now) {
+  constructor(rest = 'https://api.coinbase.com/api/v3/brokerage/market', ws = 'wss://advanced-trade-ws.coinbase.com', now: () => number = clock.now) {
     this.#rest = rest; this.#now = now;
     this.#stream = new LazyStream({
       url: ws,

@@ -724,3 +724,24 @@ dialog.mgr{width:min(1080px*var(--zoom,1),94vw);container:mgr/inline-size}dialog
 .top:is([data-tight="2"],[data-tight="3"],[data-tight="4"]) .sep{margin:0 2px}.top:is([data-tight="2"],[data-tight="3"],[data-tight="4"]) .search{max-width:150px;min-width:0}.top:is([data-tight="2"],[data-tight="3"],[data-tight="4"]) .b:is(.ic,.iv,.text){padding:0 5px;min-width:26px}
 .top:is([data-tight="3"],[data-tight="4"]) .iv:not(.on){display:none}
 .top:not([data-tight="4"]) .b.isets,html[data-size=big] .top:not([data-tight="4"]) .b.isets{font-size:inherit;gap:5px}.top[data-tight="4"] .b.isets{font-size:0;gap:0}
+
+/* 模拟交易。电脑上左边下单、右边看账户；手机上一次只看一块 */
+.demo{container-type:inline-size}.demo .ph h2,.paperpage .ph h2{flex:none;font-size:14px;padding:0 12px}.ptabs{display:flex}
+.pbar{display:flex;flex-wrap:wrap;gap:4px 24px;padding:8px 12px;border-bottom:1px solid var(--line);flex:none}.pbar div{display:flex;align-items:baseline;gap:6px}.pbar dt{color:var(--mute);font-size:13px}.pbar dd{margin:0;font-weight:600;white-space:nowrap}
+.pbody{flex:1;min-height:0;display:grid;grid-template-columns:288px minmax(0,1fr)}.pbody.slim{display:block;overflow:auto}
+.pside{overflow:auto;border-right:1px solid var(--line)}.pmain{overflow:auto;min-width:0}.pbody.slim :is(.pside,.pmain){overflow:visible;border:0}
+.porder,.pguard,.pruns form,.pmoney form{display:grid;gap:8px;padding:12px}.porder .note,.pguard .note,.pruns form .note,.pmoney form .note{padding:0;font-size:13px}
+.pruns h3,.pmoney h3{font-size:14px}.pruns form,.pmoney form{max-width:420px}
+.phead{display:flex;align-items:baseline;gap:8px}.phead b{font-size:16px}.phead em{font-style:normal;font-size:13px;color:var(--mute)}
+.porder .seg{margin:0}.porder .seg .up.on{background:var(--up);color:var(--panel);font-weight:600}.porder .seg .down.on{background:var(--down);color:var(--panel);font-weight:600}
+.pfield{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,150px);align-items:center;gap:8px}.pfield>span:first-child{color:var(--mute)}
+.pfield :is(input,select){width:100%;min-width:0;height:32px;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 8px}.pfield input{text-align:right}.pfield>select:first-child{padding:0 4px}.pfield:has(>select:first-child){grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+.pstep{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;align-items:center}.pstep .b{height:32px;padding:0;width:32px}
+.pquick{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.pquick .b{height:28px;border:1px solid var(--line);border-radius:4px;font-size:13px}.pquick .b:disabled{opacity:.45}
+.pgo{min-height:40px;height:auto;padding:8px 12px;line-height:1.35}.pgo.up{background:var(--up);color:var(--panel)}.pgo.down{background:var(--down);color:var(--panel)}.primary:disabled{opacity:.45;cursor:default}
+.pcard{display:grid;gap:8px;margin:12px;padding:12px;background:var(--raise);border-radius:8px}.pcard b{line-height:1.5}.pcard small{font-size:13px;color:var(--mute)}.pcard .primary{justify-self:start}.pcard .b{justify-self:start;padding:0}
+.plist dl div{display:flex;gap:6px;align-items:baseline}.plist li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;padding:8px 12px;border-bottom:1px solid var(--line)}.plist dl{display:flex;flex-wrap:wrap;gap:4px 20px;flex:1}.plist dl div{min-width:64px}.plist dt{font-size:13px;color:var(--mute)}.plist dd{margin:0;white-space:nowrap}
+.pname{display:flex;flex-direction:column;align-items:flex-start;min-width:84px;text-align:left}.pname span{font-size:13px}.pbtns{display:flex;flex-wrap:wrap;gap:4px}.pbtns .b{height:32px;border:1px solid var(--line);border-radius:4px}.psure{display:inline-flex;gap:4px}.psure .bad{color:var(--bad);font-weight:600}
+.pguard{width:100%;max-width:360px;padding:8px 0}.pfills td:nth-child(3),.pfills th:nth-child(3){text-align:left}.pfills tbody tr{cursor:default}.pfills small{white-space:normal;max-width:32ch}
+.pruns article{padding:12px;border-bottom:1px solid var(--line);display:grid;gap:4px}.pruns header{display:flex;gap:10px;align-items:baseline}.pruns header span{color:var(--mute);font-size:13px}.pruns header em{font-style:normal;font-size:13px}.pmoney>.note{max-width:76ch}.pfroze .b{border:1px solid var(--line);border-radius:4px;height:32px;margin-top:6px}
+@container (max-width:760px){.pbody:not(.slim){grid-template-columns:240px minmax(0,1fr)}}

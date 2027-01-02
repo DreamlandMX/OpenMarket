@@ -5,7 +5,7 @@ import { WINDOW } from './elsewhere.ts';
 import { EN, house, houseBack, say } from './words.ts';
 import { plainError } from '../../../../packages/shared/src/words.ts';
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try { res = (init ? undefined : await takeEarly(path)) ?? await fetch(path, { ...init, headers: { ...init?.headers, 'x-om-window': WINDOW } }); } catch { throw new Error('连不上本机服务，请确认 OpenMarket 正在运行'); }
   const body = await res.json().catch(() => null);
@@ -21,6 +21,8 @@ export const getKeys = () => request<Board>('/api/keys');
 export const putKey = (id: string, key: string, secret: string) => request<Board>(`/api/keys/${id}`, send('PUT', { key, secret }));
 export const dropKey = (id: string) => request<Board>(`/api/keys/${id}`, { method: 'DELETE' });
 /** 股票先用哪家，空着是原来的次序 */
+/** 把密钥加密同步到自己的手机 */
+export const shareKeys = (on: boolean) => request<Board>('/api/keys-share', send('PUT', { on }));
 export const firstKey = (id = '') => request<Board>('/api/keys-first', send('POST', { id }));
 export const findStocks = (q: string, signal?: AbortSignal) => request<Instrument[]>(`/api/stocks/find?${query({ q })}`, { ...(signal && { signal }) }).then(all => EN ? all.map(named) : all);
 export const pickStock = (code: string) => request<Instrument>('/api/stocks/pick', send('POST', { code })).then(i => EN ? named(i) : i);

@@ -34,3 +34,6 @@ export * from './events.ts';
 export * from './outside.ts';
 export * from './sync.ts';
 export * from './push.ts';
+export * from './paper.ts';
+export * from './paperstats.ts';
+export * from './journal.ts';

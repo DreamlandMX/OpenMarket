@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { UPDATE_EVERY, type Release, type UpdatePrefs, type UpdateState } from '@om/shared';
+import { UPDATE_EVERY, sayVersion, type Release, type UpdatePrefs, type UpdateState } from '@om/shared';
 import { stamp } from '../lib/dates.ts';
 import { act, HISTORY, useUpdate } from '../lib/update.ts';
 import { EN, say } from '../lib/words.ts';
@@ -9,14 +9,14 @@ import { Icon } from '../ui/Icon.tsx';
 const PARTS = [['new', '新增'], ['fix', '解决的问题'], ['note', '要注意']] as const;
 /** 一版一段，写明加了什么、解决了什么 */
 const Notes = ({ list }: { list: readonly Release[] }) => <div className="relnotes">{list.map(r => <section key={r.version}>
-  <h3>{r.version}<time>{r.date}</time></h3>
+  <h3>{sayVersion(r.version)}<time>{r.date}</time></h3>
   {PARTS.map(([k, name]) => r[k] && <div key={k}><h4>{name}</h4><ul>{r[k].map(l => <li key={l[0]}>{l[EN ? 1 : 0]}</li>)}</ul></div>)}
 </section>)}</div>;
 
 const ERRORS: Record<string, string> = { offline: '没有连上 GitHub，请稍后再试', download: '下载没有完成，请再试一次', checksum: '下载的文件校验不对，没有安装。请再试一次', install: '更新没有装上，还是原来的版本。请再试一次' };
 /** 下一步该点的按钮。没有要点的就不显示 */
 function Go({ s, className = 'primary' }: { s: UpdateState; className?: string }) {
-  if (s.phase === 'found') return <button className={className} onClick={() => act('download')}>更新到 {s.next}</button>;
+  if (s.phase === 'found') return <button className={className} onClick={() => act('download')}>更新到 {sayVersion(s.next!)}</button>;
   if (s.phase === 'downloading') return <span className="updoing" role="status"><i><i style={{ width: `${s.percent ?? 0}%` }} /></i>正在下载 {Math.floor(s.percent ?? 0)}%</span>;
   if (s.phase === 'ready') return <button className={className} title="软件会关闭几秒，装好后自动打开" onClick={() => act('install')}>重启并更新</button>;
   return s.phase === 'installing' ? <span className="updoing" role="status">正在安装，马上会重新打开</span> : null;
@@ -26,10 +26,10 @@ function Go({ s, className = 'primary' }: { s: UpdateState; className?: string }
 export function UpdatePop() {
   const s = useUpdate(), [open, setOpen] = useState(false); if (!s || s.phase !== 'found') return null; const all = (s.notes ?? []).flatMap(r => [...r.new ?? [], ...r.fix ?? []]);
   return <>{s.prefs.pop && !s.later && <aside className="webtip uppop" aria-label="有新版本">
-    <span className="popside"><Icon name="update" /></span><div className="popbody"><header><b>有新版本 {s.next}</b><button className="b ic" aria-label="以后再说" title="以后再说" onClick={() => act('later')}><Icon name="close" /></button></header>
+    <span className="popside"><Icon name="update" /></span><div className="popbody"><header><b>有新版本 {sayVersion(s.next!)}</b><button className="b ic" aria-label="以后再说" title="以后再说" onClick={() => act('later')}><Icon name="close" /></button></header>
     {all.length > 0 && <ul>{all.slice(0, 3).map(l => <li key={l[0]}>{l[EN ? 1 : 0]}</li>)}</ul>}
     <div className="wtgo"><button className="b text" onClick={() => setOpen(true)}>更新了什么</button><button className="b text line" onClick={() => act('later')}>以后再说</button><Go s={s} /></div></div>
-  </aside>}{open && <NotesDialog title={`${s.next} 更新了什么`} list={s.notes ?? []} s={s} onClose={() => setOpen(false)} />}</>;
+  </aside>}{open && <NotesDialog title={`${sayVersion(s.next!)} 更新了什么`} list={s.notes ?? []} s={s} onClose={() => setOpen(false)} />}</>;
 }
 
 /** 底栏上的更新按钮。有新版才出现 */
@@ -37,8 +37,8 @@ export function UpdateBar() {
   const s = useUpdate(), [open, setOpen] = useState(false); if (!s) return null;
   const on = s.phase !== 'idle' && s.phase !== 'checking';
   return <>{on && <span className="upbar"><Go s={s} /><button className="b text" onClick={() => setOpen(true)}>更新了什么</button></span>}
-    {open && on && <NotesDialog title={`${s.next} 更新了什么`} list={s.notes ?? []} s={s} onClose={() => setOpen(false)} />}
-    {!on && s.fresh && <NotesDialog title={`已更新到 ${s.version}`} list={s.notes ?? HISTORY.slice(0, 1)} onClose={() => act('seen')} />}</>;
+    {open && on && <NotesDialog title={`${sayVersion(s.next!)} 更新了什么`} list={s.notes ?? []} s={s} onClose={() => setOpen(false)} />}
+    {!on && s.fresh && <NotesDialog title={`已更新到 ${sayVersion(s.version)}`} list={s.notes ?? HISTORY.slice(0, 1)} onClose={() => act('seen')} />}</>;
 }
 
 function NotesDialog({ title, list, s, onClose }: { title: string; list: readonly Release[]; /** 还没更新时，下面放更新按钮 */ s?: UpdateState; onClose: () => void }) {
@@ -51,10 +51,10 @@ function NotesDialog({ title, list, s, onClose }: { title: string; list: readonl
   </dialog>;
 }
 
-const stageOf = (s: UpdateState) => s.phase === 'found' ? `有新版本 ${s.next}` : s.phase === 'downloading' ? `正在下载 ${s.next}` : s.phase === 'ready' ? `${s.next} 已经下载好` : s.phase === 'installing' ? `正在安装 ${s.next}` : s.phase === 'checking' ? '正在检查' : s.checked ? '已经是最新版' : '还没有检查过';
+const stageOf = (s: UpdateState) => s.phase === 'found' ? `有新版本 ${sayVersion(s.next!)}` : s.phase === 'downloading' ? `正在下载 ${sayVersion(s.next!)}` : s.phase === 'ready' ? `${sayVersion(s.next!)} 已经下载好` : s.phase === 'installing' ? `正在安装 ${sayVersion(s.next!)}` : s.phase === 'checking' ? '正在检查' : s.checked ? '已经是最新版' : '还没有检查过';
 /** 设置里的“更新”一页 */
 export function UpdatePage() {
-  const s = useUpdate(), version = s?.version ?? HISTORY[0]!.version, waiting = s && s.phase !== 'idle' && s.phase !== 'checking';
+  const s = useUpdate(), version = sayVersion(s?.version ?? HISTORY[0]!.version), waiting = s && s.phase !== 'idle' && s.phase !== 'checking';
   return <div className="uppage">
     <div className="upnow"><span className="upmark"><Icon name={s?.phase === 'idle' && !s.error && s.checked ? 'check' : 'update'} /></span>
       <div><b>{s ? stageOf(s) : `OpenMarket ${version}`}</b><small>{s ? <>现在是 {version}{s.checked && !waiting && <>，{stamp(s.checked, false)} 检查过</>}</> : '从源码运行时不能在这里更新'}</small></div>

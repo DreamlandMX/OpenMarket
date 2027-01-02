@@ -21,9 +21,10 @@ export function openMain(base: string, shelf: Shelf, auto: string, hurt: boolean
   const path = nowOf(base, shelf); let store: Store | undefined, rest: Dump | undefined;
   try { store = make(path); const dump = store.dump(); if (!hurt) return { store, path, got: null }; rest = dump; } catch (e) { if (!isBroken(e)) { try { store?.close(); } catch { /* 已经关了 */ } throw e; } console.warn('数据文件坏了', e); }
   try { store?.close(); } catch { /* 坏的也要放开 */ }
-  const to = fresh(base, shelf, now), next = make(to); let from = 0;
-  if (!rest) { const f = new Backups(next, auto).latest(); if (f) { rest = f.data; from = f.at; } } if (rest) next.restore(rest);
-  return { store: next, path: to, got: { at: now, from: rest ? from : null } };
+  const to = fresh(base, shelf, now); let next: Store | undefined, from = 0;
+  try { next = make(to); if (!rest) { const f = new Backups(next, auto).latest(); if (f) { rest = f.data; from = f.at; } } if (rest) next.restore(rest); return { store: next, path: to, got: { at: now, from: rest ? from : null } }; }
+  // 空间满了会停在半路。空的新文件不能留，不然下次打开就用它，原来的内容看不到了
+  catch (e) { try { next?.close(); } catch { /* 没开成 */ } if (shelf.names().includes(to)) shelf.drop(to); throw e; }
 }
 /** 接口的回答像是数据库坏了 */
 export const looksHurt = (status: number, body: unknown) => status >= 500 && typeof body === 'string' && /disk image is malformed|not a database/.test(body);

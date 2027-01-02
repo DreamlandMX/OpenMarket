@@ -277,7 +277,6 @@ export class DrawingLayer {
   /** 选过“以后新画的也这样”的设置 */
   usual(tool: DrawingTool) { return this.#store.options[tool]; }
   /** 能不能直接填价格和时间。手画的点太多 */
-  canPlace(d: Drawing) { return !isFree(d.tool) && !this.fixed(d); }
   /** 设置里填的每个点的价格和时间对不对，规定了位置的点会挪回去。不对时返回原因 */
   #checked(d: Drawing, points: readonly DrawingPoint[]): string | DrawingPoint[] {
     if (points.length !== d.points.length || !points.every(p => Number.isFinite(p.time) && Number.isFinite(p.value))) return '价格或时间没有填完整';

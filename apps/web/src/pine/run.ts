@@ -1,8 +1,10 @@
 import { Indicator } from 'pinets';
 import { backtestOf, isStrategy, ordersOf, overridesOf, settingsOf } from './backtest.ts';
 import { bindInputs, resultOf } from './convert.ts';
+import { followOf } from './follow.ts';
 import { rename } from './names.ts';
 import type { Cut, Info, Packed, Result, Signal } from './result.ts';
+import { Redo } from './request.ts';
 import { Stepper, TooMuch, type Limits } from './step.ts';
 
 export type Fetch = (ticker: string, timeframe: string, from?: number, to?: number) => Promise<{ bars: Packed; info: Info }>;
@@ -20,7 +22,7 @@ const signalsFrom = (c: unknown): Signal[] => (c as { alerts: Raised[] }).alerts
 /** 同一段代码只编译一次，实时更新时直接重算 */
 let last: { source: string; indicator: Indicator } | undefined;
 /** 算得慢的脚本留着上次的状态，下次只算变了的那根 */
-let live: { key: string; bars: Packed; engine: Stepper; context: Awaited<ReturnType<Stepper['run']>>; finish: (all: number, warm?: number) => Result; heavy: boolean } | undefined;
+let live: { key: string; bars: Packed; engine: Stepper; context: Awaited<ReturnType<Stepper['run']>>; finish: (all: number, warm?: number) => Result; heavy: boolean; /** 每次算都有自己的编号，取行情要用这一次的 */ fetch: Fetch } | undefined;
 /** 上次为了按时算完只用了多少根 */
 let cap: { key: string; count: number; /** 别的周期也少取一些 */ brief: boolean; from?: number } | undefined;
 /** 算完以后线程里留下了什么。下次开新线程时，截到哪一根要照旧 */
@@ -29,7 +31,7 @@ export const left = (): { kept: boolean; cut?: Cut } => ({ kept: !!live, ...(cap
 const BUDGET = 30_000;
 /** 回测要么算完要么不给结果，所以多等一会儿 */
 const PATIENT = 80_000;
-const LIMITS: Limits = { budget: BUDGET, slow: 300, step() {}, quick: true };
+const LIMITS: Limits = { budget: BUDGET, slow: 40, step() {}, quick: true };
 
 /** 新行情是不是只改了最后一根、或在后面加了几根。是的话返回和上次对齐的部分 */
 export function follow(old: Packed, now: Packed): Packed | undefined {
@@ -47,8 +49,8 @@ export async function runScript(job: Job, fetchBars: Fetch, limits: Partial<Limi
   live = undefined;
   // 往前补了历史就要从头算。太重的脚本除外：多半算不完，留着已经算好的
   if (kept && next && (kept.heavy || next.length === job.bars.length)) {
-    kept.bars = next; await kept.engine.updateTail(kept.context);
-    const result = kept.finish(job.bars.length / 7, job.warm); live = kept; return result;
+    kept.bars = next; kept.fetch = fetchBars;
+    try { kept.engine.again(); await kept.engine.updateTail(kept.context); const result = kept.finish(job.bars.length / 7, job.warm); live = kept; return result; } catch (e) { if (!(e instanceof Redo || e instanceof TooMuch)) throw e; }
   }
   if (cap?.key !== key && job.cut) { const i = job.cut.from === undefined ? -1 : job.bars.findIndex((v, i) => i % 7 === 0 && v === job.cut!.from); if (i >= 0 || job.cut.from === undefined) cap = { key, count: i < 0 ? Infinity : (job.bars.length - i) / 7, brief: job.cut.brief }; }
   if (cap?.key !== key) cap = undefined;
@@ -78,12 +80,13 @@ async function full(job: Job, key: string, used: Packed, fetchBars: Fetch, limit
     return first;
   };
   // 指标以后可能只更新最后一根，每次成交都重算的策略要退回去重来，都离不开历史
-  const state = { key, bars: used }, whole = !/calc_on_order_fills/.test(job.source);
+  const state = { key, bars: used, fetch: fetchBars }, whole = !/calc_on_order_fills/.test(job.source);
   const engine = new Stepper({
     configure() {},
     async getMarketData(id: string, timeframe: string, _limit?: number, from?: number, to?: number) {
       if (id === ticker && timeframe === job.timeframe && from === undefined) return unpack(state.bars);
       // 只更新最后一根时，从上次的最后一根要起
+      if (ready && (id !== ticker || timeframe !== job.timeframe)) { const r = await state.fetch(id, timeframe, from, to); return unpack(r.bars); }
       if (ready) { let i = state.bars.length - 7; while (i > 0 && state.bars[i]! > from!) i -= 7; return unpack(state.bars.subarray(i)); }
       asked = true;
       try { const r = await load(id, timeframe, from, to); infos.set(id, r.info); return unpack(r.bars); }
@@ -111,12 +114,13 @@ async function full(job: Job, key: string, used: Packed, fetchBars: Fetch, limit
       const i = used - 2, slip = (Number(s!.config.slippage) || 0) * job.info.tick + job.info.tick / 1e3, time = state.bars[i * 7]!;
       orders = ordersOf(result.backtest.deals, engine.waiting, i, state.bars[i * 7 + 2]!, slip).map(o => ({ kind: 'order', title: o.buy ? 'buy' : 'sell', message: o.text, time }));
     }
+    if (limits.follow) { if (type !== 'strategy' || !s) throw new Error('NOT_STRATEGY'); const times = Array.from({ length: used }, (_, i) => state.bars[i * 7]!); result.follow = followOf(s, engine.trades, times, state.bars.at(-2)!, job.source, [...failed, ...engine.lacks, ...(Number.isFinite(engine.since) && engine.since > times[0]! + 864e5 ? ['更小周期的历史不够长'] : [])]); }
     if (result.backtest && engine.since > result.backtest.from + 864e5 && Number.isFinite(engine.since)) result.warnings.unshift(`脚本用到的更小周期只有 ${new Date(engine.since).toISOString().slice(0, 10)} 以后的数据，更早的部分没有信号`);
     result.warnings.unshift(...failed, ...engine.lacks, ...(count < all - warm ? [`计算量很大，只算了最近 ${count.toLocaleString('en-US')} 根 K 线，更早的部分没有画`] : []));
     return Object.assign(result, { first: state.bars[skip * 7]!, count, ...(skip && { skip }), ...(limits.alerts && { alerts: [...signalsFrom(context), ...orders] }) });
   };
   const result = finish(job.bars.length / 7, job.warm), heavy = used.length < job.bars.length || performance.now() - begun > limits.budget / 6;
-  // 要了别的行情的脚本、策略和 varip 变量每次都从头算，保证结果正确
-  if (engine.kept && !asked && type === 'indicator' && !/\bvarip\b/.test(job.source)) { ready = true; live = Object.assign(state, { engine, context, finish, heavy }); }
+  // 取小周期的脚本、有行情没取到的、策略和 varip 变量每次都从头算，保证结果正确
+  if (engine.kept && (!asked || engine.tails && !failed.size) && type === 'indicator' && !/\bvarip\b/.test(job.source)) { ready = true; live = Object.assign(state, { engine, context, finish, heavy }); }
   return result;
 }

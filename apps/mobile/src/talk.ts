@@ -1,5 +1,8 @@
 import type { Asked, Answer } from './node/fastify.ts';
 
+/** 这一条是哪个品种的报价。不是报价返回空。来得很密，只看开头，不整条拆开 */
+export const quoted = (text: string) => /^\{"type":"quote","symbol":"([^"]+)"/.exec(text)?.[1];
+
 /** 上次打开和这次打开之间发生了什么，用来判断重启手机后数据还在不在 */
 export interface Past { launches: number; first: number; last: number | undefined; /** 上次切到后台后就没回来过，多半是被系统关掉了 */ killed: boolean; bars: number }
 export interface Started { sqlite: string; journal: string; ms: number; past: Past }

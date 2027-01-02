@@ -5,7 +5,7 @@ class Child {
   readonly stderr = { on() {} };
   constructor() {
     this.#w = new Worker(new URL('../pine-worker-child.ts', import.meta.url), { type: 'module', name: 'pine-child' });
-    this.#w.onmessage = e => this.#on.get('message')?.(e.data); this.#w.onerror = e => { this.kill(); this.#on.get('error')?.(new Error(e.message || '脚本线程没有启动')); };
+    this.#w.onmessage = e => this.#on.get('message')?.(e.data); this.#w.onerror = e => { this.kill(); this.#on.get('error')?.(new Error(e.message || '脚本线程没有启动')); /* 和 Node 一样说一声没了，不然下次还把脚本交给它，要白等一分钟 */ this.#on.get('exit')?.(); };
   }
   on(what: string, f: On) { this.#on.set(what, f); return this; }
   send(m: unknown) { this.#w.postMessage(m); }

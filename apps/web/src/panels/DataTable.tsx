@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Instrument, SymbolId } from '@om/shared';
 import type { Readout } from '../chart/readout.ts';
 import { added, columnId, csvOf, groupsOf, lengthOf, orderOf, showColumns, TIME, windowOf, type TableSort } from '../chart/table.ts';
@@ -12,19 +12,14 @@ import { day } from '../lib/dates.ts';
 import { Check } from '../ui/Check.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Menu } from '../ui/Menu.tsx';
+import { Grip, useHeight } from '../ui/Grip.tsx';
 
 const HEIGHT = 'om.tableheight', HIDDEN = 'om.tablehidden', ROW = 28;
 const loadHidden = (): string[] => { try { const v = JSON.parse(localStorage.getItem(HIDDEN) ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(-300) : []; } catch { return []; } };
 interface Props { pane: Pane; instrument: Instrument; instruments: Map<SymbolId, Instrument>; engine: ScriptEngine; scripts: EngineState; readout: Readout; onSeek: (time: number) => void; onClose: () => void }
 /** 选中的那张图的数值，一行一根 K 线，最新的在最上面。只画看得见的那些行 */
 export function DataTable({ pane, instrument: i, instruments, engine, scripts, readout, onSeek, onClose }: Props) {
-  const { chart, compare } = useSyncExternalStore(readout.subscribe, readout.state), [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT)) || 300), panel = useRef<HTMLElement>(null);
-  const resize = (v: number) => { const h = Math.round(Math.max(160, Math.min(v, innerHeight * 0.7))); localStorage.setItem(HEIGHT, String(h)); setHeight(h); };
-  const drag = (e: PointerEvent) => {
-    const from = e.clientY, start = panel.current!.offsetHeight, el = e.currentTarget; el.setPointerCapture(e.pointerId);
-    const move = (m: Event) => resize(start + from - (m as globalThis.PointerEvent).clientY), stop = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', stop); el.removeEventListener('pointercancel', stop); };
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', stop); el.addEventListener('pointercancel', stop);
-  };
+  const { chart, compare } = useSyncExternalStore(readout.subscribe, readout.state), size = useHeight(HEIGHT, 300), { height } = size;
   const box = useRef<HTMLDivElement>(null), [top, setTop] = useState(0), bars = chart?.getDataList() ?? [], n = bars.length, key = `${i.id} ${pane.interval} ${pane.type}`;
   const [hidden, setHidden] = useState(loadHidden), [sort, setSort] = useState<TableSort | null>(null), usual = !sort || sort.id === TIME && sort.down;
   const hide = (next: string[]) => { setHidden(next); localStorage.setItem(HIDDEN, JSON.stringify(next.slice(-300))); };
@@ -53,8 +48,8 @@ export function DataTable({ pane, instrument: i, instruments, engine, scripts, r
     const id = columnId(g, c), need = Math.max(8, lengthOf(c.name) + 2, g.columns.length === 1 ? Math.min(18, lengthOf(g.name)) : 0, ...rows.map(r => lengthOf(r.cells[x]!.get(c.key)?.text ?? ''))), w = Math.max(wide.get(id) ?? 0, need * 8 + 20); wide.set(id, w);
     return { ...c, id, x, w, first: !y };
   }));
-  return <section className="pine table" ref={panel} style={{ height }} aria-label="数据表格">
-    <div className="grip" role="separator" aria-orientation="horizontal" aria-label="调整表格高度" aria-valuenow={height} tabIndex={0} onPointerDown={drag} onKeyDown={e => { const d = { ArrowUp: 20, ArrowDown: -20 }[e.key]; if (d) { e.preventDefault(); resize(height + d); } }} />
+  return <section className="pine table" style={{ height }} aria-label="数据表格">
+    <Grip label="调整表格高度" at={size} />
     <div className="ph"><h2>{name}</h2><span className="mute">{n ? `已加载 ${n.toLocaleString('en-US')} 根，把图往左拖会加载更早的` : ''}</span><span className="grow" />
       <Menu label="显示哪几列" width={248} className="ic" trigger={<Icon name="settings" />}>{() => <div className="colpick">
         {all.map((g, x) => { const ids = g.columns.map(c => columnId(g, c)).filter(id => id !== TIME); return <section key={g.key}><h4>{x ? g.name : 'K 线'}</h4>{g.columns.filter(c => columnId(g, c) !== TIME).map(c => { const id = columnId(g, c), off = hidden.includes(id); return <Check key={id} on={!off} name={c.name} onClick={() => hide(off ? hidden.filter(v => v !== id) : [...hidden, id])} />; })}{ids.length > 1 && <div className="item"><button onClick={() => hide(ids.every(id => hidden.includes(id)) ? hidden.filter(v => !ids.includes(v)) : [...new Set([...hidden, ...ids])])}><i className="ckb none" /><span>{ids.every(id => hidden.includes(id)) ? '这一组全显示' : '这一组全不显示'}</span></button></div>}</section>; })}

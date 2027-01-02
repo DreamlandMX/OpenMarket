@@ -67,7 +67,13 @@ export class Bybit implements MarketProvider {
   }
   async allQuotes() { return (await this.#get('tickers', {})).list.flatMap((t: any): [string, Quote][] => { const q = this.#quote(t); return q ? [[t.symbol, q]] : []; }); }
   /** 第一条是完整的，后面只给变了的几项 */
-  subscribeQuote(symbol: string, on: (q: Quote) => void) { let now: any; return this.#stream.subscribe(`tickers.${symbol}`, ({ type, data }) => { if (type === 'snapshot') now = data; else if (now) now = { ...now, ...data }; else return; const q = this.#quote(now); if (q) on(q); }); }
+  subscribeQuote(symbol: string, on: (q: Quote) => void) {
+    // 几个地方一起看时合用一份，后来的马上就有
+    const mine = this.#tickers.get(symbol) ?? { now: undefined, heard: undefined, users: 0 }; this.#tickers.set(symbol, mine); mine.users++; let over = false; const give = () => { const q = over || !mine.now ? undefined : this.#quote(mine.now); if (q) on(q); };
+    if (mine.now) queueMicrotask(give); const stop = this.#stream.subscribe(`tickers.${symbol}`, m => { if (mine.heard !== m.data) { mine.heard = m.data; if (m.type === 'snapshot') mine.now = m.data; else if (mine.now) mine.now = { ...mine.now, ...m.data }; } give(); });
+    return () => { if (over) return; over = true; stop(); if (!--mine.users) this.#tickers.delete(symbol); };
+  }
+  readonly #tickers = new Map<string, { now: any; heard: unknown; users: number }>();
 
   subscribeBook(symbol: string, _step: number, on: (b: Book | null) => void) {
     const book = new OrderBook(), topic = `orderbook.200.${symbol}`, levels = (x: string[][]): Level[] => x.map(l => [+l[0]!, +l[1]!]); let ready = false;

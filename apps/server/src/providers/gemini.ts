@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import { aggregate, intervalMs, OrderBook, type Book, type Candle, type Instrument, type Interval, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
 import { fetchJson, WeightLimiter, type FetchOpts } from './http.ts';
@@ -30,9 +31,9 @@ export class Gemini implements MarketProvider {
     return all.filter(s => /^[A-Z0-9]{2,12}USD$/.test(s.pair) && !odd(s.pair) && +s.price > 0).map((s): Instrument => { const a = s.pair.slice(0, -3), n = digits(+s.price); return { id: `gemini:${s.pair}`, code: `${a}/USD`, name: cnName(a, false), kind: 'crypto-spot', underlying: a, priceTick: 10 ** -n, pricePrecision: n, volumePrecision: 6, session: '24x7' }; });
   }
   earliest(interval: Interval, now: number) { return Math.floor(now / intervalMs(interval) - (KEPT[interval] ?? 300)) * intervalMs(interval); }
-  async getCandles(symbol: string, interval: Interval, [from, to]: Range, opts?: FetchOpts): Promise<Candle[]> { if (!SIZE[interval]) throw new Error(`Gemini 没有 ${interval} 周期`); const ms = intervalMs(interval), start = Math.floor(Date.now() / ms) * ms, load = async (i: Interval) => (await this.#get(`/v2/candles/${symbol.toLowerCase()}/${SIZE[i]}`, opts) as number[][]).map(bar).sort((a, b) => a.time - b.time), last = to > start && interval !== '1m';
+  async getCandles(symbol: string, interval: Interval, [from, to]: Range, opts?: FetchOpts): Promise<Candle[]> { if (!SIZE[interval]) throw new Error(`Gemini 没有 ${interval} 周期`); const ms = intervalMs(interval), start = Math.floor(clock.now() / ms) * ms, load = async (i: Interval) => (await this.#get(`/v2/candles/${symbol.toLowerCase()}/${SIZE[i]}`, opts) as number[][]).map(bar).sort((a, b) => a.time - b.time), last = to > start && interval !== '1m';
     /* 它只给走完的，正在走的那根用一分钟的拼 */ const [all, now] = await Promise.all([load(interval), last ? load('1m') : []]); return [...all.filter(c => c.time < start || !now.length), ...aggregate(now.filter(c => c.time >= start), interval)].filter(c => c.time >= from && c.time < to); }
-  subscribeCandle(symbol: string, interval: Interval, on: (c: Candle) => void) { const ms = intervalMs(interval), b = tradeBar(interval, { trades: f => this.subscribeTrades(symbol, f), seed: async () => (await this.getCandles(symbol, interval, [Math.floor(Date.now() / ms) * ms - ms, Date.now() + ms])).at(-1) }, on); this.#bars.add(b.again); return () => { this.#bars.delete(b.again); b.stop(); }; }
+  subscribeCandle(symbol: string, interval: Interval, on: (c: Candle) => void) { const ms = intervalMs(interval), b = tradeBar(interval, { trades: f => this.subscribeTrades(symbol, f), seed: async () => (await this.getCandles(symbol, interval, [Math.floor(clock.now() / ms) * ms - ms, clock.now() + ms])).at(-1) }, on); this.#bars.add(b.again); return () => { this.#bars.delete(b.again); b.stop(); }; }
   async allQuotes() { return (await this.#get('/v1/pricefeed') as { pair: string; price: string; percentChange24h: string }[]).flatMap((t): [string, Quote][] => +t.price > 0 ? [[t.pair, { last: +t.price, prev: +t.price / (1 + +t.percentChange24h), turnover: NaN }]] : []); }
   /** 先取一份，之后跟着成交走，一分钟再对一次 */
   subscribeQuote(symbol: string, on: (q: Quote) => void) {
@@ -41,7 +42,9 @@ export class Gemini implements MarketProvider {
   }
   subscribeBook(symbol: string, _step: number, on: (b: Book | null) => void) {
     const book = new OrderBook(), topic = `l2 ${symbol}`; let ready = false;
-    return this.#stream.subscribe(topic, m => { if (m.type !== 'l2_updates') return; /* 完整的那份带着最近成交 */ if (m.trades) { book.reset([], []); ready = true; } if (!ready) return; for (const [side, p, n] of m.changes as string[][]) book.set(side === 'buy' ? 'bids' : 'asks', +p!, +n!); if (book.crossed) { ready = false; on(null); this.#stream.refresh(topic); return; } on(book); });
+    const stop = this.#stream.subscribe(topic, m => { if (m.type !== 'l2_updates') return; /* 完整的那份带着最近成交 */ if (m.trades) { book.reset([], []); ready = true; } if (!ready) return; for (const [side, p, n] of m.changes as string[][]) book.set(side === 'buy' ? 'bids' : 'asks', +p!, +n!); if (book.crossed) { ready = false; on(null); this.#stream.refresh(topic); return; } on(book); });
+    // 报价和成交早就订着同一个主题时，完整的那份不会再来，要重新订一次
+    const timer = setInterval(() => { if (!ready) this.#stream.refresh(topic); }, 4000); return () => { clearInterval(timer); stop(); };
   }
   #trade(t: any): Trade { return { id: String(t.event_id ?? t.tid), time: +(t.timestamp ?? t.timestampms), price: +t.price, size: +(t.quantity ?? t.amount), buy: (t.side ?? t.type) === 'buy' }; }
   subscribeTrades(symbol: string, on: (t: Trade[]) => void) { return this.#stream.subscribe(`l2 ${symbol}`, m => { if (m.type === 'trade') on([this.#trade(m)]); }); }

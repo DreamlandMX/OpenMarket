@@ -76,9 +76,9 @@ export const KEY_HOUSES: { id: KeyId; name: string; stock: boolean; pace: 'now' 
 export const houseOf = (id: string | undefined) => KEY_HOUSES.find(h => h.id === id);
 /** 一家的密钥填了没有、用了多少次。密钥本身不在里面 */
 export interface KeyState { id: KeyId; on: boolean; /** 今天用了几次 */ used: number; /** 每分钟能问几次 */ minute: number; /** 每天能问几次。不限的没有 */ daily?: number; /** 什么时候重新算 */ resets: number; /** 现在用不了：密钥不对、这一分钟用满、今天用满、连不上 */ stuck?: 'key' | 'none' | 'minute' | 'day' | 'down'; /** 到什么时候 */ until?: number }
-export interface KeyBoard { keys: KeyState[]; /** 自己选的先用哪家 */ first?: KeyId; /** 股票现在用的是哪家 */ using?: KeyId }
+export interface KeyBoard { keys: KeyState[]; /** 自己选的先用哪家 */ first?: KeyId; /** 股票现在用的是哪家 */ using?: KeyId; /** 密钥加密同步到手机 */ share?: boolean; /** 这台开着同步 */ synced?: boolean }
 
-export const SHARED = ['page', 'drawings', 'scripts', 'watchlists', 'flags', 'notes', 'templates', 'outside', 'econ-remind', 'instruments', 'update', 'sync', 'me', 'all'] as const;
+export const SHARED = ['page', 'drawings', 'scripts', 'watchlists', 'flags', 'notes', 'templates', 'outside', 'econ-remind', 'instruments', 'update', 'sync', 'me', 'paper', 'journal', 'all'] as const;
 export type Shared = typeof SHARED[number];
 export type ServerMessage =
   /** book 是 null 表示正在重新同步 */

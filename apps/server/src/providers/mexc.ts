@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import { intervalMs, isValidCandle, OrderBook, type Book, type Candle, type Instrument, type Interval, type Level, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
 import { Sizes } from './sizes.ts';
@@ -23,7 +24,7 @@ export class Mexc implements MarketProvider {
   /** 数量按张算，一张是多少 */
   readonly #size = new Sizes('MEXC', () => this.listInstruments()); readonly #now: () => number;
 
-  constructor(rest = 'https://contract.mexc.com/api/v1/contract', ws = 'wss://contract.mexc.com/edge', now: () => number = Date.now) {
+  constructor(rest = 'https://contract.mexc.com/api/v1/contract', ws = 'wss://contract.mexc.com/edge', now: () => number = clock.now) {
     this.#rest = rest; this.#now = now;
     this.#stream = new LazyStream({
       url: ws, ping: '{"method":"ping"}',

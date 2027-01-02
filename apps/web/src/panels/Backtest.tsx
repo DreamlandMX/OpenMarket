@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { scriptName, type Script } from '@om/shared';
 import { allWhole, showDay, stamp } from '../lib/dates.ts';
 import { termOf } from '../lib/terms.ts';
@@ -9,27 +9,22 @@ import { amount, money } from '../pine/paint.ts';
 import type { Backtest, Deal } from '../pine/result.ts';
 import { Trials } from './Trials.tsx';
 import { Icon } from '../ui/Icon.tsx';
+import { Grip, useHeight } from '../ui/Grip.tsx';
 
 const HEIGHT = 'om.testheight', TAB = 'om.testtab', PAGE = 200;
 const percent = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fixed(Math.abs(v), 2)}%`;
 const plain = (v: number) => money(v).replace(/^[+−]/, '');
 
 type Tab = 'sum' | 'list' | 'try';
-interface Props { engine: ScriptEngine; id: string; /** 图上的全部策略 */ all: Script[]; digits: number; /** 图上是比值 */ ratio: boolean; onPick: (id: string) => void; onInputs: (id: string) => void; onSeek: (time: number) => void; onClose: () => void }
-export function BacktestPanel({ engine, id, all, digits, ratio, onPick, onInputs, onSeek, onClose }: Props) {
+interface Props { engine: ScriptEngine; id: string; /** 图上的全部策略 */ all: Script[]; digits: number; /** 图上是比值 */ ratio: boolean; onPick: (id: string) => void; /** 用模拟账户跑这个策略 */ onPaper?: (id: string) => void; onInputs: (id: string) => void; onSeek: (time: number) => void; onClose: () => void }
+export function BacktestPanel({ engine, id, all, digits, ratio, onPick, onPaper, onInputs, onSeek, onClose }: Props) {
   const { runs, deals, paused } = useSyncExternalStore(engine.subscribe, engine.state), run = runs[id], test = run?.result?.backtest; useHold(engine, [id]);
-  const [tab, setTab] = useState<Tab>(() => { const t = localStorage.getItem(TAB); return t === 'list' || t === 'try' ? t : 'sum'; }), [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT)) || 340), panel = useRef<HTMLElement>(null);
+  const [tab, setTab] = useState<Tab>(() => { const t = localStorage.getItem(TAB); return t === 'list' || t === 'try' ? t : 'sum'; }), size = useHeight(HEIGHT, 340), { height } = size;
   const [said, setSaid] = useState(''), bet = test && tinyBet(test), script = all.find(s => s.id === id), pick = (t: Tab) => { localStorage.setItem(TAB, t); setTab(t); };
   // 换了参数重新算的那一会儿，试过的结果还要留着
   const kept = useRef<typeof run>(undefined); if (test) kept.current = run;
-  const resize = (v: number) => { const h = Math.round(Math.max(160, Math.min(v, innerHeight * 0.7))); localStorage.setItem(HEIGHT, String(h)); setHeight(h); };
-  const drag = (e: PointerEvent) => {
-    const from = e.clientY, start = panel.current!.offsetHeight, el = e.currentTarget; el.setPointerCapture(e.pointerId);
-    const move = (m: Event) => resize(start + from - (m as globalThis.PointerEvent).clientY), stop = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', stop); el.removeEventListener('pointercancel', stop); };
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', stop); el.addEventListener('pointercancel', stop);
-  };
-  return <section className="pine test" ref={panel} style={{ height }} aria-label="策略回测">
-    <div className="grip" role="separator" aria-orientation="horizontal" aria-label="调整回测面板高度" aria-valuenow={height} tabIndex={0} onPointerDown={drag} onKeyDown={e => { const d = { ArrowUp: 20, ArrowDown: -20 }[e.key]; if (d) { e.preventDefault(); resize(height + d); } }} />
+  return <section className="pine test" style={{ height }} aria-label="策略回测">
+    <Grip label="调整回测面板高度" at={size} />
     <div className="ph">
       {all.length > 1 ? <select className="which" aria-label="选择策略" value={id} onChange={e => onPick(e.target.value)}>{all.map(s => <option key={s.id} value={s.id}>{scriptName(s.source)}</option>)}</select> : <h2>{scriptName(all[0]!.source)}</h2>}
       <button className={`b ${tab === 'sum' ? 'on' : ''}`} aria-pressed={tab === 'sum'} onClick={() => pick('sum')}>概览</button>
@@ -37,6 +32,7 @@ export function BacktestPanel({ engine, id, all, digits, ratio, onPick, onInputs
       <button className={`b ${tab === 'try' ? 'on' : ''}`} aria-pressed={tab === 'try'} title="自动试多组参数，列出来比较" onClick={() => pick('try')}>试参数</button>
       <span className="grow" />
       <label className="tick"><input type="checkbox" checked={deals} onChange={e => { localStorage.setItem('om.deals', e.target.checked ? 'on' : 'off'); engine.deals(e.target.checked); }} />图上显示买卖点</label>
+      {onPaper && !ratio && <button className="b text" title="用虚拟的钱按真实行情自动跟单" onClick={() => onPaper(id)}><Icon name="play" />用模拟账户跑</button>}
       <button className="b text" onClick={() => onInputs(id)}><Icon name="settings" />参数</button>
       <button className="b ic" aria-label="关闭回测面板" title="关闭回测面板" onClick={onClose}><Icon name="close" /></button>
     </div>

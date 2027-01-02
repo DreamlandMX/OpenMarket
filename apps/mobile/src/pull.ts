@@ -2,7 +2,7 @@
 const EASE = 'cubic-bezier(.32,.72,0,1)', FAR = 110, QUICK = 0.5;
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 /** 这些地方自己要用手指拖 */
-const OWN = 'input,textarea,select,canvas,[role=slider],.ph-grip,.ph-rule,.ph-drum,.mshell,.slider,.ph-own';
+const OWN = 'input,textarea,select,canvas,[role=slider],.ph-grip,.ph-rule,.ph-drum,.mshell,.slider,.ph-own,.t-pop';
 
 /** 松手时该不该关：拖得够远，或者往下甩得够快 */
 export const shuts = (far: number, speed: number) => far > FAR || far > 24 && speed > QUICK;

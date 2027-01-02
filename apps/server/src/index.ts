@@ -48,6 +48,10 @@ import { Outside } from './alerts/outside.ts';
 import { Feeds } from './sync/feeds.ts';
 import { Pusher } from './sync/push.ts';
 import { Sync } from './sync/sync.ts';
+import { machineId, PaperStore } from './paper/book.ts';
+import { PaperDesk } from './paper/desk.ts';
+import { followZones, isZones, journalText, ZONES_KEY, type ZoneSpan } from '@om/shared';
+import { PaperRelay } from './paper/relay.ts';
 
 stampLogs();
 // 没料到的错写清楚再退出，软件外壳会重新启动它
@@ -75,8 +79,16 @@ const payouts = new PayoutFeed(join(DATA, 'payouts')), econ = new Econ(join(DATA
 const tell = desktop(), alerts = new Alerts(store, market, /* 通知跟着界面的语言 */ n => tell({ ...n, title: words(n.title), text: words(n.text) }), new ScriptRunner(market, shares), clock.now, speaker(player(() => store.volume())));
 // 软件外壳启动的才有这条通道
 const updates = new Updates(m => process.send?.(m)); process.on('message', m => { updates.hear(m); net.hear(m); });
-const images = new Images(join(dirname(db), 'images')), pusher = new Pusher(store, { words: (s, lang) => lang === 'en' ? sayLines(en, s) : spanWords(s), changed: () => sync.touch() }), sync: Sync = new Sync({ store, kind: 'pc', alerts, has: s => market.has(s), extra: () => pusher.heard(), ready: () => pusher.ready() }, { images, backup: () => backups.save() });
-const app = await buildApp(market, store, WEB, alerts, new Icons(env.OM_ICONS ?? join(DATA, 'icons')), companies, backups, images, { scripts, payouts, ipos: new Ipos(join(DATA, 'ipo.json')), econ, rates: new Rates(), outside, words, disk: new Disk(store, market, dirname(db)), updates, sync, pusher, net, stocks, keys, recovered: { get: () => readRecovered(dirname(db)), drop: () => dropRecovered(dirname(db)) }, broken: e => { if (!isBroken(e)) return; markHurt(db); /* 外壳会重新启动它，启动时就换好了 */ if (env.OM_PARENT) setTimeout(() => process.exit(1), 300); } });
+// 模拟交易。账本单独一个文件，恢复备份时不会跟着倒退；跑策略用自己的一份，不和提醒抢
+const machine = machineId(), ledger = new PaperStore(join(dirname(db), 'paper.db'), machine, clock.now());
+// 一天按哪里的时间算，日记和每日限额共用。第一次就用这台电脑的时区；账本里也留一份，主数据坏了还照原来的
+if (!store.zones()) store.setJournal(ZONES_KEY, ledger.zones() ?? journalText([{ zone: Intl.DateTimeFormat().resolvedOptions().timeZone, from: 0 }]));
+const own = (): ZoneSpan[] | undefined => { try { const v: unknown = JSON.parse(ledger.zones() ?? ''); return isZones(v) ? v : undefined; } catch { return undefined; } };
+let kept: string | undefined, used: readonly ZoneSpan[] = own() ?? [{ zone: 'UTC', from: 0 }];
+const zones = () => { const text = store.journal().get(ZONES_KEY); if (text && text !== kept) { kept = text; const want = store.zones(), mine = own(); if (want) { used = mine ? followZones(mine, want, clock.now()) : want; try { ledger.setZones(journalText(used)); } catch (e) { console.warn('时区没有存进账本', (e as Error).message); } } } return used; };
+const desk = new PaperDesk({ store: ledger, market, runner: new ScriptRunner(market, shares), scripts: () => store.scripts(), now: clock.now, zones, splits: async s => { const i = market.instrument(s); return i ? (await payouts.get(i, true))?.splits ?? [] : []; }, tell: n => { void alerts.announce(n.title, n.text); pusher.send({ ...n, time: Date.now() }); outside.send({ title: words(n.title), text: words(n.text), time: Date.now() }, false); } }), paper = new PaperRelay({ desk, store: ledger, machine: machine ?? 'unknown', now: clock.now, changed: () => sync.touch() });
+const images = new Images(join(dirname(db), 'images')), pusher = new Pusher(store, { words: (s, lang) => lang === 'en' ? sayLines(en, s) : spanWords(s), changed: () => sync.touch() }), sync: Sync = new Sync({ store, kind: 'pc', alerts, keys, paper: machine ? paper : undefined, has: s => market.has(s), extra: got => { if (got.some(k => k.startsWith('stk:'))) void market.relist('us').catch(() => {}); if (got.some(k => !k.startsWith('stk:'))) pusher.heard(); }, ready: () => pusher.ready() }, { images, backup: () => backups.save() });
+const app = await buildApp(market, store, WEB, alerts, new Icons(env.OM_ICONS ?? join(DATA, 'icons')), companies, backups, images, { scripts, payouts, ipos: new Ipos(join(DATA, 'ipo.json')), econ, rates: new Rates(), outside, words, disk: new Disk(store, market, dirname(db)), updates, sync, pusher, paper: desk, net, stocks, keys, recovered: { get: () => readRecovered(dirname(db)), drop: () => dropRecovered(dirname(db)) }, broken: e => { if (!isBroken(e)) return; markHurt(db); /* 外壳会重新启动它，启动时就换好了 */ if (env.OM_PARENT) setTimeout(() => process.exit(1), 300); } });
 const feeds = new Feeds(store, { phone: () => sync.phone, instrument: id => market.instrument(id), changed: () => sync.touch(), ask: async (method, url, body) => { const r = await app.inject({ method, url, headers: { host: `127.0.0.1:${port}` }, ...(body !== undefined && { payload: body as object }) }); if (r.statusCode !== 200) throw new Error(String(r.statusCode)); return r.json(); } });
 /** 自选里的美股，预计公布财报的前一天说一声。每家每次只说一回 */
 const dues = async () => {
@@ -93,11 +105,11 @@ try { await app.listen({ host: '127.0.0.1', port }); } catch (e) {
   console.error((e as NodeJS.ErrnoException).code === 'EADDRINUSE' ? `端口 ${port} 已被占用，OpenMarket 可能已经在运行：http://127.0.0.1:${port}` : e);
   process.exit(1);
 }
-await caps.start(); market.start(); backups.start(); sync.start(); feeds.start();
+await caps.start(); market.start(); backups.start(); sync.start(); feeds.start(); void desk.start().catch(e => console.error('模拟交易没有启动', e));
 void alerts.start().catch(e => console.error('提醒没有启动', e));
 console.log(`OpenMarket 已启动：http://127.0.0.1:${port}`);
 
-const stop = async () => { sync.close(); feeds.stop(); pusher.stop(); alerts.stop(); econ.stop(); outside.stop(); scripts.stop(); caps.stop(); market.stop(); await app.close(); backups.stop(); store.close(); process.exit(0); };
+const stop = async () => { sync.close(); desk.stop(); feeds.stop(); pusher.stop(); alerts.stop(); econ.stop(); outside.stop(); scripts.stop(); caps.stop(); market.stop(); await app.close(); backups.stop(); store.close(); process.exit(0); };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 // 从软件外壳启动的，外壳一关这里也收尾退出

@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import type { Candle, FeedStatus, Instrument, Interval, Quote, Range } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
 
@@ -16,7 +17,7 @@ export class Cboe implements MarketProvider {
   missing: readonly Interval[] = ['3d', '1w', '1M'];
   readonly #url: string; readonly #now: () => number; readonly #given: (() => Candle[]) | undefined; #status: FeedStatus = 'live'; readonly #told: ((s: FeedStatus) => void)[] = [];
   #got?: { at: number; bars: Promise<Candle[]> } | undefined;
-  constructor(url = 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv', now: () => number = Date.now, /** 不自己去取，用别处给的 */ given?: () => Candle[]) { this.#given = given; this.#url = url; this.#now = now; }
+  constructor(url = 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv', now: () => number = clock.now, /** 不自己去取，用别处给的 */ given?: () => Candle[]) { this.#given = given; this.#url = url; this.#now = now; }
 
   #set(s: FeedStatus) { if (s !== this.#status) { this.#status = s; this.#told.forEach(f => f(s)); } }
   #bars(): Promise<Candle[]> {

@@ -7,7 +7,6 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { baseOf, INTERVALS, intervalOf, MAX_SPAN, sortIntervals, type Instrument, type Interval, type Unit } from '@om/shared';
 import { Icon, Star } from '../ui/Icon.tsx';
 import { Menu } from '../ui/Menu.tsx';
-import type { DrawingLayer } from '../chart/drawings.ts';
 import type { TabTools } from './TabBar.tsx';
 import { LayoutMenu } from './LayoutMenu.tsx';
 

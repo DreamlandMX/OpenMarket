@@ -1,5 +1,5 @@
 /* 电脑版的页面用 fetch、WebSocket 和 /api 开头的图片找后台。手机上后台就在旁边的线程里，这里把三样都接过去。必须在电脑版的代码之前加载 */
-import type { Ask, Beat, Calls, Tell } from './talk.ts';
+import { quoted, type Ask, type Beat, type Calls, type Tell } from './talk.ts';
 import { guarded } from './pine.ts';
 import { APK, shell } from './apk.ts';
 
@@ -9,7 +9,7 @@ export const hooks: { broken: (why: string) => void; note: (n: Extract<Tell, { n
 /** 每个品种最后一次收到报价的时间，检查用 */
 export const beats = new Map<string, number>();
 worker.onmessage = ({ data: m }: MessageEvent<Tell>) => {
-  if ('line' in m) { const q = /^\{"type":"quote","symbol":"([^"]+)"/.exec(m.text); if (q) beats.set(q[1]!, performance.now()); /* 名单刚变，路上那份是旧的 */ if (/^\{"type":"changed","what":"(instruments|all)"/.test(m.text)) same.clear(); lines.get(m.line)?.hear(m.text); return; }
+  if ('line' in m) { const q = quoted(m.text); if (q) beats.set(q, performance.now()); /* 名单刚变，路上那份是旧的 */ if (/^\{"type":"changed","what":"(instruments|all)"/.test(m.text)) same.clear(); lines.get(m.line)?.hear(m.text); return; }
   if (APK && 'far' in m) { if ('drop' in m) { void shell('cut', { id: String(m.far) }); return; } shell('get', { ...m.ask, id: String(m.far) }).then(got => post({ far: m.far, got }), e => post({ far: m.far, error: String((e as { code?: string })?.code ?? (e as Error)?.message ?? e) })); return; }
   if ('beat' in m) return hooks.beat(m.beat); if ('far' in m) return;
   if ('hurt' in m) return hooks.hurt();
@@ -68,7 +68,7 @@ async function pictureOf(url: string): Promise<string> {
 }
 const put = Element.prototype.setAttribute, own = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
 function point(i: HTMLImageElement, url: string) {
-  i.dataset.from = url; let p = found.get(url); if (!p) found.set(url, p = pictureOf(url).catch(() => NONE)); void p.then(to => { if (i.dataset.from !== url) return; i.crossOrigin = OPEN.has(to) ? 'anonymous' : null; own.set!.call(i, to); });
+  i.dataset.from = url; let p = found.get(url); if (!p) { const got = p = pictureOf(url).catch(() => NONE); found.set(url, got); /* 没取到的过一会再试：可能刚才没有网，或者画线先同步过来、图片还在路上 */ void got.then(to => { if (to === NONE) setTimeout(() => { if (found.get(url) === got) found.delete(url); }, 30_000); }); } void p.then(to => { if (i.dataset.from !== url) return; i.crossOrigin = OPEN.has(to) ? 'anonymous' : null; own.set!.call(i, to); });
 }
 HTMLImageElement.prototype.setAttribute = function (name: string, v: string) { if (name === 'src' && v.startsWith('/api/')) point(this, v); else put.call(this, name, v); };
 Object.defineProperty(HTMLImageElement.prototype, 'src', { ...own, set(this: HTMLImageElement, v: string) { if (v.startsWith('/api/')) point(this, v); else own.set!.call(this, v); } });

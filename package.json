@@ -15,7 +15,7 @@
     "typecheck": "tsc -p packages/shared && tsc -p apps/server && tsc -p apps/web",
     "test": "vitest run",
     "app": "node apps/desktop/build.mjs && electron apps/desktop",
-    "installer": "node apps/desktop/build.mjs && electron-builder --projectDir apps/desktop --publish never"
+    "installer": "node apps/desktop/build.mjs && node apps/desktop/pack.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

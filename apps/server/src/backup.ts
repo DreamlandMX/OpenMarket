@@ -14,7 +14,7 @@ const isJson = (v: unknown) => { try { return typeof v === 'string' && typeof JS
 /** 从文件里来的可能是别的东西，或者只剩一半，一行一行看过才用 */
 export function isFile(v: unknown): v is File {
   const f = v as File | null, d = f?.data as unknown as Record<string, unknown> | undefined; if (f?.app !== 'openmarket' || !Number.isFinite(f.at) || !d || typeof d !== 'object' || d.page !== null && !isPageSettings(d.page)) return false;
-  return Object.entries(ROWS).every(([k, [words, json]]) => Array.isArray(d[k]) && (d[k] as Record<string, unknown>[]).every(r => !!r && typeof r === 'object' && words.every(w => typeof r[w] === 'string') && json.every(j => isJson(r[j])) && (k !== 'events' || Number.isSafeInteger(r.id)))) && !!(d.watchlists as unknown[]).length;
+  return Object.entries(ROWS).every(([k, [words, json]]) => Array.isArray(d[k]) && (d[k] as Record<string, unknown>[]).every(r => !!r && typeof r === 'object' && words.every(w => typeof r[w] === 'string') && json.every(j => isJson(r[j])) && (k !== 'events' || Number.isSafeInteger(r.id)))) && !!(d.watchlists as unknown[]).length && /* 0.2.9.3 才有的，以前的备份没有 */ (d.journal === undefined || Array.isArray(d.journal) && (d.journal as Record<string, unknown>[]).every(r => !!r && typeof r === 'object' && typeof r.key === 'string' && isJson(r.body)));
 }
 
 /** 每天自动存一份画线、脚本、自选、提醒、布局和页面设置。当天有改动时每小时更新当天那一份，另外最近 24 次有改动的每小时各留一份 */
@@ -28,7 +28,7 @@ export class Backups {
   save(): string {
     try {
       const id = `day-${dayOf(this.#now())}`, data = this.#store.dump(), text = JSON.stringify(data); if (this.#last === id + text) return '';
-      this.#write(id, data); const hours = this.#ids().filter(i => i.startsWith('hour-')).sort(), last = hours.at(-1); if (!last || this.#now() - Number(last.slice(5)) >= EVERY * 0.9) { this.#write(`hour-${this.#now()}`, data); this.#trim('hour-', HOURS); }
+      this.#write(id, data); const hours = this.#ids().filter(i => i.startsWith('hour-')).sort(), /* 时间调到过以后的，那时存的不算 */ last = hours.findLast(i => Number(i.slice(5)) <= this.#now() + EVERY); if (!last || this.#now() - Number(last.slice(5)) >= EVERY * 0.9) { this.#write(`hour-${this.#now()}`, data); this.#trim('hour-', HOURS); }
       this.#last = id + text; this.#trim('day-', DAYS); return this.#error = '';
     } catch (e) { return this.#error = (e as Error).message; }
   }
@@ -42,7 +42,7 @@ export class Backups {
     const f = isBackupId(id) ? this.#read(id) : undefined; if (!f) throw Object.assign(new Error('这份备份打不开或者已经没有了'), { statusCode: 404 }); return this.#use(f);
   }
   /** 最近的一份，数据文件坏了时用 */
-  latest(): File | undefined { return this.#ids().flatMap(id => this.#read(id) ?? []).sort((a, b) => b.at - a.at)[0]; }
+  latest(): File | undefined { const soon = this.#now() + EVERY; return this.#ids().flatMap(id => this.#read(id) ?? []).sort((a, b) => Number(a.at > soon) - Number(b.at > soon) || b.at - a.at)[0]; }
   /** 现在的全部内容，存成文件带走。密码、令牌和同步的密钥本来就不在里面 */
   file(): File { return { app: 'openmarket', at: this.#now(), data: this.#store.dump() }; }
   /** 换成从文件里读来的 */

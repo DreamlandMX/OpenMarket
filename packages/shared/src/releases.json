@@ -1,5 +1,44 @@
 [
   {
+    "version": "0.2.904",
+    "date": "2027-01-01",
+    "new": [
+      ["图上放着脚本时更省电：新行情来了只重算最后一根 K 线，画面和指标合在一起更新。指标的数字和以前一样", "Charts with scripts use less power: a new price only recalculates the last bar, and the chart and its indicators update together. Indicator values are the same as before"],
+      ["两台设备同时改同一天的日记，两边写的都会留下，不再丢字", "When two devices edit the same day in the journal, both edits are kept and no text is lost"],
+      ["模拟交易更稳：电脑睡着、断网或者重开以后，补算不会漏掉或重复成交；股票拆股时，持仓、挂单和盈亏会跟着换算", "Paper trading is more reliable: after sleep, a lost connection or a restart, catching up no longer misses or repeats fills. When a stock splits, positions, orders and profit are adjusted"],
+      ["数据文件坏了或者磁盘满了的时候，先保住原来的内容，再告诉你怎么办", "If a data file is damaged or the disk is full, your existing content is kept first and you are told what to do"],
+      ["修好快速换品种、撤销、两个窗口同时写草稿、中文输入法按回车等二十几处小错", "Fixed more than twenty small errors, including fast symbol switching, undo, drafts open in two windows, and pressing Enter with a Chinese keyboard"]
+    ]
+  },
+  {
+    "version": "0.2.903",
+    "date": "2027-01-01",
+    "new": [
+      ["下单搬到图右边：上面点卖出或买入，能选市价、限价、触发单，也能按数量、金额或者最多亏多少来填。图左上角有卖出和买入按钮，在图表设置里能关", "The order panel is now on the right of the chart: pick Sell or Buy, then market, limit or trigger, and size by quantity, amount or how much you would lose at the stop. Sell and Buy buttons sit at the top left of the chart; turn them off in chart settings"],
+      ["模拟账户可以开好几个，随时切换。图下面有仓位、挂单、委托记录、余额记录、操作日志、每笔交易、分析和策略，每条都有日期和时间，能存成表格", "You can keep several paper accounts and switch between them. Below the chart: positions, orders, order history, balance history, activity log, trades, analytics and strategies, each with its date and time, and you can save them as a spreadsheet"],
+      ["反方向下单会先平掉手里的，多出来的再反手。图上的止损止盈线可以直接拖，点叉平仓或撤单，都要再确认一次", "An order in the opposite direction closes what you hold first, then reverses with the rest. Drag stop and target lines on the chart, or click the cross to close or cancel; each asks you to confirm"],
+      ["每日限额：能设一天最多亏多少、最大回撤、最多几笔、最多连亏几次，到了当天就不能再开新仓，平仓照常", "Daily limits: set the most you can lose, the largest drawdown, the number of trades or losses in a row. Once one is reached you can't open new positions that day, and closing still works"],
+      ["交易日记：每天写计划和复盘，记心情和睡眠，按日历看哪天赚哪天亏，给每笔交易加标签、评分、笔记和图片。文字在电脑和手机之间加密同步，图片只留在放图的那台设备上", "Trading journal: write a plan and review each day, log mood and sleep, see winning and losing days on a calendar, and add labels, scores, notes and pictures to each trade. Text syncs encrypted between computer and phone; pictures stay on the device where you added them"]
+    ]
+  },
+  {
+    "version": "0.2.902",
+    "date": "2027-01-01",
+    "new": [
+      ["模拟交易：用虚拟的钱按真实行情买卖，有市价单、限价单、止损和止盈，也能按预计亏多少来算数量。电脑上点底栏的“模拟交易”，手机在“分析中心”里", "Paper trading: buy and sell with virtual money at live prices, with market and limit orders, stop loss and take profit, and sizing by how much you would lose at the stop. On the computer, open it from the bottom bar. On the phone, it is in the Analysis hub"],
+      ["Pine 策略可以在模拟账户里自动跟单，最多同时跑两个。在“策略回测”里点“用模拟账户跑”", "Pine strategies can trade automatically in a paper account, up to two at once. Choose Run on paper in the strategy tester"],
+      ["和电脑配对以后，手机上也能看模拟账户、下单和平仓，由电脑来成交。两边都要更新", "After pairing, your phone can view the paper account, place orders and close positions, and the computer fills them. Update both"]
+    ]
+  },
+  {
+    "version": "0.2.901",
+    "date": "2027-01-01",
+    "new": [
+      ["电脑上填的数据密钥可以加密同步到手机，手机自己也能看美股正股、期货和外汇，电脑关着也行。在电脑的“数据密钥”里打开“同步到我的手机”，默认是关的", "Data keys entered on the computer can sync to your phone, encrypted, so the phone can show US stocks, futures and forex even when the computer is off. Turn on Sync to my phone under Data keys on the computer. It is off by default"],
+      ["看过的美股在电脑和手机上都认得，放进自选后两边都能看", "US stocks you have opened are recognized on both the computer and the phone, so watchlists show them on both"]
+    ]
+  },
+  {
     "version": "0.2.9",
     "date": "2027-01-01",
     "new": [

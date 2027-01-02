@@ -1,36 +1,29 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { MAX_SOURCE, scriptName, type Script } from '@om/shared';
 import { useHold, type ScriptEngine } from '../pine/engine.ts';
 import { SAMPLES } from '../pine/samples.ts';
 import { explain } from '../pine/messages.ts';
 import { isAlien, isOld, modernize, versionOf } from '../pine/modernize.ts';
 import { hints, inks } from '../pine/paintCode.ts';
+import { loadDrafts, saveDrafts } from '../lib/drafts.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Menu } from '../ui/Menu.tsx';
+import { Grip } from '../ui/Grip.tsx';
 
-const KEY = 'om.pine', NEW = 'new', LINE = 20;
-interface Saved { height: number; /** 还没运行或保存的修改，键是脚本编号 */ drafts: Record<string, string> }
-function load(): Saved {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { height: Number(v.height) || 300, drafts: Object.fromEntries(Object.entries(v.drafts ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string')) };
-  } catch { return { height: 300, drafts: {} }; }
-}
-/** 脚本删掉以后，没保存的修改也不留 */
-export function forget(id: string): void { const s = load(); if (id in s.drafts) { delete s.drafts[id]; localStorage.setItem(KEY, JSON.stringify(s)); } }
-
+const NEW = 'new', LINE = 20;
 interface Props { engine: ScriptEngine; /** 正在编辑的脚本，null 是还没保存过的新脚本 */ current: string | null; onCurrent: (id: string | null) => void; onInputs: (id: string) => void; /** 从图上拿掉，forever 是整个删掉 */ onDrop: (id: string, forever?: boolean) => void; /** 看策略的回测结果 */ onTest: (id: string) => void; /** 用这份脚本筛自选表 */ onScreen: (s: Script) => void; onClose: () => void }
 export function PineEditor({ engine, current, onCurrent, onInputs, onDrop, onTest, onScreen, onClose }: Props) {
   const { scripts, runs, ready } = useSyncExternalStore(engine.subscribe, engine.state);
-  const [saved, setSaved] = useState(load), [message, setMessage] = useState(''), [sure, setSure] = useState(false);
-  const area = useRef<HTMLTextAreaElement>(null), gutter = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null);
+  const [saved, setSaved] = useState(loadDrafts), [message, setMessage] = useState(''), [sure, setSure] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null), gutter = useRef<HTMLDivElement>(null);
   const script = scripts.find(s => s.id === current), id = script?.id ?? NEW, run = script?.on ? runs[script.id] : undefined; useHold(engine, script ? [script.id] : []);
   const text = saved.drafts[id] ?? script?.source ?? '', dirty = text !== (script?.source ?? ''), lines = text.split('\n').length, badLine = !dirty ? run?.error?.line : undefined, coded = useMemo(() => text.length > 60_000 ? null : inks(text), [text]), [tips, setTips] = useState<{ from: number; list: string[]; pick: number; x: number; y: number } | null>(null), veil = useRef<HTMLPreElement>(null);
 
   // 打字时不必每个字都写盘
   const latest = useRef(saved); latest.current = saved;
-  useEffect(() => { const t = setTimeout(() => localStorage.setItem(KEY, JSON.stringify(saved)), 300); return () => clearTimeout(t); }, [saved]);
-  useEffect(() => { const save = () => localStorage.setItem(KEY, JSON.stringify(latest.current)); addEventListener('pagehide', save); return () => { removeEventListener('pagehide', save); save(); }; }, []);
+  const written = useRef(saved), store = useRef(() => { written.current = saveDrafts(latest.current, written.current); });
+  useEffect(() => { const t = setTimeout(store.current, 300); return () => clearTimeout(t); }, [saved]);
+  useEffect(() => { const save = store.current; addEventListener('pagehide', save); return () => { removeEventListener('pagehide', save); save(); }; }, []);
   useEffect(() => { setMessage(''); setFailed(null); setSure(false); if (area.current) { area.current.scrollTop = 0; area.current.scrollLeft = 0; area.current.focus({ preventScroll: true }); } }, [id]);
   const sync = () => { if (gutter.current && area.current) gutter.current.style.transform = `translateY(${-area.current.scrollTop}px)`; if (veil.current && area.current) veil.current.style.transform = `translate(${-area.current.scrollLeft}px,${-area.current.scrollTop}px)`; };
   /** 打字时在光标下面列出能补成什么 */
@@ -100,16 +93,10 @@ export function PineEditor({ engine, current, onCurrent, onInputs, onDrop, onTes
     t.focus(); t.setSelectionRange(at, at + (all[n - 1]?.length ?? 0)); t.scrollTop = Math.max(0, (n - 4) * LINE);
   };
 
-  const resize = (height: number) => setSaved(s => ({ ...s, height: Math.round(Math.max(160, Math.min(height, innerHeight * 0.7))) }));
-  const drag = (e: PointerEvent) => {
-    const from = e.clientY, height = panel.current!.offsetHeight, el = e.currentTarget; el.setPointerCapture(e.pointerId);
-    const move = (m: Event) => resize(height + from - (m as globalThis.PointerEvent).clientY), stop = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', stop); el.removeEventListener('pointercancel', stop); };
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', stop); el.addEventListener('pointercancel', stop);
-  };
 
   const name = text.trim() ? scriptName(text) : '新脚本', result = run?.result;
-  return <section className="pine" ref={panel} style={{ height: saved.height }} aria-label="Pine 脚本编辑器">
-    <div className="grip" role="separator" aria-orientation="horizontal" aria-label="调整编辑器高度" aria-valuenow={saved.height} tabIndex={0} onPointerDown={drag} onKeyDown={e => { const d = { ArrowUp: 20, ArrowDown: -20 }[e.key]; if (d) { e.preventDefault(); resize(saved.height + d); } }} />
+  return <section className="pine" style={{ height: saved.height }} aria-label="Pine 脚本编辑器">
+    <Grip label="调整编辑器高度" at={{ height: saved.height, least: 160, set: height => setSaved(s => ({ ...s, height })) }} />
     <div className="ph">
       <Menu label="选择脚本" width={280} className="text pick" trigger={<><b>{name}</b>{dirty && <i className="unsaved" title="有未保存的修改" />}<Icon name="down" /></>}>{close => <>
         {(!!scripts.length || !!saved.drafts[NEW]) && <h4>我的脚本</h4>}

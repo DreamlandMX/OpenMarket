@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import { intervalMs, OrderBook, type Book, type Candle, type Instrument, type Interval, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
 import { fetchJson, WeightLimiter, type FetchOpts } from './http.ts';
@@ -25,7 +26,7 @@ export class Deribit implements MarketProvider {
   earliest() { return Date.UTC(2018, 7, 14); }
   async getCandles(symbol: string, interval: Interval, [from, to]: Range, opts?: FetchOpts): Promise<Candle[]> {
     if (!SIZE[interval]) throw new Error(`Deribit 没有 ${interval} 周期`); const out: Candle[] = [];
-    for (const [a, b] of pagesOf(from, to, intervalMs(interval), PAGE, Date.now())) { const d = await this.#get('get_tradingview_chart_data', { instrument_name: symbol, start_timestamp: `${a}`, end_timestamp: `${b}`, resolution: SIZE[interval]! }, opts); if (d?.status === 'ok') (d.ticks as number[]).forEach((time, i) => { if (time >= from && time < to) out.push({ time, open: d.open[i], high: d.high[i], low: d.low[i], close: d.close[i], volume: d.volume[i] }); }); } return out;
+    for (const [a, b] of pagesOf(from, to, intervalMs(interval), PAGE, clock.now())) { const d = await this.#get('get_tradingview_chart_data', { instrument_name: symbol, start_timestamp: `${a}`, end_timestamp: `${b}`, resolution: SIZE[interval]! }, opts); if (d?.status === 'ok') (d.ticks as number[]).forEach((time, i) => { if (time >= from && time < to) out.push({ time, open: d.open[i], high: d.high[i], low: d.low[i], close: d.close[i], volume: d.volume[i] }); }); } return out;
   }
   subscribeCandle(symbol: string, interval: Interval, on: (c: Candle) => void) { return this.#stream.subscribe(`chart.trades.${symbol}.${SIZE[interval]}`, k => on({ time: k.tick, open: k.open, high: k.high, low: k.low, close: k.close, volume: k.volume })); }
   #quote(symbol: string, t: any): Quote | undefined { const last = t.last_price ?? t.last, s = t.stats ?? t, move = s.price_change; if (!(last > 0)) return; return { last, prev: move === null || move === undefined ? NaN : last / (1 + move / 100), turnover: s.volume_usd ?? s.volume_notional ?? NaN, high: s.high ?? last, low: s.low ?? last, mark: t.mark_price, ...(t.index_price && { oracle: t.index_price }), ...(t.funding_8h !== undefined && { funding: t.funding_8h, fundingHours: 8 }), openInterest: this.#size(symbol, t.open_interest, t.mark_price) }; }

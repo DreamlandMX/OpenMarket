@@ -48,13 +48,14 @@ export async function runChecks() {
   running.set(false);
 }
 
-const BACK = '切到后台再回来'; let left: number | undefined, longest = 0;
+const BACK = '切到后台再回来'; let left: number | undefined, longest = 0, /** 切走过几次 */ gone = 0;
 /** 切走和回来。冻住的连接马上重连，再看有没有缺 K 线 */
 export function watchAway(broken: (text: string) => void) {
   document.addEventListener('visibilitychange', () => void (async () => {
-    if (!started.get()) return; if (document.visibilityState === 'hidden') { left = Date.now(); return void engine.hidden(); } if (left === undefined) return;
-    const from = left, away = Date.now() - from, since = performance.now(); left = undefined; let cut: number; try { cut = await within(10_000, engine.shown(), '引擎没有回应'); } catch { return broken('行情引擎没有回应，请关掉再打开 OpenMarket'); }
-    if (away < 5000) return; longest = Math.max(longest, away);
+    if (!started.get()) return; if (document.visibilityState === 'hidden') { left = Date.now(); gone++; return void engine.hidden(); } if (left === undefined) return;
+    const from = left, away = Date.now() - from, since = performance.now(); left = undefined; const was = gone, back = engine.shown(); let cut: number; try { cut = await within(10_000, back, '引擎没有回应').catch(e => { /* 等的时候又切走了，页面和引擎一起冻住，不是引擎坏了。再等一次 */ if (gone === was) throw e; return within(10_000, back, '引擎没有回应'); }); } catch { return broken('行情引擎没有回应，请关掉再打开 OpenMarket'); }
+    // 只有在做真机检查的人才要这份结果。平常每次回来都去订三家、取 K 线，费流量
+    if (away < 5000 || !checks.get().has(BACK)) return; longest = Math.max(longest, away);
     await check(BACK, async () => {
       const live = await allLive(since, 40_000), all = await within(20_000, getSince(SYMBOLS[0]![0], '1m', from - 5 * intervalMs('1m')), '补 K 线没有回应'), n = holes(all), behind = Date.now() - (all.at(-1)?.time ?? 0), { ok } = await engine.write(100);
       if (!ok) throw new Error('回来后数据库写不进去'); if (n) throw new Error(`离开 ${span(away)}，回来后缺 ${n} 根 K 线`); if (behind > 130_000) throw new Error(`离开 ${span(away)}，最后一根停在 ${span(behind)}前`);

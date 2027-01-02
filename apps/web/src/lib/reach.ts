@@ -14,5 +14,5 @@ const NONE: ReadonlySet<string> = new Set();
 /** 美股正股要填密钥才有，不是连不上 */
 export const needsKey = (id: SymbolId) => /^(us|cme|oanda):/.test(id);
 /** 只有电脑上有的几家 */
-const deskOnly = (id: SymbolId) => needsKey(id) || /^(kraken|gemini|htx|deribit):/.test(id);
-export function useGone(id: SymbolId): string { const lack = lackOf(id, useContext(Reach) ?? NONE); return lack && needsKey(id) && DESK ? '要先在设置的“数据密钥”里填密钥' : lack && deskOnly(id) && !DESK ? '这个品种目前只能在电脑上看' : lack ? `连不上 ${lack}，正在重试` : '已下架或暂时不可用'; }
+const deskOnly = (id: SymbolId) => /^(kraken|gemini|htx|deribit):/.test(id);
+export function useGone(id: SymbolId): string { const lack = lackOf(id, useContext(Reach) ?? NONE); return lack && needsKey(id) ? DESK ? '要先在设置的“数据密钥”里填密钥' : '要先把电脑上的数据密钥同步过来' : lack && deskOnly(id) && !DESK ? '这个品种目前只能在电脑上看' : lack ? `连不上 ${lack}，正在重试` : '已下架或暂时不可用'; }

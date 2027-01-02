@@ -1,3 +1,4 @@
+import { sayVersion } from '@om/shared';
 import { useEffect, useState } from 'react';
 import { app, askBrowser, asksBrowser, openInBrowser, type AppPrefs } from '../lib/desktop.ts';
 import { Check } from '../ui/Check.tsx';
@@ -16,6 +17,6 @@ export function AppPage() {
     <Check on={now.boot} name="开机自动启动，不弹出窗口" off={!now.installed} why="安装以后才能用" onClick={() => put({ boot: !now.boot })} />
     <div className="lline"><div className="lname">网页地址<small className="addr">{location.origin}</small></div><button className="b text line" onClick={() => openInBrowser()}><Icon name="browser" />在网页上打开</button></div>
     {error && <p className="note bad" role="alert">{error}</p>}
-    <p className="note">这一页点了马上生效。留在后台时，右下角有 OpenMarket 的图标，点右键能退出。版本 {now.version}。</p>
+    <p className="note">这一页点了马上生效。留在后台时，右下角有 OpenMarket 的图标，点右键能退出。版本 {sayVersion(now.version)}。</p>
   </>;
 }

@@ -43,7 +43,8 @@ export const sourceOf = (id: SymbolId) => providersOf(id).map(p => PROVIDER_LABE
 // 每次新建格式很慢，按小数位留着用
 const formats = new Map<number, Intl.NumberFormat>();
 export const fixed = (v: number, digits: number) => { let f = formats.get(digits); if (!f) formats.set(digits, f = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })); return f.format(v); };
-export const signed = (v: number, digits = 2) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fixed(Math.abs(v), digits)}`;
+/** 四舍五入以后是零的不带正负号 */
+export const signed = (v: number, digits = 2) => { const f = fixed(Math.abs(v), digits); return `${!/[1-9]/.test(f) ? '' : v > 0 ? '+' : '−'}${f}`; };
 export function compact(v: number) {
   if (EN) { for (const [n, u] of [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']] as const) if (Math.abs(v) >= n) return `${(v / n).toFixed(2)}${u}`; return fixed(v, 2); }
   for (const [n, u] of [[1e12, '万亿'], [1e8, '亿'], [1e4, '万']] as const) if (Math.abs(v) >= n) return `${(v / n).toFixed(2)}${u}`;

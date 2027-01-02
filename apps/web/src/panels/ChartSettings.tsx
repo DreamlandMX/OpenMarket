@@ -31,7 +31,7 @@ export type SettingsPage = keyof typeof PAGES;
 /** 每一页管哪几项，“只恢复这一页”用。前面是选项，后面是颜色 */
 const PARTS: Partial<Record<SettingsPage, [(keyof ChartLook)[], LookColor[]]>> = {
   candle: [['body', 'border', 'wick', 'prevColor'], ['up', 'down', 'upBorder', 'downBorder', 'upWick', 'downWick', 'volUp', 'volDown', 'area']],
-  canvas: [['gradient', 'hgrid', 'vgrid', 'crossDash', 'mark', 'navBtns', 'navStay', 'paneBtns', 'tabs', 'shades', 'toolNotes'], ['bg', 'bg2', 'hgrid', 'vgrid', 'cross', 'sep', 'mark']],
+  canvas: [['gradient', 'hgrid', 'vgrid', 'crossDash', 'mark', 'navBtns', 'navStay', 'paneBtns', 'tradeBtns', 'tabs', 'shades', 'toolNotes'], ['bg', 'bg2', 'hgrid', 'vgrid', 'cross', 'sep', 'mark']],
   events: [['phases', 'dayLines', 'reports', 'payouts', 'econ'], ['day']], alerts: [['alertLines', 'alertOff', 'popStay'], ['alert']],
   axis: [['digits', 'axisLeft', 'padTop', 'padBottom', 'axisBtns', 'plus', 'lastLine', 'lastTag', 'prevClose', 'prevTag', 'usLine', 'usTag', 'edgeLines', 'edgeTags', 'bidAsk', 'bidAskTags', 'valueNames', 'valueTags', 'lastName', 'countdown', 'spreadTags', 'highLow', 'date', 'hour12', 'rightBars', 'keepLeft', 'weekday', 'textSize'], ['prev', 'usClose', 'edge', 'bid', 'ask', 'text', 'axis']],
   flow: [['footRow', 'footShow', 'footPeak', 'footSum', 'tpoSpan', 'tpoBlock', 'tpoRows', 'tpoArea'], []],
@@ -46,7 +46,7 @@ const FINDS: [SettingsPage, string[]][] = [
   ['candle', ['实体', '边框', '影线', '按前一根的收盘价上色', '成交量柱', '折线和面积图的线']], ['legend', ['名称和周期', '图标', '品种类型', '开市状态', '24 小时涨跌', '开高低收', '涨跌', '成交量', '参数', '数值', '文字底色']],
   ['axis', ['价格小数位', '价格轴', '锁定比例', '上方留白', '下方留白', '现价', '昨收', '美股收盘', '最高和最低', '买一和卖一', '指标', '收线倒计时', '标签挤在一起时自动错开', '时区', '日期写法', '时间写法', '右边留白', '日期前面带星期几', '坐标文字']],
   ['canvas', ['界面文字大小', '背景', '横网格线', '竖网格线', '十字线', '水印，图中间淡淡的品种名', '语言', '图上的按钮', '标签页', '按强弱分深浅，变弱时颜色变浅', '画图工具']], ['alerts', ['显示提醒线', '停用的提醒也画出来，用灰色', '提醒声音', '弹出的提醒卡片一直留着，点掉才收']],
-  ['away', ['外部通知']], ['events', ['用底色标出盘前、盘后和夜盘', '每天之间画分隔线', '标出发布财报的日子', '标出除息日和拆股日', '标出美国的重要经济数据']], ['flow', ['成交量足迹图', 'TPO 图', '价值区']], ['sync', ['同步']], ['backup', ['导出备份', '从文件恢复', '自动备份']], ['disk', ['占用空间']], ...(DESK ? [['keys', ['数据密钥', '美股正股', '股票先用哪一家']] as [SettingsPage, string[]]] : []), ['update', ['更新']], ['help', ['怎么用']],
+  ['away', ['外部通知']], ['events', ['用底色标出盘前、盘后和夜盘', '每天之间画分隔线', '标出发布财报的日子', '标出除息日和拆股日', '标出美国的重要经济数据']], ['flow', ['成交量足迹图', 'TPO 图', '价值区']], ['sync', ['同步']], ['backup', ['导出备份', '从文件恢复', '自动备份']], ['disk', ['占用空间']], ['keys', ['数据密钥', '美股正股', '股票先用哪一家', '同步到我的手机']], ['update', ['更新']], ['help', ['怎么用']],
 ];
 /** 说明太长时先写第一句，点了再看全部 */
 function Note({ children }: { children: ReactNode }) {
@@ -74,7 +74,7 @@ export function ChartSettings({ first, volume, onRestore, skin, templates, onCha
   return <dialog ref={dialog} className="small looks" aria-label="设置" onClose={left}>
     <div className="dh"><h2>设置</h2><button className="b ic" aria-label="关闭" title="关闭，改过的已经存好" onClick={close}><Icon name="close" /></button></div>
     <div className="lbody">
-      <nav aria-label="设置分类"><input type="search" aria-label="搜设置" placeholder="搜设置" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && hits[0]) jump(...hits[0]); }} />{(Object.keys(PAGES) as SettingsPage[]).filter(k => k === 'app' ? app : k !== 'net' && k !== 'keys' || document.documentElement.dataset.shell === 'web').map(k => <button key={k} className={k === page ? 'on' : ''} aria-current={k === page || undefined} onClick={() => setPage(k)}><Icon name={ICONS[k]} />{PAGES[k]}</button>)}</nav>
+      <nav aria-label="设置分类"><input type="search" aria-label="搜设置" placeholder="搜设置" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && hits[0]) jump(...hits[0]); }} />{(Object.keys(PAGES) as SettingsPage[]).filter(k => k === 'app' ? app : k !== 'net' || document.documentElement.dataset.shell === 'web').map(k => <button key={k} className={k === page ? 'on' : ''} aria-current={k === page || undefined} onClick={() => setPage(k)}><Icon name={ICONS[k]} />{PAGES[k]}</button>)}</nav>
       <div className="lpage">
         {wants ? hits.length ? <div className="lfinds">{hits.map(([p, n]) => <button key={`${p} ${n}`} onClick={() => jump(p, n)}><Icon name={ICONS[p]} /><span>{n}<small>{PAGES[p]}</small></span></button>)}</div> : <p className="note">没有找到。换个词试试，或者关掉这里按 Ctrl + K 搜功能。</p> : <>
         {page === 'candle' && <>
@@ -92,7 +92,7 @@ export function ChartSettings({ first, volume, onRestore, skin, templates, onCha
           <Line name="格子之间的分隔线">{color('sep', '格子之间的分隔线颜色')}</Line>
           <Line name={check('mark', '水印，图中间淡淡的品种名')}>{color('mark', '水印颜色')}</Line>
           <Line name="语言"><LangPick /></Line><Line name="界面文字大小"><select aria-label="界面文字大小" value={size} onChange={e => { setSize(+e.target.value); resize(+e.target.value); }}>{Object.entries(SIZES).sort(([a], [b]) => +a - +b).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Line>
-          <h3>图上的按钮</h3>{check('navBtns', '鼠标移到图的下边时，显示缩放和移动按钮')}{check('navStay', '缩放和移动按钮一直显示', !look.navBtns, '要先打开上面这一项')}{check('paneBtns', '鼠标移到指标那一格时，显示调整按钮')}
+          <h3>图上的按钮</h3>{check('tradeBtns', '左上角显示模拟卖出和买入')}{check('navBtns', '鼠标移到图的下边时，显示缩放和移动按钮')}{check('navStay', '缩放和移动按钮一直显示', !look.navBtns, '要先打开上面这一项')}{check('paneBtns', '鼠标移到指标那一格时，显示调整按钮')}
           {tabRow && <><h3>标签页</h3>{check('tabs', '最上面显示一排标签页，关掉后还能用快捷键切换')}</>}
           <h3>指标</h3>{check('shades', '按强弱分深浅，变弱时颜色变浅')}
           <h3>画图工具</h3>{check('toolNotes', '显示每个画图工具的用途，嫌多就关掉')}
@@ -113,7 +113,7 @@ export function ChartSettings({ first, volume, onRestore, skin, templates, onCha
           <Note>音量管所有提醒，页面关着时也一样。弹出的卡片平时过一会儿自己收起。每条提醒要不要弹出、响哪种声音，在那条提醒的“通知”里选。</Note>
         </>}
         {page === 'away' && <OutsidePage />}
-        {page === 'app' && <AppPage />}{page === 'net' && <NetPage />}{page === 'keys' && <KeysPage />}{page === 'update' && <UpdatePage />}{page === 'sync' && <SyncPage />}
+        {page === 'app' && <AppPage />}{page === 'net' && <NetPage />}{page === 'keys' && <KeysPage onSync={() => setPage('sync')} />}{page === 'update' && <UpdatePage />}{page === 'sync' && <SyncPage />}
         {page === 'axis' && <>
           <h3>价格轴</h3>
           <Line name="价格小数位"><select aria-label="价格小数位" value={look.digits ?? ''} onChange={e => put({ digits: e.target.value === '' ? null : +e.target.value })}><option value="">自动，按品种</option>{DIGITS.map(n => <option key={n} value={n}>{n ? `${n} 位` : '不要小数'}</option>)}</select></Line>

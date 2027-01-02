@@ -4,7 +4,7 @@ import { DrawSettings } from './DrawSettings.tsx';
 import { ImagePicker } from './ImagePicker.tsx';
 import { CURSOR_ICON, CURSORS, type Cursor } from '../chart/cursor.ts';
 import { keepImage, pictureIn } from '../lib/images.ts';
-import { canAlert, hasText, isFree, MAX_TEXT, type Drawing, type DrawingTool } from '@om/shared';
+import { canAlert, hasText, MAX_TEXT, type Drawing, type DrawingTool } from '@om/shared';
 import { defaultColor, type DrawingLayer, type Tool } from '../chart/drawings.ts';
 import { fontSize } from '../chart/overlays.ts';
 import { zoom } from '../chart/zoom.ts';

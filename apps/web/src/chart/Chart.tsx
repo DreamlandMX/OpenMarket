@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, useContext } from 'react';
 import { dispose, init, type Chart as KChart, type KLineData, type Period } from 'klinecharts';
-import { houseOf, intervalMs, isCap, isSpread, isUsStock, nextTime, PHASE_LABEL, type Alert, type Candle, type Drawing, type Instrument, type Interval } from '@om/shared';
+import { houseOf, intervalMs, isCap, isSpread, isUsStock, nextTime, type Alert, type Candle, type Drawing, type Instrument, type Interval } from '@om/shared';
 import { getCompany, getFlow, getPage, getPoints } from '../lib/api.ts';
 import { recent } from '../lib/recent.ts';
-import { useClose, useMoved, useSession } from '../lib/closes.ts';
+import { useClose } from '../lib/closes.ts';
 import { axisDate, isWhole, useZone, zoneOf } from '../lib/dates.ts';
 import { Compare } from './compare.ts';
 import { Outside } from './outside.ts';
@@ -43,17 +43,20 @@ import { PriceLine } from './priceLine.ts';
 import { NavButtons } from './NavButtons.tsx';
 import { paintIn } from './look.ts';
 import { AlertLines, shownAlerts } from './alertLines.ts';
+import { PaperHeld, usePaperHeld } from './PaperHeld.tsx';
+import { QuickTrade } from './PaperTags.tsx';
 import { ChartMenu, type Spot } from './ChartMenu.tsx';
-import { feed as wire, useQuote } from '../lib/feed.ts';
+import { feed as wire } from '../lib/feed.ts';
 import { withKey } from '../lib/keys.ts';
 import { Badge, Icon } from '../ui/Icon.tsx';
+import { DayChange } from './DayChange.tsx';
 import { PhaseChip } from '../ui/PhaseChip.tsx';
 import { offScreen, spanOf } from './drawingText.ts';
 import type { Readout } from './readout.ts';
 import { landing } from './jump.ts';
 import { pictures } from './snapshot.ts';
 import { countdown, type RangeRequest, type SeekRequest } from './range.ts';
-import { isShare, FUTURE_NOTE, PACE, CAP_NOTE, INDEX_NOTE, MARK_NOTE, changeText, compact, dayMove, fixed, intervalLabel, KIND_LABEL, signed, sourceOf, STATUS_LABEL, tone, moneyOf } from '../lib/labels.ts';
+import { isShare, FUTURE_NOTE, PACE, CAP_NOTE, INDEX_NOTE, MARK_NOTE, changeText, compact, fixed, intervalLabel, KIND_LABEL, sourceOf, STATUS_LABEL, tone, moneyOf } from '../lib/labels.ts';
 import type { FeedStatus, SymbolId } from '@om/shared';
 import { useHold, type EngineState, type ScriptEngine } from '../pine/engine.ts';
 import { IndicatorLegend, type LegendActions, type ScriptActions } from './IndicatorLegend.tsx';
@@ -102,6 +105,8 @@ export function Chart({ instrument, interval, type, scale, veil, flip, only, loc
   const [css] = useState(() => (name: string) => getComputedStyle(box.current ?? document.documentElement).getPropertyValue(name).trim());
   const act = useRef(marks); act.current = marks;
   const [lines] = useState(() => new AlertLines(() => act.current, on => on ? paintIn(now.current.skin, 'alert', css) : css('--mute')));
+  /** 模拟账户的持仓和挂单 */
+  const mock = usePaperHeld(instrument, past, css, () => now.current.seen.pricePrecision), { lines: paperLines } = mock;
   const [real] = useState(() => new PriceLine(() => { const t = lastTime.current; return t === undefined ? '' : countdown(nextTime(now.current.interval, t) - Date.now() - wire.state.off); }, up => {
     const { look, theme } = now.current.skin, own = look.colors[theme], key = up ? 'up' : 'down', c = colorIn(own, key), color = c.startsWith('--') ? css(c) : c;
     return { color, ink: inkOn(color, !!own[key]), line: look.lastLine, tag: look.lastTag, name: look.lastTag && look.lastName ? now.current.instrument.code : '', left: look.countdown };
@@ -160,6 +165,8 @@ export function Chart({ instrument, interval, type, scale, veil, flip, only, loc
   /** 用户选了日期。back 是原来看的地方，跳不到时回去 */
   const jump = useRef<{ back: number | null; drawing?: Drawing } | null>(null), [waiting, setWaiting] = useState(false), [mark, setMark] = useState<{ at: number; text: string } | null>(null);
   useEffect(() => { if (!mark) return; const t = setTimeout(() => setMark(null), 6000); return () => clearTimeout(t); }, [mark]);
+  /** 图上现在是哪个品种的 K 线；换了品种同时要跳到某一刻的，等它到了再跳 */
+  const loaded = useRef(''), later = useRef<{ id: string; at: number } | null>(null);
   /** 换周期后把这个时间放在最左边，不放中间 */
   const edge = useRef(false);
   const middle = (k: KChart, at: number) => { const r = k.getVisibleRange(); k.scrollToDataIndex(Math.min(k.getDataList().length - 1, at + Math.round((r.to - r.from) / 2))); };
@@ -267,7 +274,7 @@ export function Chart({ instrument, interval, type, scale, veil, flip, only, loc
         if (type !== 'init' && type !== 'forward') return callback([], false);
         // 图表库不会丢弃过期的回调，快速切换时旧品种的数据会混进来，所以自己编号
         const mine = type === 'init' ? ++request : request;
-        if (type === 'init') { /* 离开前留一份，换回来马上有。回放时的不是最新的，不留 */ if (seenOn && !seenOn.past) recent.put(seenOn.id, seenOn.interval, bars.real()); seenOn = { id, interval, past: replay.state().on }; keepRight(k); seeking.current = null; jump.current = null; setWaiting(false); abort.abort(); abort = new AbortController(); old = false; setBehind(false); setState({ kind: 'loading' }); engine.clear(); const closed = (c: Candle) => nextTime(interval, c.time) <= Date.now(); bars = new Bars(madeOf(now.current.type), 10 ** -now.current.instrument.pricePrecision, closed); zoom.forget(k); real.show(null); compare.reach(undefined); outside.reach(undefined);
+        if (type === 'init') { loaded.current = ''; /* 离开前留一份，换回来马上有。回放时的不是最新的，不留 */ if (seenOn && !seenOn.past) recent.put(seenOn.id, seenOn.interval, bars.real()); seenOn = { id, interval, past: replay.state().on }; keepRight(k); seeking.current = null; jump.current = null; setWaiting(false); abort.abort(); abort = new AbortController(); old = false; setBehind(false); setState({ kind: 'loading' }); engine.clear(); const closed = (c: Candle) => nextTime(interval, c.time) <= Date.now(); bars = new Bars(madeOf(now.current.type), 10 ** -now.current.instrument.pricePrecision, closed); zoom.forget(k); real.show(null); compare.reach(undefined); outside.reach(undefined);
           // 回放时换周期或品种：先在新的 K 线里找到同一个时刻，再接着放。要在换上空的 bars 以后，不然会把旧周期的 K 线当成新的
           const moving = replay.check(); if (moving) { const why = await moving; if (mine !== request) return; if (why) act.current.say(`回放已退出：${why}`); } }
         try {
@@ -294,7 +301,8 @@ export function Chart({ instrument, interval, type, scale, veil, flip, only, loc
             const last = page.candles.at(-1);
             if (last && !drawn && !replay.state().on) now.current.onLast(id, last.close);
             hover.current = undefined; setBrick(mineBars.brick); showBar(); showPrice(); if (pin.current !== null) requestAnimationFrame(settle); applyRange();
-            if (keep.current !== null) { seeking.current = keep.current; keep.current = null; applySeek(page.hasMore); }
+            loaded.current = id; const due = later.current; later.current = null; if (due?.id === id && last) { keep.current = null; edge.current = false; jump.current = { back: null }; seeking.current = due.at; requestAnimationFrame(() => applySeek(page.hasMore)); }
+            else if (keep.current !== null) { seeking.current = keep.current; keep.current = null; applySeek(page.hasMore); }
             setBehind(drawn && 'now'); setState({ kind: last ? 'ready' : 'empty' });
           }
         } catch (e) {
@@ -316,10 +324,10 @@ export function Chart({ instrument, interval, type, scale, veil, flip, only, loc
       },
       unsubscribeBar: () => { stopLive?.(); stopLive = undefined; },
     });
-    flows.set(k, flow); const detach = layer.attach(k), detachLines = lines.attach(k), detachReal = real.attach(k), detachTags = tags.attach(k);
+    flows.set(k, flow); const detach = layer.attach(k), detachLines = lines.attach(k), detachPaper = paperLines.attach(k), detachReal = real.attach(k), detachTags = tags.attach(k);
     const ro = new ResizeObserver(() => { k.resize(); resizePanes(k); makeRoom(); refresh(); });
     ro.observe(box.current!); ro.observe(legendBox.current!);
-    return () => { offVia(); clearTimeout(dragged); cancelAnimationFrame(still); plot.removeEventListener('wheel', pinch, { capture: true }); stage(); leaveSync(); leaveTime(); for (const e of ['pointerenter', 'pointerdown', 'wheel']) plot.removeEventListener(e, drive); cancelAnimationFrame(frame.current); detach(); layer.close(); detachLines(); detachReal(); detachTags(); detachScripts(); detachCompare(); detachOutside(); request++; abort.abort(); stopLive?.(); ro.disconnect(); zoom.forget(k); setForm(k, null); flow.set(null); dispose(k); chart.current = null; };
+    return () => { offVia(); clearTimeout(dragged); cancelAnimationFrame(still); plot.removeEventListener('wheel', pinch, { capture: true }); stage(); leaveSync(); leaveTime(); for (const e of ['pointerenter', 'pointerdown', 'wheel']) plot.removeEventListener(e, drive); cancelAnimationFrame(frame.current); detach(); layer.close(); detachLines(); detachPaper(); detachReal(); detachTags(); detachScripts(); detachCompare(); detachOutside(); request++; abort.abort(); stopLive?.(); ro.disconnect(); zoom.forget(k); setForm(k, null); flow.set(null); dispose(k); chart.current = null; };
   }, []);
 
   const { padTop, padBottom, axisLeft } = skin.look; useEffect(() => { if (chart.current) { applyAxis(chart.current, scale, flip, room.current, { only, lock }, { padTop, padBottom, axisLeft }); layer.redraw(); refresh(); } }, [scale, flip, only, lock, layer, padTop, padBottom, axisLeft]);
@@ -393,7 +401,7 @@ export function Chart({ instrument, interval, type, scale, veil, flip, only, loc
   }, [instrument.id, interval, range]);
 
   useEffect(() => {
-    const k = chart.current; if (!seek || !k) return; const r = k.getVisibleRange(), list = k.getDataList(), { drawing } = seek, span = drawing && spanOf(drawing);
+    const k = chart.current; if (!seek || !k) return; if (seek.jump && !seek.drawing && loaded.current !== instrument.id) { later.current = { id: instrument.id, at: seek.from }; return; } const r = k.getVisibleRange(), list = k.getDataList(), { drawing } = seek, span = drawing && spanOf(drawing);
     if (drawing && (!span || inView(k, span))) { stopJump(); tellPrice(drawing); return; }
     // 上一次还没跳完就又选了一个，回去的地方不变
     jump.current = seek.jump ? jump.current ?? { back: r.to < list.length ? list[Math.round((r.from + r.to) / 2)]?.timestamp ?? null : null } : null; if (jump.current) jump.current.drawing = drawing; if (!seek.jump) setWaiting(false);
@@ -417,13 +425,14 @@ export function Chart({ instrument, interval, type, scale, veil, flip, only, loc
   const money = moneyOf(instrument), back = backdrop(skin), show = skin.look, drawingNow = useSyncExternalStore(layer.subscribe, () => layer.state().tool !== null);
   const from = useVia(instrument.id, interval), house = instrument.kind === 'stock' ? houseOf(from?.id) : undefined, us = isUsStock(instrument), spot = isShare(instrument), firm = us || spot, reports = useCompany(instrument.id, firm && show.reports && !past).company?.profile?.reports ?? [], span = intervalMs(interval), block = blockOf(span, skin.look.tpoBlock), plain = !timeless(made), ready = state.kind === 'ready' ? chart.current : null, phased = us && plain && span <= LONGEST, intraday = plain && !isWhole(interval), height = ready?.getSize()?.height ?? 0, foot = ready?.getSize('x_axis_pane')?.height ?? 26;
   const panes = ready ? stacked(ready) : [], spotOf = (pane: string): PaneSpot => ({ pane, all: ready ? lineup(ready) : [], name: paneName(chosen, scripts.scripts), stack, onStack: legend.stack, big: { on: big === pane, turn: () => { if (big !== pane && stack.shut.includes(pane)) legend.stack(folding(spotOf(pane))); setBig(big === pane ? null : pane); } } });
-  const near = show.econ && !past && plain && span <= LONGEST, payouts = usePayouts(instrument.id, firm && show.payouts && !past), { events } = useEcon(near), dated = [...companyMarks(reports, payouts), ...near ? econMarks(events) : [], ...show.alertLines && !past && plain ? bellMarks(alerts, instrument.id) : [], ...past && plain ? paperMarks(paper) : []];
+  const near = show.econ && !past && plain && span <= LONGEST, payouts = usePayouts(instrument.id, firm && show.payouts && !past), { events } = useEcon(near), zoneNow = useZone(), big3 = useMemo(() => near ? econMarks(events) : [], [near, events, zoneNow]), dated = [...companyMarks(reports, payouts), ...big3, ...show.alertLines && !past && plain ? bellMarks(alerts, instrument.id) : [], ...past && plain ? paperMarks(paper) : []];
   const paneAt = (e: { clientY: number }) => { const y = e.clientY - (box.current?.getBoundingClientRect().top ?? 0); return panes.find(id => { const s = ready?.getSize(id); return s && s.height > 0 && y >= s.top && y < s.top + s.height; }) ?? null; };
   const holder = over && panes.includes(over) ? over : null, held = holder && (chosen.find(a => `ind_${a.id}` === holder) ?? scripts.scripts.find(s => paneId(s.id) === holder));
   /** 刚跳到的那一根。图还在补更早的 K 线，所以每次按时间找 */
   const landed = (() => { if (!mark || !ready) return null; const i = ready.getDataList().findIndex(b => b.timestamp === mark.at), x = i < 0 ? undefined : (ready.convertToPixel({ dataIndex: i }, { paneId: 'candle_pane' }) as { x?: number }).x, w = Math.max(6, ready.getBarSpace().bar); return x === undefined || x < 0 || x > plotOf(ready).width ? null : { x: x - w / 2, w }; })();
   /** 分成好几张、这张又很小时，只写名称、现价和涨跌 */
   const mini = solo === false && !!ready && (height < 330 || plotOf(ready).width < 380);
+  useEffect(() => { mock.lines.sync(past || mini ? [] : mock.rows, p); }, [mock.lines, mock.rows, p, past, mini, skin, state.kind]);
   /** 在 K 线那一格里面，不在坐标轴和指标格子上 */
   const onPlot = (e: { clientX: number; clientY: number }) => { const r = box.current!.getBoundingClientRect(), x = e.clientX - r.left - plot.left, y = e.clientY - r.top - main.top; return !paneAt(e) && x >= 0 && x <= plot.width && y >= 0 && y <= main.height; };
   const plot = plotOf(chart.current), rest = Math.max(0, (box.current?.clientWidth ?? 0) - plot.left - plot.width), main = frameOf(chart.current), how = brick > 0 ? SIZES[made] : undefined;
@@ -438,6 +447,7 @@ export function Chart({ instrument, interval, type, scale, veil, flip, only, loc
     {cut !== undefined && <div className="future" style={{ left: plot.left + cut, width: Math.max(0, plot.width - cut) }} />}
     {landed && <div className="landed" style={{ left: plot.left + landed.x, width: landed.w, top: main.top, height: main.height }}><span>{mark!.text}</span></div>}
     {start && ready && !big && <div className={`born ${start.x > plot.width / 2 ? 'before' : ''}`} style={{ left: plot.left + Math.max(0, start.x), top: main.top + main.height * 0.62 }}>{instrument.kind.endsWith('-perp') ? `这个合约 ${bornText(start.born)} 才有，更早没有数据` : `数据从 ${bornText(start.born)} 开始，更早的没有`}</div>}
+    <PaperHeld held={mock} instrument={instrument} show={!past && !mini && !big && state.kind === 'ready'} past={past} top={main.top} right={rest} />
     {waiting && <div className="finding" role="status">正在取那时候的 K 线<button className="b" onClick={() => stopJump()}>取消</button></div>}
     <div className="legend" ref={legendBox} style={{ top: main.top + 8 }} onContextMenu={e => { if (!e.defaultPrevented) openTitle(e); }}><div className="lead">
       {from?.halted && !mini && <small className="behind slow" role="status">{from.halted}</small>}
@@ -447,6 +457,7 @@ export function Chart({ instrument, interval, type, scale, veil, flip, only, loc
       {!mini && (instrument.legs || show.legIcon || show.legName || show.legKind || (show.legPhase && firm) || show.legDay || past || status !== 'live') && <h1>{show.legIcon && <Badge code={instrument.code} id={instrument.id} />}{show.legName && <>{show.legTitle === 'name' || instrument.legs ? instrument.name : show.legTitle === 'code' || instrument.name === instrument.code ? instrument.code : `${instrument.code} ${instrument.name}`}<span>·</span>{intervalLabel(interval)}<span>·</span>{house?.name ?? sourceOf(instrument.id)}</>}{(show.legName || status !== 'live') && <i className={`dot ${status}`} title={STATUS_LABEL[status]} />}{instrument.legs && !isCap(instrument.id) && <button className="b text swap" title={instrument.legs.length > 2 ? '把先后顺序倒过来' : '把两边对调'} onClick={() => onSwap(instrument.id)}><Icon name="swap" />调换</button>}{(show.legKind || isCap(instrument.id)) && <em title={isCap(instrument.id) ? CAP_NOTE : undefined}>{isCap(instrument.id) ? '历史是估算' : KIND_LABEL[instrument.kind]}{money && ` · ${money.unit}`}</em>}{instrument.marked && <em title={MARK_NOTE}>标记价</em>}{house?.pace === 'close' && <em title={PACE.close}>不是实时</em>}{instrument.kind === 'future' && <em title={FUTURE_NOTE}>晚 8 小时</em>}{instrument.kind === 'index' && <em title={INDEX_NOTE}>每天更新</em>}{show.legPhase && !past && firm && <PhaseChip spot={spot} />}{past ? <em className="past">回放中</em> : show.legDay && <DayChange instrument={seen} />}</h1>}
       {!mini && b && state.kind === 'ready' && (average || timeless(made) || show.legOhlc || (show.legVolume && !instrument.legs) || (show.legChange && change !== undefined)) && <p>{average && <span className="avg" title="这四个价是平均出来的，不是成交价。现价线、提醒和策略回测用真实价格">平均</span>}{made === 'breaks' && <span className="avg" title="收盘价创新高或新低才加一根，要越过最近三根才掉头。现价线和提醒用真实价格">三线</span>}{type === 'footprint' && <span className="avg" title={instrument.legs ? '合成的图没有成交量，画不出足迹' : `${{ split: '每个价位左边是主动卖出的量，右边是主动买入的量', delta: '每个价位写的是主动买入减去主动卖出', total: '每个价位写的是总成交量' }[show.footShow]}${show.footPeak ? '，框起来的是成交最多的价位' : ''}。存过的和最近的按真实的逐笔成交算；没有逐笔的时候按更小周期的 K 线估，前面带 ≈。在设置的“足迹和 TPO”里能改`}>{instrument.legs ? '没有成交量' : { split: '左卖右买', delta: '买卖差额', total: '总成交量' }[show.footShow]}</span>}{type === 'tpo' && <span className="avg" title={`一个字母是一段时间，到过哪个价位就在哪里写一个。颜色深的是 ${show.tpoArea}% 的时间所在的价位，底色横贯的是停留最久的价位。在设置的“足迹和 TPO”里能改`}>{block === span ? `每个字母 ${intervalLabel(interval)}` : `每个字母 ${block < 36e5 ? `${block / 6e4} 分钟` : `${block / 36e5} 小时`}`}</span>}{how && <span className="avg" title={`${how[1]}大小按最近 14 根 K 线的平均波动取整，只看收盘价。现价线和提醒用真实价格`}>{how[0]} {fixed(brick, p)}</span>}{show.legOhlc && ([['开', b.open], ['高', b.high], ['低', b.low], ['收', b.close]] as const).map(([k, v]) => <span key={k}>{k}<b className={dir}>{fixed(v, p)}</b></span>)}
         {show.legChange && change !== undefined && <b className={tone(change)}>{changeText(seen, change, shownBar!.prev!.close)}</b>}{show.legVolume && !instrument.legs && <span>量<b className={dir}>{compact(b.volume ?? 0)}</b></span>}</p>}</div>
+      {state.kind === 'ready' && show.tradeBtns && !past && !mini && !instrument.legs && instrument.kind !== 'index' && <QuickTrade instrument={instrument} />}
       {state.kind === 'ready' && compared.length > 0 && !folded && !mini && <CompareLegend {...comparing} compare={compare} name={compareName} main={instrument} instruments={instruments} interval={interval} at={hover.current ?? -1} average={average} />}
       {state.kind === 'ready' && !mini && <IndicatorLegend actions={legend} frames={frames} quiet={quiet} veil={veil} homes={homes} spotOf={spotOf} show={skin.look} engine={engine} scripts={scripts} script={script} folded={folded} chart={chart.current} items={chosen} at={hover.current ?? -1} price={p} about={outside.note.bind(outside)} ratio={!!instrument.legs} sub={false} versus={compared.length} />}
     </div>
@@ -469,12 +480,3 @@ const LOOSE: Stacking = { order: [], shut: [] };
 /** 左上角写的大小叫什么，以及怎么画出来的 */
 const SIZES: Partial<Record<Made, [name: string, how: string]>> = { bricks: ['每块', ''], ranges: ['每根', '每根从最低到最高都一样高，走满了换下一根。'], kagi: ['反转', '反着走满这么多才换下一竖。越过前一个高点变粗，跌破前一个低点变细。'], points: ['每格', '一列叉是涨，一列圈是跌，反着走满 3 格才换列。'] };
 const symbolOf = (i: Instrument) => ({ ticker: i.id, pricePrecision: i.pricePrecision, volumePrecision: Math.min(4, i.volumePrecision) });
-
-/** 单独一块，行情跳动时不用重画整张图的文字 */
-function DayChange({ instrument: i }: { instrument: Instrument }) {
-  const q = useQuote(i.id), diff = dayMove(i, q), { phase } = useSession(), moved = useMoved(i, q?.last, true, true), now = moved.find(m => m.to === undefined) ?? (phase === 'closed' ? moved.at(-1) : undefined);
-  // 美股按最近一次收盘算，和别的软件的“今日涨跌”对得上
-  if (now) return <small className="day" title={`和最近一次美股收盘比${diff === undefined ? '' : `。和 24 小时前比是 ${changeText(i, diff, q!.prev)}`}`}>{PHASE_LABEL[now.phase]} <b className={tone(now.diff)}>{signed(now.diff, i.pricePrecision)}（{signed(now.pct)}%）</b></small>;
-  if (diff !== undefined && isShare(i)) return <small className="day" title="和前一天收盘比">今天 <b className={tone(diff)}>{changeText(i, diff, q!.prev)}</b></small>;
-  return diff === undefined ? null : <small className="day" title="和 24 小时前比">24 小时 <b className={tone(diff)}>{changeText(i, diff, q!.prev)}</b></small>;
-}

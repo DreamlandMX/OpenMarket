@@ -1,6 +1,6 @@
 import { titleOf } from '../pine/library.ts';
 import { useAside } from '../ui/aside.ts';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { INTERVALS, TEXT_SIZES, type Interval, type PlotLook, type Script, type TextSize } from '@om/shared';
 import { currentZone, inputStamp, isWhole, parseStamp, stamp } from '../lib/dates.ts';
 import { intervalLabel } from '../lib/labels.ts';

@@ -2,13 +2,14 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { WORDS } from './words.mjs';
+import { sayVersion } from '../../packages/shared/src/updates.ts';
 
 const at = p => fileURLToPath(new URL(p, import.meta.url)), REPO = 'https://github.com/DreamlandMX/OpenMarket';
-const version = JSON.parse(readFileSync(at('../desktop/package.json'), 'utf8')).version, exe = at(`../../release/OpenMarket-Setup-${version}.exe`);
+const version = JSON.parse(readFileSync(at('../desktop/package.json'), 'utf8')).version, shown = sayVersion(version), exe = at(`../../release/OpenMarket-Setup-${shown}.exe`);
 if (!existsSync(exe)) throw Error(`先打包电脑版 ${version}，页面上要写安装包的大小`);
 const apk = at(`../../release/OpenMarket-Android-${version}.apk`);
 if (!existsSync(apk)) throw Error(`先打包安卓版 ${version}，页面上要写安装包的大小`);
-const mb = file => Math.round(statSync(file).size / 1048576), size = mb(exe), APK = `${REPO}/releases/download/v${version}/OpenMarket-Android-${version}.apk`, WIN = `${REPO}/releases/download/v${version}/OpenMarket-Setup-${version}.exe`;
+const mb = file => Math.round(statSync(file).size / 1048576), size = mb(exe), APK = `${REPO}/releases/download/v${version}/OpenMarket-Android-${version}.apk`, WIN = `${REPO}/releases/download/v${version}/OpenMarket-Setup-${shown}.exe`;
 const esc = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 const SHARE = '<svg class="share" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 10H5v11h14V10h-2"/></svg>';
 /** webp 的宽高直接从文件头读 */
@@ -52,9 +53,9 @@ function page(lang) {
 <section id="use"><div class="wrap"><h2>${w.use}</h2><ol class="steps">${w.steps.map(([h, p, alt], i) => `<li><div class="frame crop">${pic(['search', 'indicators', 'alert'][i], alt)}</div><h3><span>${i + 1}</span>${h}</h3><p>${esc(p)}</p></li>`).join('')}</ol></div></section>
 
 <section id="get"><div class="wrap"><h2>${w.get}</h2><div class="cards">
-<div class="card"><h3>${w.win2[0]}</h3><p class="meta">${w.win2[1].replace('%v', version).replace('%s', size)}</p>${list(w.win2[2])}<div class="end">${win('main')}<a class="link" href="${REPO}/releases">${w.win2[3]}</a></div></div>
+<div class="card"><h3>${w.win2[0]}</h3><p class="meta">${w.win2[1].replace('%v', shown).replace('%s', size)}</p>${list(w.win2[2])}<div class="end">${win('main')}<a class="link" href="${REPO}/releases">${w.win2[3]}</a></div></div>
 <div class="card" id="phone"><h3>${w.ios2[0]}</h3><p class="meta">${w.ios2[1]}</p>${list(w.ios2[2])}<div class="end"><a class="btn on-phone" href="${app}">${w.ios}</a><div class="scan on-pc"><img src="${up}img/qr.svg" width="112" height="112" alt="${w.qr}" loading="lazy"><p>${w.scan}</p></div></div></div>
-<div class="card" id="android"><h3>${w.and2[0]}</h3><p class="meta">${w.and2[1].replace('%v', version).replace('%s', mb(apk))}</p>${list(w.and2[2])}<div class="end"><a class="btn main on-android" href="${APK}">${w.android}</a><a class="btn off-android" href="${APK}">${w.android}</a><a class="link" href="${app}">${w.and2[3]}</a></div></div>
+<div class="card" id="android"><h3>${w.and2[0]}</h3><p class="meta">${w.and2[1].replace('%v', shown).replace('%s', mb(apk))}</p>${list(w.and2[2])}<div class="end"><a class="btn main on-android" href="${APK}">${w.android}</a><a class="btn off-android" href="${APK}">${w.android}</a><a class="link" href="${app}">${w.and2[3]}</a></div></div>
 </div></div></section>
 
 <section id="faq"><div class="wrap"><h2>${w.ask}</h2><dl>${w.faq.map(([q, a]) => `<div><dt>${esc(q)}</dt><dd>${esc(a)}</dd></div>`).join('')}</dl></div></section>

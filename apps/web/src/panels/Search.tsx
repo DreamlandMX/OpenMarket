@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { joinInstruments, legsOf, MAX_LEGS, MAX_PARTS, parseFormula, type Legs, type Op, providerOf, wordsOf, type Instrument, type Quote, type SymbolId } from '@om/shared';
 import { findStocks, getQuotes, pickStock } from '../lib/api.ts';
-import { DESK } from '../lib/desk.ts';
 import { feed } from '../lib/feed.ts';
 import { absent, beforeDollar, meant, plainQuery, topicOf, alike, CATS, countOf, fits, FORMS, groupsOf, SOURCES, VENUES, type Dim, type Chosen } from '../lib/find.ts';
 import { dayMove, fixed, KIND_LABEL, percentOf, PROVIDER_LABEL, sourceOf, tone } from '../lib/labels.ts';
@@ -71,7 +70,7 @@ export function Search({ initial, instruments: known, watch, onPick: give, onTog
   const text = tidy(q), part = beforeDollar(text) ? null : typing(text);
   /** 美股有一万多只，名单里只放看过的，别的边打边找 */
   const [found, setFound] = useState<Instrument[]>([]), [wrong, setWrong] = useState(''), ask = part ? part.word : text;
-  useEffect(() => { if (!DESK || !onFresh || !ask || /^[\d.]+$/.test(ask)) { setFound([]); return; } const gone = new AbortController(), t = setTimeout(() => findStocks(ask, gone.signal).then(all => { if (!gone.signal.aborted) setFound(all); }, () => { /* 没填密钥或没连上，就只有名单里的 */ }), 150); return () => { clearTimeout(t); gone.abort(); }; }, [ask]);
+  useEffect(() => { if (!onFresh || !ask || /^[\d.]+$/.test(ask)) { setFound([]); return; } const gone = new AbortController(), t = setTimeout(() => findStocks(ask, gone.signal).then(all => { if (!gone.signal.aborted) setFound(all); }, () => { /* 没填密钥或没连上，就只有名单里的 */ }), 150); return () => { clearTimeout(t); gone.abort(); }; }, [ask]);
   const instruments = useMemo(() => { const have = new Set(known.map(i => i.id)), more = found.filter(i => !have.has(i.id)); return more.length ? [...known, ...more] : known; }, [known, found]);
   const take = (id: SymbolId, then: (id: SymbolId) => void) => { const fresh = (legsOf(id) ?? [id]).flatMap(x => known.some(i => i.id === x) ? [] : found.filter(i => i.id === x)); if (!fresh.length) return then(id); setWrong(''); void Promise.all(fresh.map(i => pickStock(i.code))).then(all => { all.forEach(i => onFresh?.(i)); then(id); }, e => setWrong((e as Error).message)); };
   const onPick = (id: SymbolId) => take(id, give), onToggle = (id: SymbolId) => take(id, flipWatch);

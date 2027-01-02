@@ -2,6 +2,7 @@ import { useEffect, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
 import { PineEditor as Desktop } from '../../../web/src/panels/PineEditor.tsx';
 import { Icon } from '../../../web/src/ui/Icon.tsx';
+import { useKeyboard } from './keyboard.ts';
 import { PIECES, plain, SIGNS } from '../typing.ts';
 export * from '../../../web/src/panels/PineEditor.tsx';
 
@@ -13,11 +14,10 @@ const back = (what: 'undo' | 'redo') => { area()?.focus({ preventScroll: true })
 
 /** 编辑器就是电脑版那个，下面多两排：常用代码和手机键盘上难找的符号。键盘弹出来时整个让到键盘上面 */
 export function PineEditor(p: ComponentProps<typeof Desktop>) {
-  useEffect(() => {
-    const root = document.documentElement, v = visualViewport; const fit = () => { if (!v) return; root.style.setProperty('--vt', `${Math.max(0, v.offsetTop)}px`); const under = Math.max(0, innerHeight - v.offsetTop - v.height); root.style.setProperty('--vb', `${under}px`); root.toggleAttribute('data-typing', under > 120); };
+  useKeyboard(); useEffect(() => {
     const typed = (e: InputEvent) => { if (e.target !== area() || e.inputType !== 'insertText' || !e.data || e.isComposing) return; const t = area()!, line = t.value.slice(t.value.lastIndexOf('\n', t.selectionStart - 1) + 1, t.selectionStart), to = plain(line, e.data); if (to === e.data) return; e.preventDefault(); document.execCommand('insertText', false, to); };
-    fit(); v?.addEventListener('resize', fit); v?.addEventListener('scroll', fit); addEventListener('beforeinput', typed, true);
-    return () => { v?.removeEventListener('resize', fit); v?.removeEventListener('scroll', fit); removeEventListener('beforeinput', typed, true); for (const k of ['--vt', '--vb']) root.style.removeProperty(k); root.removeAttribute('data-typing'); };
+    addEventListener('beforeinput', typed, true);
+    return () => removeEventListener('beforeinput', typed, true);
   }, []);
   return <><Desktop {...p} />{createPortal(<div className="ph-keys" role="toolbar" aria-label="写代码的快捷按钮" onMouseDown={e => e.preventDefault()}>
     <div>{PIECES.map(([name, code]) => <button key={name} type="button" onClick={() => put(code)}>{name}</button>)}</div>

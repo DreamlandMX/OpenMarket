@@ -28,18 +28,18 @@ export class PayoutFeed {
     return { rows, left: left.size };
   }
   /** 不是美股的返回 null */
-  get(i: Pick<Instrument, 'kind' | 'underlying'>): Promise<Payouts | null> {
-    const code = i.underlying; if (!isUsShare(i) || !/^[A-Z]{1,6}$/.test(code)) return Promise.resolve(null); const now = this.#busy.get(code); if (now) return now;
-    const job = this.#load(code).finally(() => this.#busy.delete(code)); this.#busy.set(code, job); return job;
+  get(i: Pick<Instrument, 'kind' | 'underlying'>, /** 存着的只认十分钟以内的，取不到就抛错 */ fresh = false): Promise<Payouts | null> {
+    const code = i.underlying; if (!isUsShare(i) || !/^[A-Z]{1,6}$/.test(code)) return Promise.resolve(null); const key = `${code}${fresh ? ' now' : ''}`, now = this.#busy.get(key); if (now) return now;
+    const job = this.#load(code, fresh).finally(() => this.#busy.delete(key)); this.#busy.set(key, job); return job;
   }
-  async #load(code: string): Promise<Payouts | null> {
+  async #load(code: string, fresh: boolean): Promise<Payouts | null> {
     const file = join(this.#dir, `${code}.json`), kept = await readFile(file, 'utf8').then(t => JSON.parse(t) as { at: number; v: Payouts | null }).catch(() => null);
-    if (kept && Date.now() - kept.at < FRESH) return kept.v; if (Date.now() - (this.#bad.get(code) ?? 0) < AGAIN) { if (kept) return kept.v; throw new Error('刚刚没有取到'); }
+    if (kept && Date.now() - kept.at < (fresh ? AGAIN : FRESH)) return kept.v; if (Date.now() - (this.#bad.get(code) ?? 0) < (fresh ? 1e4 : AGAIN)) { if (kept && !fresh) return kept.v; throw new Error('刚刚没有取到'); }
     // 一个一个取
     const turn = this.#last.then(async () => {
       const r = await this.#fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${code}?range=10y&interval=3mo&events=div%2Csplit`, { headers: { 'user-agent': 'OpenMarket/1.0 (personal local app)' }, signal: AbortSignal.timeout(15_000) });
       if (r.status === 404) return null; if (!r.ok) throw new Error(`HTTP ${r.status}`); return parsePayouts(await r.json() as Raw);
     }); this.#last = turn.catch(() => {});
-    try { const v = await turn; await mkdir(this.#dir, { recursive: true }); await writeFile(file, JSON.stringify({ at: Date.now(), v })); return v; } catch (e) { this.#bad.set(code, Date.now()); if (kept) return kept.v; throw e; }
+    try { const v = await turn; await mkdir(this.#dir, { recursive: true }); await writeFile(file, JSON.stringify({ at: Date.now(), v })); return v; } catch (e) { this.#bad.set(code, Date.now()); if (kept && !fresh) return kept.v; throw e; }
   }
 }

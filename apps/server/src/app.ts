@@ -7,7 +7,7 @@ import type { Quote } from '@om/shared';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
-import { isDrawingPatch, patchDrawings, SHARED, type Shared, isPair, OI_PERIODS, type OiPeriod, DEPTH_RANGES, isTone, TONE_SECONDS, isAlertInput, isDrawing, isFlags, isInterval, isListId, isListName, isNotes, isMePatch, isBackupId, isPagePatch, isPageSettings, isChannelName, OUTSIDE_FIELDS, isEconRemind, isYieldArea, isOptionCoin, isScanInterval, MAX_SCRIPT_SCAN, isScript, isTemplate, MAX_DRAWINGS, MAX_IMAGE, MAX_SCAN, MAX_LIST_ITEMS, MAX_LIST_NAME, MAX_LISTS, MAX_NOTE, MAX_SCRIPTS, MAX_TEMPLATES, type ClientMessage, type ServerMessage, type WatchList } from '@om/shared';
+import { isDrawingPatch, patchDrawings, SHARED, type Shared, isPair, OI_PERIODS, type OiPeriod, DEPTH_RANGES, isTone, TONE_SECONDS, isAlertInput, isDrawing, isFlags, isInterval, isListId, isListName, isNotes, isMePatch, isBackupId, isPagePatch, isChannelName, OUTSIDE_FIELDS, isEconRemind, isYieldArea, isOptionCoin, isScanInterval, MAX_SCRIPT_SCAN, isScript, isTemplate, MAX_DRAWINGS, MAX_IMAGE, MAX_SCAN, MAX_LIST_ITEMS, MAX_LIST_NAME, MAX_LISTS, MAX_NOTE, MAX_SCRIPTS, MAX_TEMPLATES, type ClientMessage, type ServerMessage, type WatchList } from '@om/shared';
 import type { Market } from './market/market.ts';
 import type { Alerts } from './alerts/watch.ts';
 import type { Store } from './db/store.ts';
@@ -32,6 +32,8 @@ import type { Updates } from './updates.ts';
 import type { Outside } from './alerts/outside.ts';
 import type { Sync } from './sync/sync.ts';
 import type { Pusher } from './sync/push.ts';
+import { changeZone, isJournalEntry, isJournalKey, isPaperRequest, isTimeZone, journalText, MAX_KEPT, mergeEntry, sameEntry, ZONES_KEY, type JournalEntry } from '@om/shared';
+import type { PaperPort } from './paper/port.ts';
 
 /** 现价最多多久往页面发一次，毫秒 */
 const QUOTE_GAP = 50;
@@ -40,7 +42,7 @@ const hostOf = (v: string) => { try { return new URL(v).hostname; } catch { retu
 
 const isVolume = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 100 && v % 10 === 0;
 /** 后来加的几样，没有就没有对应的接口 */
-export interface Extras { scripts?: ScriptScanner; payouts?: PayoutFeed; ipos?: Ipos; econ?: Econ; rates?: Rates; outside?: Outside; /** 换成界面的语言 */ words?: (s: string) => string; disk?: Disk; updates?: Updates; sync?: Sync; pusher?: Pusher; /** 走不走代理。手机版没有 */ net?: Net; /** 美股正股，要自己填密钥。手机版没有 */ stocks?: Stocks; keys?: Keys; /** 数据文件坏过、换了新的，要告诉用户 */ recovered?: { get: () => Recovered | null; drop: () => void }; /** 出了错，看看是不是数据文件坏了 */ broken?: (e: unknown) => void }
+export interface Extras { scripts?: ScriptScanner; payouts?: PayoutFeed; ipos?: Ipos; econ?: Econ; rates?: Rates; outside?: Outside; /** 换成界面的语言 */ words?: (s: string) => string; disk?: Disk; updates?: Updates; sync?: Sync; pusher?: Pusher; /** 模拟交易 */ paper?: PaperPort; /** 走不走代理。手机版没有 */ net?: Net; /** 美股正股，要自己填密钥。手机版没有 */ stocks?: Stocks; keys?: Keys; /** 数据文件坏过、换了新的，要告诉用户 */ recovered?: { get: () => Recovered | null; drop: () => void }; /** 出了错，看看是不是数据文件坏了 */ broken?: (e: unknown) => void }
 export async function buildApp(market: Market, store: Store, webDir?: string, alerts?: Alerts, icons?: Icons, companies?: Companies, backups?: Backups, images?: Images, more: Extras = {}) {
   const app = Fastify({ bodyLimit: 256 * 1024 });
   await app.register(websocket, { options: { maxPayload: 16 * 1024 } });
@@ -75,14 +77,15 @@ export async function buildApp(market: Market, store: Store, webDir?: string, al
   }
   const { stocks, keys } = more;
   if (stocks) {
-    app.get('/api/keys', () => stocks.board());
+    const board = () => ({ ...stocks.board(), synced: !!more.sync?.state.on }); app.get('/api/keys', board);
     /** 哪家的密钥变了，它的品种名单跟着变 */
-    const again = async (id: KeyId) => { await Promise.all((id === 'oanda' ? ['oanda'] : id === 'massive' ? ['us', 'cme'] : ['us']).map(p => market.relist(p).catch(e => console.warn('品种名单没有换上', p, (e as Error).message)))); return stocks.board(); };
-    app.put<{ Params: { id: string }; Body: { key?: unknown; secret?: unknown } | null }>('/api/keys/:id', { bodyLimit: 1024 }, async (req, reply) => { const h = houseOf(req.params.id), key = req.body?.key, secret = req.body?.secret; if (!h) return reply.code(404).send({ error: '没有这一家' }); if (typeof key !== 'string' || !key.trim()) return reply.code(400).send({ error: '还没填密钥' }); const error = await keys!.meter(h.id).fill(key, typeof secret === 'string' ? secret : ''); if (error) return reply.code(400).send({ error }); return again(h.id); });
-    app.delete<{ Params: { id: string } }>('/api/keys/:id', async (req, reply) => { const h = houseOf(req.params.id); if (!h) return reply.code(404).send({ error: '没有这一家' }); keys!.drop(h.id); return again(h.id); });
-    app.post<{ Body: { id?: unknown } | null }>('/api/keys-first', { bodyLimit: 1024 }, (req, reply) => { const h = houseOf(String(req.body?.id ?? '')); if (req.body?.id && !h?.stock) return reply.code(400).send({ error: '没有这一家' }); keys!.prefer(h?.id); return stocks.board(); });
+    const again = async (id: KeyId) => { await Promise.all((id === 'oanda' ? ['oanda'] : id === 'massive' ? ['us', 'cme'] : ['us']).map(p => market.relist(p).catch(e => console.warn('品种名单没有换上', p, (e as Error).message)))); return board(); };
+    app.put<{ Params: { id: string }; Body: { key?: unknown; secret?: unknown } | null }>('/api/keys/:id', { bodyLimit: 1024 }, async (req, reply) => { const h = houseOf(req.params.id), key = req.body?.key, secret = req.body?.secret; if (!h) return reply.code(404).send({ error: '没有这一家' }); if (typeof key !== 'string' || !key.trim()) return reply.code(400).send({ error: '还没填密钥' }); const error = await keys!.meter(h.id).fill(key, typeof secret === 'string' ? secret : ''); if (error) return reply.code(400).send({ error }); more.sync?.touch(); return again(h.id); });
+    app.delete<{ Params: { id: string } }>('/api/keys/:id', async (req, reply) => { const h = houseOf(req.params.id); if (!h) return reply.code(404).send({ error: '没有这一家' }); keys!.drop(h.id); more.sync?.touch(); return again(h.id); });
+    app.put<{ Body: { on?: unknown } | null }>('/api/keys-share', { bodyLimit: 1024 }, (req, reply) => { const on = req.body?.on; if (typeof on !== 'boolean') return reply.code(400).send({ error: '没有说要打开还是关掉' }); if (on && !more.sync?.state.on) return reply.code(400).send({ error: '要先在“同步”里连上手机' }); keys!.setShare(on); more.sync?.touch(); return board(); });
+    app.post<{ Body: { id?: unknown } | null }>('/api/keys-first', { bodyLimit: 1024 }, (req, reply) => { const h = houseOf(String(req.body?.id ?? '')); if (req.body?.id && !h?.stock) return reply.code(400).send({ error: '没有这一家' }); keys!.prefer(h?.id); more.sync?.touch(); return board(); });
     app.get<{ Querystring: { q?: string } }>('/api/stocks/find', req => stocks.find(String(req.query.q ?? '').slice(0, 40)));
-    app.post<{ Body: { code?: unknown } | null }>('/api/stocks/pick', { bodyLimit: 1024 }, async (req, reply) => { const got = await stocks.pick(String(req.body?.code ?? '')); if (!got) return reply.code(404).send({ error: '没有这只美股' }); await market.relist('us'); return got; });
+    app.post<{ Body: { code?: unknown } | null }>('/api/stocks/pick', { bodyLimit: 1024 }, async (req, reply) => { const got = await stocks.pick(String(req.body?.code ?? '')); if (!got) return reply.code(404).send({ error: '没有这只美股' }); await market.relist('us'); more.sync?.touch(); return got; });
   }
   app.get('/api/recovered', () => ({ got: recovered?.get() ?? null })); app.delete('/api/recovered', () => { recovered?.drop(); return { got: null }; });
   app.post('/api/retry', async () => { await market.retry(); return { done: true }; });
@@ -237,6 +240,36 @@ export async function buildApp(market: Market, store: Store, webDir?: string, al
     app.post('/api/sync/end', async (_req, reply) => done(await sync.end(), reply));
   }
 
+  if (more.paper) {
+    const { paper } = more; paper.onChange(() => clients.forEach((_, f) => f({ type: 'changed', what: 'paper' })));
+    app.get('/api/paper', () => paper.book());
+    app.get<{ Querystring: { account?: string; before?: string; limit?: string } }>('/api/paper/fills', req => { const { account = '', before, limit } = req.query; return paper.fills(account, Math.min(500, Math.max(1, Number(limit) || 100)), Number(before) || undefined); });
+    const page = (q: { account?: string; before?: string; limit?: string }): [string, number, number | undefined] => [String(q.account ?? ''), Math.min(500, Math.max(1, Number(q.limit) || 100)), Number(q.before) || undefined];
+    app.get<{ Querystring: { account?: string; before?: string; limit?: string } }>('/api/paper/past', req => paper.past(...page(req.query)));
+    app.get<{ Querystring: { account?: string; before?: string; limit?: string } }>('/api/paper/logs', req => paper.logs(...page(req.query)));
+    app.get('/api/paper/trades', () => paper.trades());
+    app.get('/api/paper/away', () => paper.away());
+    app.get<{ Querystring: { account?: string } }>('/api/paper/curve', req => paper.curve(String(req.query.account ?? '')));
+    app.get<{ Querystring: { symbol?: string } }>('/api/paper/quote', req => paper.quote(String(req.query.symbol ?? '')));
+    // 时间用这里的，页面上的钟可能不准
+    app.post<{ Body: unknown }>('/api/paper/request', { bodyLimit: 8192 }, async (req, reply) => { const r = { ...(req.body as object | null), at: Date.now() }; return isPaperRequest(r) ? paper.request(r) : reply.code(400).send({ error: '这条指令不对' }); });
+    app.post('/api/paper/thaw', async (_req, reply) => { if (!paper.thaw) return reply.code(404).send({ error: '要在电脑上确认' }); paper.thaw(); return paper.book(); });
+  }
+  // ---- 交易日记 ----
+  {
+    const read = (key: string) => { const s = store.journal().get(key); try { return s === undefined ? undefined : JSON.parse(s) as JournalEntry; } catch { return undefined; } }, zones = () => store.zones() ?? [{ zone: Intl.DateTimeFormat().resolvedOptions().timeZone, from: 0 }];
+    app.get('/api/journal', () => ({ zones: zones(), entries: Object.fromEntries([...store.journal().keys()].filter(k => k !== ZONES_KEY).flatMap(k => { const e = read(k); return e ? [[k, e]] : []; })) }));
+    /** base 是打开时的样子。这段时间别处改过，就合起来，两边写的都留着 */
+    app.put<{ Body: { key?: unknown; base?: unknown; entry?: unknown } | null }>('/api/journal', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
+      const { key, base, entry } = req.body ?? {}; if (typeof key !== 'string' || !isJournalKey(key) || key === ZONES_KEY || !isJournalEntry(entry) || base && !isJournalEntry(base)) return reply.code(400).send({ error: '这条日记存不了，可能太长了' });
+      const now = read(key), mine: JournalEntry = { ...entry, edited: Date.now() }, next = now && !sameEntry(now, base as JournalEntry | undefined) ? mergeEntry(base as JournalEntry | undefined, mine, now) : mine; if ((next.text?.length ?? 0) > MAX_KEPT) return reply.code(400).send({ error: '这一篇太长了，存不下。先删掉一些' });
+      // 内容没有变就不写，不然时间一变又要同步一次
+      if (now && sameEntry(now, next) && journalText(now.trade ?? null) === journalText(next.trade ?? null)) return now; store.setJournal(key, journalText(next)); return next;
+    });
+    app.put<{ Body: { zone?: unknown } | null }>('/api/journal/zone', { bodyLimit: 1024 }, async (req, reply) => { const zone = req.body?.zone; if (!isTimeZone(zone)) return reply.code(400).send({ error: '没有这个时区' }); store.setJournal(ZONES_KEY, journalText(changeZone(zones(), zone, Date.now()))); return zones(); });
+    /** 离开日记那一页，马上送出去 */
+    app.post('/api/journal/send', async () => { more.sync?.hurry(); return { ok: true }; });
+  }
   if (more.disk) { app.get('/api/disk', () => more.disk!.use()); app.post('/api/disk/clear', () => more.disk!.clear()); }
 
   app.post<{ Body: { url?: unknown } }>('/api/import/tradingview', { bodyLimit: 4096 }, async (req, reply) => {

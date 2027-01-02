@@ -197,3 +197,14 @@ it('两边断网时都改过同一张自选表，一个一个品种合起来', a
   expect(JSON.parse(mergeList(base, l('长线', '#股票', 'b', '#币', 'c'), l('自选', '#股票', 'a', 'b', 'z', '#币', 'c'), false))).toEqual({ name: '长线', items: ['#股票', 'b', 'z', '#币', 'c'] });
   expect(JSON.parse(mergeList(base, base, l('短线', 'c'), true))).toEqual({ name: '短线', items: ['c'] }); expect(JSON.parse(mergeList(base, l('甲', 'c'), l('乙', 'a'), true)).name).toBe('甲');
 });
+
+it('电脑钟快一小时，断网时改的，连上照样送得出去；钟慢的补上差的那段', async () => {
+  const real = Date.now, a = device('pc'), b = device('phone', { clock: () => real() + 3_600_000 }), c = device('pc', { clock: () => real() - 3_600_000 }); /* 打招呼慢一点，扫改动的时候还不知道钟准不准 */ class Slow extends WebSocket { override send(d: string) { if (String(d).includes('"hi"')) setTimeout(() => super.send(d), 200); else super.send(d); } } const { r } = await pair(a, b); expect(c.sync.join(a.sync.pair!)).toBe(''); await ready(c); expect(r).toBeTruthy();
+  for (const [d, off] of [[b, 3_600_000], [c, -3_600_000]] as const) { const saved = d.store.syncSaved<object>()!; d.sync.close(); d.store.setDrawings('hl:BTC', [...d.store.drawings('hl:BTC'), line(`z${off}`)]); const again = new Sync({ store: d.store, kind: 'pc', has: () => true }, { soon: 5, clock: () => real() + off, Socket: Slow as unknown as typeof WebSocket }); stops.push(() => again.close()); expect(saved).toBeTruthy(); again.start(); again.touch(); await until(() => d.store.syncRows().some(x => x.dirty)); const wrote = d.store.syncRows().find(x => x.dirty)!.at; await until(() => again.state.phase === 'ready' && !again.state.left, 4000); const sent = d.store.syncRows().find(x => x.key.includes('z'))!.at; expect(Math.abs(sent - real())).toBeLessThan(5000); expect(Math.abs(wrote - real())).toBeGreaterThan(3_000_000); await until(() => a.lines().includes(`z${off}`)); }
+}, 15_000);
+it('加的品种送到了、回音丢了，断网时又删掉：连上以后不会自己回来', async () => {
+  const { a, b } = await pair(), list = (...items: string[]) => a.store.setWatchlist({ id: 'main', name: '自选', items }); list('hl:BTC'); a.sync.touch(); await until(() => b.store.watchlists()[0]!.items.join() === 'hl:BTC'); await ready(a); let cut = false; const real = WebSocket.prototype.send;
+  // 送出去以后马上断开，收不到回音
+  const spy = vi.spyOn(WebSocket.prototype, 'send').mockImplementation(function (this: WebSocket, d) { real.call(this, d as string); if (!cut && String(d).includes('"put"')) { cut = true; this.onmessage = null; setTimeout(() => this.close(), 60); } });
+  list('hl:BTC', 'hl:ETH'); a.sync.touch(); await until(() => cut && b.store.watchlists().some(w => w.items.includes('hl:ETH'))); list('hl:BTC'); a.sync.touch(); spy.mockRestore(); await new Promise(x => setTimeout(x, 100)); await until(() => a.sync.state.phase === 'ready' && !a.sync.state.left, 5000); await until(() => !b.store.watchlists().some(w => w.items.includes('hl:ETH')), 4000); expect(a.store.watchlists().some(w => w.items.includes('hl:ETH'))).toBe(false);
+}, 15_000);

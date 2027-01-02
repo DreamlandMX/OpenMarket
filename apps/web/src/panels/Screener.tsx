@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { allSymbols, GRADE_LABEL, MAX_SCAN, MAX_SCRIPT_SCAN, SCAN_INTERVALS, scriptName, signalsOf, type Instrument, type QuoteBoard, type ScanInterval, type Script, type SymbolId, type WatchList } from '@om/shared';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { allSymbols, GRADE_LABEL, MAX_SCAN, MAX_SCRIPT_SCAN, SCAN_INTERVALS, type Instrument, type QuoteBoard, type ScanInterval, type Script, type SymbolId, type WatchList } from '@om/shared';
 import { getQuotes, scan, scanScript } from '../lib/api.ts';
 import { compact, fixed, intervalLabel, PROVIDER_LABEL, signed, sourceOf, tone } from '../lib/labels.ts';
 import { countOf, merged, BANDS, FIRST, FLOORS, LIST_ALL, LIST_NOW, GRADES, MACDS, PEAKS, SURGES, TECH_KEYS, kindOf, KINDS, MAS, MOVES, everyName, FIELDS, parseFilters, RSIS, rowsOf, ruleReady, ruleText, ruleValue, screen, sift, tiles, type Cover, type Filters, type Got, type Rule, type Kind, type MoveFilter, type ScreenRow, type SortKey, type TechFilters, scriptKey, screenWith, type ScreenAsk } from '../lib/screen.ts';
@@ -7,6 +7,7 @@ import { useElsewhere } from '../lib/elsewhere.ts';
 import { ScreenMenu } from './ScreenMenu.tsx';
 import { NEW, ScreenRules } from './ScreenRules.tsx';
 import { Badge, Icon, Star } from '../ui/Icon.tsx';
+import { Grip, useHeight } from '../ui/Grip.tsx';
 
 const KEY = 'om.screen', HEIGHT = 'om.screenheight', EVERY = 15_000, PAGE = 100, TILES = 80;
 const COLUMNS: [SortKey, string, string][] = [['last', '现价', ''], ['change', '24h 涨跌', '和 24 小时前比'], ['swing', '24h 振幅', '24 小时最高到最低，占现价百分之几。Hyperliquid 和 Gate 不提供，写“无”'], ['place', '高低位置', '现价在 24 小时最低和最高之间的位置，100% 就是最高，0% 就是最低。Hyperliquid 和 Gate 不提供，写“无”'], ['turnover', '24h 成交额', '换算成美元'], ['funding', '资金费率', '换算成每 8 小时。正数是多头付给空头']];
@@ -15,15 +16,9 @@ const Pick = <K extends string>({ name, all, value, onPick }: { name: string; al
 interface Props { instruments: Instrument[]; /** 自己存的脚本 */ scripts: readonly Script[]; /** 正在看的那张自选表里的 */ watch: ReadonlySet<SymbolId>; lists: readonly WatchList[]; active: SymbolId; /** 从别处点了“用此脚本筛选” */ ask?: ScreenAsk | undefined; onAsked: () => void; onPick: (id: SymbolId) => void; onToggle: (id: SymbolId) => void; onClose: () => void }
 /** 全部品种按涨跌、成交额筛选和排序，或者看热力图。停在图的下面，点一个就换到那个品种，不关掉 */
 export function Screener({ instruments, scripts, watch, lists, active, ask: wanted, onAsked, onPick, onToggle, onClose }: Props) {
-  const panel = useRef<HTMLElement>(null), /** 盖住图，占满中间 */ [tall, setTall] = useState(false), /** 展开了哪几个品种的别的来源 */ [opened, setOpened] = useState<ReadonlySet<string>>(new Set()), [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT)) || 340), [f, setF] = useState(() => parseFilters(localStorage.getItem(KEY))), [board, setBoard] = useState<QuoteBoard | null>(null), [error, setError] = useState(''), [most, setMost] = useState(PAGE), put = (v: Partial<Filters>) => { setF(o => ({ ...o, ...v })); setMost(PAGE); };
+  const /** 盖住图，占满中间 */ [tall, setTall] = useState(false), /** 展开了哪几个品种的别的来源 */ [opened, setOpened] = useState<ReadonlySet<string>>(new Set()), size = useHeight(HEIGHT, 340, 200), { height } = size, [f, setF] = useState(() => parseFilters(localStorage.getItem(KEY))), [board, setBoard] = useState<QuoteBoard | null>(null), [error, setError] = useState(''), [most, setMost] = useState(PAGE), put = (v: Partial<Filters>) => { setF(o => ({ ...o, ...v })); setMost(PAGE); };
   // 别的窗口改了条件，只换内容，不整块重画
-  useElsewhere(keys => { if (keys.has(KEY)) setF(old => { const now = { ...parseFilters(localStorage.getItem(KEY)), text: old.text }; return JSON.stringify(now) === JSON.stringify(old) ? old : now; }); if (keys.has(HEIGHT)) setHeight(Number(localStorage.getItem(HEIGHT)) || 340); });
-  const resize = (v: number) => { const h = Math.round(Math.max(200, Math.min(v, innerHeight * 0.7))); localStorage.setItem(HEIGHT, String(h)); setHeight(h); };
-  const drag = (e: PointerEvent) => {
-    const from = e.clientY, start = panel.current!.offsetHeight, el = e.currentTarget; el.setPointerCapture(e.pointerId);
-    const move = (m: Event) => resize(start + from - (m as globalThis.PointerEvent).clientY), stop = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', stop); el.removeEventListener('pointercancel', stop); };
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', stop); el.addEventListener('pointercancel', stop);
-  };
+  useElsewhere(keys => { if (keys.has(KEY)) setF(old => { const now = { ...parseFilters(localStorage.getItem(KEY)), text: old.text }; return JSON.stringify(now) === JSON.stringify(old) ? old : now; }); if (keys.has(HEIGHT)) size.again(); });
   useEffect(() => { const { text: _, ...keep } = f; localStorage.setItem(KEY, JSON.stringify(keep)); }, [f]);
   useEffect(() => {
     const gone = new AbortController(); let timer = 0;
@@ -61,8 +56,8 @@ export function Screener({ instruments, scripts, watch, lists, active, ask: want
   const leads = groups.map(g => g.row), ups = leads.filter(r => r.change > 0).length, downs = leads.filter(r => r.change < 0).length, on = countOf(f);
   /** 照刚才的快慢估还要多久 */
   const pace = useRef({ left: 0, at: 0, rest: 0 }); if (!left) pace.current = { left: 0, at: 0, rest: 0 }; else if (!pace.current.at || left > pace.current.left) pace.current = { left, at: Date.now(), rest: 0 }; else if (left < pace.current.left && Date.now() - pace.current.at > 5000) pace.current = { left, at: Date.now(), rest: (Date.now() - pace.current.at) / (pace.current.left - left) * left }; const { rest } = pace.current;
-  return <section ref={panel} className={`pine screener ${tall ? 'tall' : ''}`} style={{ height }} aria-label="筛选器">
-    <div className="grip" role="separator" aria-orientation="horizontal" aria-label="调整筛选器高度" aria-valuenow={height} tabIndex={0} onPointerDown={drag} onKeyDown={e => { const d = { ArrowUp: 20, ArrowDown: -20 }[e.key]; if (d) { e.preventDefault(); resize(height + d); } }} />
+  return <section className={`pine screener ${tall ? 'tall' : ''}`} style={{ height }} aria-label="筛选器">
+    <Grip label="调整筛选器高度" at={size} />
     <div className="ph"><h2>筛选器</h2><span className="mute" role="status">{board ? <>{groups.length} 个，涨 {ups}，跌 {downs}</> : error ? '' : '正在取行情'}</span>{on > 0 && <span className="fon" role="status">现在有 {on} 个条件<button className="textlink" onClick={() => { setGone([]); setBefore(null); setF(o => ({ ...FIRST, sort: o.sort, down: o.down, map: o.map, merge: o.merge })); setMost(PAGE); }}>全部去掉</button></span>}<span className="grow" /><button className="b ic" aria-pressed={tall} aria-label={tall ? '缩回图的下面' : '放大，盖住图'} title={tall ? '缩回图的下面' : '放大，盖住图'} onClick={() => setTall(!tall)}><Icon name={tall ? 'shrink' : 'grow'} /></button><button className="b ic" aria-label="关闭筛选器" title="关闭" onClick={onClose}><Icon name="close" /></button></div>
     <div className="sbar">
       <input type="search" value={f.text} placeholder="代码或名称" aria-label="搜代码或名称" onChange={e => put({ text: e.target.value })} />

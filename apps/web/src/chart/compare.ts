@@ -1,5 +1,5 @@
 import { registerOverlay, type Chart, type Coordinate, type IndicatorCreate, type KLineData, type OverlayFigure, type YAxis } from 'klinecharts';
-import { compute, indicatorOf, isSpread, lineName, type Candle, type HistoryPage, type Interval, type SymbolId } from '@om/shared';
+import { compute, indicatorOf, isSpread, type Candle, type HistoryPage, type Interval, type SymbolId } from '@om/shared';
 import type { Compared } from '../lib/compared.ts';
 import { fixed, signed } from '../lib/labels.ts';
 import { alongside } from './axis.ts';

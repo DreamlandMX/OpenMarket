@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { copyName, freeName, isExternalRow, MAX_LIST_ITEMS, MAX_LISTS, sectionTitle, type Instrument, type Notes, type SymbolId, type WatchList } from '@om/shared';
+import { copyName, freeName, isExternalRow, MAX_LIST_ITEMS, MAX_LISTS, sectionTitle, type Notes, type SymbolId, type WatchList } from '@om/shared';
 import { codeOf, KIND_LABEL, sourceOf } from '../lib/labels.ts';
 import { shift } from '../lib/listOrder.ts';
 import { moveTo, pickRows } from '../lib/watch.ts';

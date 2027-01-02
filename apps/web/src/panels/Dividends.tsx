@@ -1,25 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { allSymbols, IPO_STATUS, type Dividend, type Instrument, type Ipo, type IpoStatus, type SymbolId, type WatchList } from '@om/shared';
+import { IPO_STATUS, type Ipo, type IpoStatus } from '@om/shared';
 import { getDividends, getIpos } from '../lib/api.ts';
-import { awayText, companiesIn, dividendGroups } from '../lib/calendar.ts';
+import { awayText, dividendGroups } from '../lib/calendar.ts';
 import { showDay, weekdayOf } from '../lib/dates.ts';
 import { compact } from '../lib/labels.ts';
 import { Badge } from '../ui/Icon.tsx';
+import { MOST, useListRows, type ListProps } from './listRows.tsx';
 
-const ALL = '*', MOST = 200, TIMES: Record<number, string> = { 1: '一年一次', 2: '半年一次', 4: '一季一次', 12: '一月一次' };
+const TIMES: Record<number, string> = { 1: '一年一次', 2: '半年一次', 4: '一季一次', 12: '一月一次' };
 /** 自选表里的股票哪天除息。以前的日期是确认的，以后的按去年同一次推算 */
-export function Dividends({ lists, list, instruments, active, onPick }: { lists: readonly WatchList[]; list: string | undefined; instruments: ReadonlyMap<SymbolId, Instrument>; active: SymbolId | undefined; onPick: (id: SymbolId) => void }) {
-  const [own, setOwn] = useState<string>(), at = own === ALL || lists.some(l => l.id === own) ? own! : list ?? lists[0]?.id ?? ALL, items = useMemo(() => at === ALL ? allSymbols(lists) : lists.find(l => l.id === at)?.items ?? [], [at, lists]);
-  const { stocks } = useMemo(() => companiesIn(items, instruments), [items, instruments]), ask = useMemo(() => stocks.slice(0, MOST).map(i => i.id), [stocks]), key = ask.join(' ');
-  const [got, setGot] = useState<Record<SymbolId, Dividend | null>>({}), [left, setLeft] = useState<number | null>(null), [error, setError] = useState('');
-  useEffect(() => {
-    setLeft(null); setError(''); if (!ask.length) return; const gone = new AbortController(); let timer = 0;
-    const go = () => getDividends(ask, gone.signal).then(r => { setGot(o => ({ ...o, ...r.rows })); setLeft(r.left); setError(''); timer = window.setTimeout(go, r.left ? 1500 : 30 * 60_000); }, e => { if (gone.signal.aborted) return; setError((e as Error).message); timer = window.setTimeout(go, 20_000); });
-    void go(); return () => { gone.abort(); clearTimeout(timer); };
-  }, [key]);
+export function Dividends(props: ListProps) {
+  const { active, onPick } = props;
+  const { stocks, got, left, error, pick } = useListRows(props, getDividends);
   const { groups, none } = useMemo(() => dividendGroups(stocks.slice(0, MOST), got, Date.now()), [stocks, got]);
   return <>
-    <div className="ph"><h2>除息日</h2><select aria-label="看哪张自选表" value={at} onChange={e => setOwn(e.target.value)}>{lists.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}{lists.length > 1 && <option value={ALL}>全部自选表</option>}</select></div>
+    <div className="ph"><h2>除息日</h2>{pick}</div>
     <div className="scroll">
       {error && <p className="note bad" role="alert">没有取到，会自动重试：{error}</p>}
       {!stocks.length ? <p className="note">这张表里没有美股。把 AAPL、SPY 这类加进自选，这里就会列出它们的除息日。</p> : <>

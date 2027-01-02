@@ -65,7 +65,7 @@ export class Stocks implements MarketProvider {
     if (wait.every(m => m.stuck === 'key')) return wait[0]!.why('key'); const at = Math.min(...wait.map(m => m.cool)), left = Math.ceil((at - this.#now()) / 1000);
     return left > 3600 || wait.every(m => m.stuck === 'day') ? `填好的几家今天都用满了，${Math.ceil(left / 3600)} 小时后自动恢复` : left > 90 ? `填好的几家现在都用不了，${Math.ceil(left / 60)} 分钟后自动再试` : `填好的几家现在都用不了，${Math.max(1, left)} 秒后自动再试`;
   }
-  board(): KeyBoard { const using = this.#pick('', '1d'), { first } = this.#keys; return { keys: this.#keys.states(), ...(first && { first }), ...(using && { using }) }; }
+  board(): KeyBoard { const using = this.#pick('', '1d'), { first } = this.#keys; return { keys: this.#keys.states(), ...(first && { first }), ...(using && { using }), share: this.#keys.share }; }
   /** 正在看的换了一家，页面要整张图重新取 */
   #reroute() {
     let moved = false; for (const [symbol, all] of this.#charts) for (const one of all) { const now = this.#pick(symbol, one.interval); if (now !== one.via) { one.via = now; one.last = 0; if (now) moved = true; } }
@@ -183,7 +183,7 @@ export class Stocks implements MarketProvider {
       const file = this.#dir && join(this.#dir, 'list.json'), kept = (() => { try { return file ? JSON.parse(readFileSync(file, 'utf8')) as { at: number; all: Listed[] } : undefined; } catch { return undefined; } })(); if (kept?.all.length && this.#now() - kept.at < 7 * DAY) return kept.all;
       try {
         const all = new Map<string, Listed>(); for (const kind of ['stocks', 'etf']) {
-          const r = await this.#keys.fetch(`${this.#url}/${kind}?country=United%20States`, { headers: { 'user-agent': 'OpenMarket/1.0' }, signal: AbortSignal.timeout(60_000) }); if (!r.ok) throw new Error(`名单返回 ${r.status}`);
+          const r = await this.#keys.fetch(`${this.#url}/${kind}?country=United%20States`, { ...(!this.#keys.web && { headers: { 'user-agent': 'OpenMarket/1.0' } }), signal: AbortSignal.timeout(60_000) }); if (!r.ok) throw new Error(`名单返回 ${r.status}`);
           for (const x of (await r.json() as { data?: { symbol: string; name: string; exchange: string; type?: string }[] }).data ?? []) if (EXCHANGES.has(x.exchange) && /^[A-Z]{1,5}(\.[A-Z])?$/.test(x.symbol) && !/Warrant|Preferred|Right|Unit/i.test(x.type ?? '') && !all.has(x.symbol)) { const code = x.symbol.replace('.', ''), cn = cnName(code, true); all.set(x.symbol, { c: x.symbol, n: cn === code ? x.name : cn }); }
         }
         if (!all.size) throw new Error('名单是空的'); const list = [...all.values()]; if (file) { mkdirSync(this.#dir!, { recursive: true }); writeFileSync(file, JSON.stringify({ at: this.#now(), all: list })); } return list;

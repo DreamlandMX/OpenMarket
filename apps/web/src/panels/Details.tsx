@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { houseOf, isSpread, isUsStock, PHASE_LABEL, type FeedStatus, type Instrument } from '@om/shared';
+import { useCalm } from '../lib/calm.ts';
 import { useDaily } from '../lib/daily.ts';
 import { useQuote } from '../lib/feed.ts';
 import { CAP_NOTE, FUTURE_NOTE, INDEX_NOTE, OTC_NOTE, PACE, isShare, STOCK_NOTE, MARK_NOTE, compact, dayMove, fixed, KIND_LABEL, percentOf, signed, sourceOf, STATUS_LABEL, tone, moneyOf } from '../lib/labels.ts';
@@ -30,6 +31,7 @@ export function Details({ instrument: i, price, status, note, hidden, onHidden, 
     if (q.mark) facts.push(['标记价格', fixed(q.mark, p), '标记价格']);
     if (q.oracle) facts.push([i.kind === 'crypto-perp' ? '指数价格' : '参考价格', fixed(q.oracle, p), i.kind === 'crypto-perp' ? '指数价格' : '参考价格']);
   }
+  /* 看的是整年的走势，不用跟着每次报价重算 */ const calmBars = useCalm(bars, `${i.id} ${bars.length}`), calmPast = useCalm(past, `${i.id} ${past.length}`);
   const whole = spot ? 250 : 365, year = bars.slice(-whole), full = year.length >= whole;
   const since = (days: number) => {
     if (!today || last === undefined) return undefined;
@@ -62,8 +64,8 @@ export function Details({ instrument: i, price, status, note, hidden, onHidden, 
       {firm && noCompany && <p className="note flush">财报暂时取不到，稍后会再试。</p>}
       {show('moves') && <><h3>涨跌表现</h3>
       <div className="perf">{PERIODS.map(([t, d]) => { const v = since(d); return <div key={t} className={tone(v?.move ?? 0)} style={{ '--deep': `${Math.min(30, 6 + Math.abs(parseFloat(v?.text.replace('−', '-') ?? '0')) * 1.2)}%` } as CSSProperties}><b>{v?.text ?? '—'}</b><small>{t}</small></div>; })}</div></>}
-      {show('season') && past.length > 0 && <Seasonals bars={past} instrument={i} />}
-      {show('rating') && !isSpread(i.id) && <Technicals bars={bars} />}
+      {show('season') && past.length > 0 && <Seasonals bars={calmPast} instrument={i} />}
+      {show('rating') && !isSpread(i.id) && <Technicals bars={calmBars} />}
       {show('about') && company && <About company={company} ticker={i.code} />}
     </div>
   </section>;

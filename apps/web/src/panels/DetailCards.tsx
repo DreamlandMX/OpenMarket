@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type PointerEvent, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useState, type PointerEvent, type ReactNode } from 'react';
 import { dividendOf, GRADE_LABEL, industryOf, isSpread, nextReport, lastYear, rateBars, type Candle, type Company, type Instrument } from '@om/shared';
 import { getCompany } from '../lib/api.ts';
 import { compact, fixed, signed } from '../lib/labels.ts';
@@ -67,7 +67,7 @@ function Ring({ value, text }: { value: number; text: string }) {
 
 const dayOf = (t: number | string) => { const d = new Date(t); return `${d.getUTCMonth() + 1} 月 ${d.getUTCDate()} 日`; };
 const LINES = ['var(--cmp1)', 'var(--cmp2)', 'var(--cmp3)'], W = 320, H = 150;
-export function Seasonals({ bars, instrument: i }: { bars: Candle[]; instrument: Instrument }) {
+export const Seasonals = memo(function Seasonals({ bars, instrument: i }: { bars: Candle[]; instrument: Instrument }) {
   const list = useMemo(() => isSpread(i.id) ? [] : seasons(bars), [bars, i.id]), [at, setAt] = useState<number | null>(null);
   if (!list.length) return null;
   const all = list.flatMap(s => s.points.map(p => p.pct)), top = Math.max(...all), low = Math.min(...all), gap = (top - low || 1) * 0.06, y = (v: number) => (top + gap - v) / (top - low + gap * 2) * H;
@@ -86,9 +86,9 @@ export function Seasonals({ bars, instrument: i }: { bars: Candle[]; instrument:
     <p className="d-keys">{list.map((s, n) => { const p = near(s); return <Key key={s.year} color={LINES[n]!}>{s.year}　{p ? `${signed(p.pct, 1)}%` : '—'}</Key>; })}</p>
     <p className="note flush">{day}从每年年初算起的涨跌。{list.map(s => s.from && `${s.year} 年从 ${dayOf(s.from)}合约上市算起。`)}{list.length < 3 && '更早没有数据。'}</p>
   </Card>;
-}
+});
 
-export function Technicals({ bars }: { bars: Candle[] }) {
+export const Technicals = memo(function Technicals({ bars }: { bars: Candle[] }) {
   const r = useMemo(() => rateBars(bars), [bars]); if (!r) return null;
   const arc = (n: number) => { const p = (d: number) => { const a = Math.PI * (1 - d); return `${(100 + 80 * Math.cos(a)).toFixed(1)} ${(92 - 80 * Math.sin(a)).toFixed(1)}`; }; return `M${p(n / 5 + 0.012)}A80 80 0 0 1 ${p((n + 1) / 5 - 0.012)}`; };
   // 指针停在对应那一段的中间，和文字一致
@@ -100,4 +100,4 @@ export function Technicals({ bars }: { bars: Candle[] }) {
     <Facts items={[[`均线：${GRADE_LABEL[r.averages.grade]}`, count(r.averages), '均线'], [`震荡指标：${GRADE_LABEL[r.swings.grade]}`, count(r.swings), '震荡指标']]} />
     <p className="note flush">按常见指标投票统计，不是买卖建议。</p>
   </Card>;
-}
+});

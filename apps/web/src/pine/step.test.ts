@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { capture } from './step.ts';
+import { capture } from './capture.ts';
 
 it('存档能把数组、Map、Set 和对象里的内容都还原，多出来的属性去掉', () => {
   const inner = { n: 1, list: [1, 2, 3] }, root: Record<string, any> = { inner, twin: { n: 5, list: ['a'] }, map: new Map([['k', inner]]), set: new Set([1, 2]), deep: [[1], [2]], nan: NaN }, skipped = { n: 1 }; root.skipped = skipped;

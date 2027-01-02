@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import { gunzipSync } from 'node:zlib';
 import { intervalMs, OrderBook, type Book, type Candle, type Instrument, type Interval, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
@@ -27,7 +28,7 @@ export class Htx implements MarketProvider {
   async #get(path: string, params: Record<string, string> = {}, opts?: FetchOpts): Promise<any> { await this.#limit.acquire(1, opts); const d = await fetchJson(`${this.#rest}${path}?${new URLSearchParams(params)}`, opts?.signal && { signal: opts.signal }); if (d.status !== 'ok') throw new Error(`HTX 返回错误：${d['err-msg'] ?? '格式不对'}`); return d.data; }
   async listInstruments(): Promise<Instrument[]> { return (await this.#get('/v1/common/symbols') as any[]).filter(s => s.state === 'online' && s['quote-currency'] === 'usdt' && !/\d[ls]$/.test(s['base-currency'])).map((s): Instrument => { const a = s['base-currency'].toUpperCase(); return { id: `htx:${s.symbol}`, code: `${a}/USDT`, name: cnName(a, false), kind: 'crypto-spot', underlying: a, priceTick: 10 ** -s['price-precision'], pricePrecision: s['price-precision'], volumePrecision: Math.min(8, s['amount-precision']), session: '24x7' }; }); }
   earliest(interval: Interval, now: number) { return now - KEPT * intervalMs(interval); }
-  async getCandles(symbol: string, interval: Interval, [from, to]: Range, opts?: FetchOpts): Promise<Candle[]> { if (!SIZE[interval]) throw new Error(`HTX 没有 ${interval} 周期`); const size = Math.min(2000, Math.max(1, Math.ceil((Date.now() - from) / intervalMs(interval)) + 2)); return (await this.#get('/market/history/kline', { symbol, period: SIZE[interval]!, size: `${size}` }, opts) as any[]).map(bar).filter(c => c.time >= from && c.time < to).reverse(); }
+  async getCandles(symbol: string, interval: Interval, [from, to]: Range, opts?: FetchOpts): Promise<Candle[]> { if (!SIZE[interval]) throw new Error(`HTX 没有 ${interval} 周期`); const size = Math.min(2000, Math.max(1, Math.ceil((clock.now() - from) / intervalMs(interval)) + 2)); return (await this.#get('/market/history/kline', { symbol, period: SIZE[interval]!, size: `${size}` }, opts) as any[]).map(bar).filter(c => c.time >= from && c.time < to).reverse(); }
   subscribeCandle(symbol: string, interval: Interval, on: (c: Candle) => void) { return this.#stream.subscribe(`${symbol}.kline.${SIZE[interval]}`, k => on(bar(k))); }
   async allQuotes() { return (await this.#get('/market/tickers') as any[]).flatMap((t): [string, Quote][] => { const q = quote(t); return q ? [[t.symbol, q]] : []; }); }
   subscribeQuote(symbol: string, on: (q: Quote) => void) { return this.#stream.subscribe(`${symbol}.detail`, t => { const q = quote(t); if (q) on(q); }); }

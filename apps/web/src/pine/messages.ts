@@ -5,6 +5,7 @@ export function explain(raw: string): { text: string; line?: number } {
   if (raw === 'TIMEOUT') return { text: '有一根 K 线算了超过 8 秒，已停止。请检查循环，或减少计算量。' };
   if (raw === 'TOO_LONG') return { text: '算了很久还没有算完，已停止。请减少计算量。' };
   if (raw === 'STRATEGY_SLOW') return { text: '这个策略算得太慢，80 秒内算不完全部 K 线，所以没有给出回测结果。请减少脚本的计算量。' };
+  if (raw === 'NOT_STRATEGY') return { text: '这是指标，不是策略，没有买卖可以跟。' };
   if (raw === 'FEW_BARS') return { text: '还没有收盘的 K 线，暂时不能回测。' };
   if (raw === 'NO_HISTORY') return { text: '回测要用的历史 K 线没有取到，请检查网络后重新运行。' };
   if (raw === 'SLOW_DATA') return { text: '脚本要的行情等了很久还没取到，请检查网络后再运行。' };

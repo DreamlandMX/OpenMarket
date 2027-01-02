@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import { intervalMs, OrderBook, type Book, type Candle, type Instrument, type Interval, type Level, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
 import { fetchJson, WeightLimiter, type FetchOpts } from './http.ts';
@@ -19,7 +20,7 @@ export class Coinbase implements MarketProvider {
   // 官方上限是一秒 10 次，短时间可以到 15 次
   readonly #limit = new WeightLimiter(480, 12);
 
-  constructor(rest = 'https://api.exchange.coinbase.com', ws = 'wss://ws-feed.exchange.coinbase.com', now: () => number = Date.now) {
+  constructor(rest = 'https://api.exchange.coinbase.com', ws = 'wss://ws-feed.exchange.coinbase.com', now: () => number = clock.now) {
     this.#rest = rest; this.#now = now;
     this.#stream = new LazyStream({
       url: ws,

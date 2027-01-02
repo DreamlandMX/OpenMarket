@@ -20,6 +20,8 @@ export const UPDATE_ACTS = ['check', 'download', 'install', 'seen', 'later'] as 
 export type UpdateAct = typeof UPDATE_ACTS[number];
 
 export const isVersion = (v: unknown): v is string => typeof v === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v);
+/** 小修的版本写成四段。安装程序只认三段，里面把最后两段合在一起：0.2.901 就是 0.2.9.1 */
+export const sayVersion = (v: string) => v.replace(/^(\d+\.\d+)\.(\d+)(\d\d)$/, (_, a: string, b: string, c: string) => `${a}.${b}.${Number(c)}`);
 /** a 比 b 新 */
 export const newer = (a: string, b: string) => { const [x, y] = [a, b].map(v => v.split('.').map(Number)) as [number[], number[]]; for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! > y[i]!; return false; };
 const lines = (v: unknown): ReleaseLine[] => Array.isArray(v) ? v.filter((l): l is [string, string] => Array.isArray(l) && (l.length === 2 || l.length === 3 && (l[2] === 'desktop' || l[2] === 'mobile')) && l.every(t => typeof t === 'string' && !!t.trim() && t.length <= 500)).slice(0, 30) : [];

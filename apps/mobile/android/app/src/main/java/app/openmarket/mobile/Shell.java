@@ -229,7 +229,7 @@ public class Shell extends Plugin {
     }
 
     /** 盯盘时，切到后台也不让系统先收走网页那个进程 */
-    private void steady(boolean on) { getBridge().executeOnMainThread(() -> getBridge().getWebView().setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !on)); }
+    private void steady(boolean on) { getBridge().executeOnMainThread(() -> { /* 轮到它时窗口可能已经关了，再碰页面会闪退 */ if (!getActivity().isDestroyed()) getBridge().getWebView().setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !on); }); }
 
     @PluginMethod
     public void watch(PluginCall call) {

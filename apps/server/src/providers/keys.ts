@@ -11,7 +11,7 @@ export type Fault = 'key' | 'none' | 'minute' | 'day' | 'down';
 /** 这一家现在用不了，可以换下一家 */
 export class Away extends Error { readonly fault: Fault; constructor(fault: Fault, text: string) { super(text); this.fault = fault; } }
 
-interface Kept { key: string; secret?: string; minute?: number; daily?: number; /** 密钥要放在网址里才认 */ inUrl?: true; used?: { day: number; n: number } }
+interface Kept { key: string; secret?: string; minute?: number; daily?: number; /** 密钥要放在网址里才认 */ inUrl?: true; /** 什么时候填的。同步时靠它看有没有换过 */ rev?: number; used?: { day: number; n: number } }
 interface House {
   url: string; minute: number; daily?: number; rule: RegExp; head(k: Kept): Record<string, string>; /** 只能把密钥放在网址里的 */ query?(k: Kept): Record<string, string> | undefined;
   judge(status: number, body: any): Fault | undefined; /** 填密钥时问一次这个 */ test: string; /** 从回答里看套餐 */ plan?(body: any): Partial<Kept>;
@@ -84,7 +84,7 @@ export class Meter {
   async #get(path: string, k: Kept, signal?: AbortSignal): Promise<{ fault: Fault | undefined; body: any }> {
     // 能放在请求头里的都放请求头，网址和日志里没有密钥
     const more = this.#house.query?.(k), url = this.#keys.urlOf(this.id, this.#house.url) + path + (more ? `${path.includes('?') ? '&' : '?'}${new URLSearchParams(more)}` : ''), stop = AbortSignal.timeout(20_000);
-    const r = await this.#keys.fetch(url, { redirect: 'error', headers: { ...this.#house.head(k), 'user-agent': 'OpenMarket/1.0' }, signal: signal ? AbortSignal.any([signal, stop]) : stop }), body = await r.json().catch(() => null); return { body, fault: this.#house.judge(r.status, body) ?? (body ? undefined : 'down') };
+    const r = await this.#keys.fetch(url, { redirect: 'error', headers: { ...this.#house.head(k), ...(!this.#keys.web && { 'user-agent': 'OpenMarket/1.0' }) }, signal: signal ? AbortSignal.any([signal, stop]) : stop }), body = await r.json().catch(() => null); return { body, fault: this.#house.judge(r.status, body) ?? (body ? undefined : 'down') };
   }
   /** 先拿去问一次，对的才存下。返回哪里不对，空的是好了 */
   async fill(key: string, secret = ''): Promise<string> {
@@ -96,18 +96,21 @@ export class Meter {
   }
 }
 
-interface Saved { keys: Partial<Record<KeyId, Kept>>; /** 先用哪一家 */ first?: KeyId; picked: { c: string; n: string }[] }
-/** 各家的密钥，都在本机单独的一个文件里，不进备份和同步，也不再发给页面 */
+/** 同步时传的名字：各家的编号，first 是先用哪家 */
+const FIRST = 'first';
+interface Saved { keys: Partial<Record<KeyId, Kept>>; /** 先用哪一家 */ first?: KeyId; /** 加密同步到手机 */ share?: true; picked: { c: string; n: string }[] }
+/** 各家的密钥，都在本机单独的一个文件里，不进备份，也不再发给页面。打开“同步到手机”以后才加密送到自己的手机 */
 export class Keys {
   readonly now: () => number; readonly fetch: typeof fetch; readonly #file: string | undefined; readonly #base: string | undefined; readonly #heard = new Set<() => void>(); #saved: Saved = { keys: {}, picked: [] }; #later: NodeJS.Timeout | undefined; readonly #all = new Map<KeyId, Meter>();
+  /** 手机网页里用：浏览器不让改 user-agent，FMP 也只认放在网址里的 */ readonly web: boolean;
   /** base 只在测试时用：各家都换成本机的 base/名字 */
-  constructor(file?: string, { now = Date.now, get = fetch, base }: { now?: () => number; get?: typeof fetch; base?: string | undefined } = {}) {
-    this.#file = file; this.now = now; this.fetch = get; this.#base = base; for (const { id } of KEY_HOUSES) this.#all.set(id, new Meter(id, this));
+  constructor(file?: string, { now = Date.now, get = fetch, base, web = false }: { now?: () => number; get?: typeof fetch; base?: string | undefined; web?: boolean } = {}) {
+    this.web = web; this.#file = file; this.now = now; /* 浏览器不让把 fetch 挂在别的东西上叫 */ this.fetch = (...a) => get(...a); this.#base = base; for (const { id } of KEY_HOUSES) this.#all.set(id, new Meter(id, this));
     if (file) try {
       const v = JSON.parse(readFileSync(file, 'utf8')) as Saved & Kept, list = Array.isArray(v.picked) ? v.picked.filter(p => typeof p?.c === 'string' && typeof p.n === 'string') : [];
       // 0.2.7 只有 Twelve Data 一家
       const keys = v.keys && typeof v.keys === 'object' ? v.keys : typeof v.key === 'string' ? { twelve: { key: v.key, ...(v.minute && { minute: v.minute }), daily: v.daily ?? 0, ...(v.used && { used: v.used }) } } : {};
-      this.#saved = { keys: Object.fromEntries(Object.entries(keys).filter(([id, k]) => this.#all.has(id as KeyId) && typeof k?.key === 'string')), ...(this.#all.has(v.first as KeyId) && { first: v.first! }), picked: list };
+      this.#saved = { keys: Object.fromEntries(Object.entries(keys).filter(([id, k]) => this.#all.has(id as KeyId) && typeof k?.key === 'string')), ...(this.#all.has(v.first as KeyId) && { first: v.first! }), ...(v.share === true && { share: true as const }), picked: list };
     } catch { /* 第一次用，还没有 */ }
   }
   meter(id: KeyId) { return this.#all.get(id)!; }
@@ -117,8 +120,25 @@ export class Keys {
   get picked() { return this.#saved.picked; }
   pick(p: { c: string; n: string }) { this.#saved.picked = [...this.#saved.picked, p]; this.write(); }
   prefer(id: KeyId | undefined) { if (id) this.#saved.first = id; else delete this.#saved.first; this.write(); this.tell(); }
-  keep(id: KeyId, k: Kept) { this.#saved.keys[id] = k; this.write(); this.tell(); }
+  keep(id: KeyId, k: Kept) { this.#saved.keys[id] = { ...k, rev: this.now() }; this.write(); this.tell(); }
   drop(id: KeyId) { delete this.#saved.keys[id]; if (this.#saved.first === id) delete this.#saved.first; this.meter(id).reset(); this.write(); this.tell(); }
+  // ---- 同步到手机 ----
+  get share() { return !!this.#saved.share; }
+  setShare(on: boolean) { if (on === this.share) return; if (on) this.#saved.share = true; else delete this.#saved.share; this.write(); }
+  /** 要同步的有哪些。这里只给出改动的时间，密钥本身等到加密时才拿 */
+  marks(): [string, string][] { if (!this.share) return []; const { keys, first } = this.#saved; return [...Object.entries(keys).map(([id, k]): [string, string] => [id, String(k.rev ?? 1)]), ...(first ? [[FIRST, JSON.stringify(first)] as [string, string]] : [])]; }
+  /** 真正送出去的内容。用了多少次是每台设备自己的，不送 */
+  wire(name: string): string | null { if (!this.share) return null; if (name === FIRST) return this.first ? JSON.stringify(this.first) : null; const k = this.kept(name as KeyId); if (!k) return null; const { used: _, rev: __, ...rest } = k; return JSON.stringify(rest); }
+  /** 手机收到电脑送来的。返回有没有变 */
+  take(name: string, value: string | null): boolean {
+    if (name === FIRST) { const id = value === null ? undefined : JSON.parse(value) as KeyId; if (id === this.first || id && !this.#all.has(id)) return false; this.prefer(id); return true; }
+    const id = name as KeyId; if (!this.#all.has(id)) return false; if (value === null) { if (!this.kept(id)) return false; this.drop(id); return true; }
+    const v = JSON.parse(value) as Partial<Kept> | null; if (typeof v?.key !== 'string' || !HOUSES[id].rule.test(v.key)) return false; const num = (n: unknown) => typeof n === 'number' && n >= 0 && Number.isFinite(n), had = this.kept(id);
+    const next: Kept = { key: v.key, ...(typeof v.secret === 'string' && { secret: v.secret }), ...(num(v.minute) && { minute: v.minute! }), ...(num(v.daily) && { daily: v.daily! }), ...((v.inUrl === true || this.web && id === 'fmp') && { inUrl: true as const }), ...(had?.key === v.key && had.used && { used: had.used }) };
+    this.meter(id).reset(); this.keep(id, next); return true;
+  }
+  /** 看过的股票两边都要有，不然自选里的那几只另一边认不出来 */
+  known(c: string, n: string): boolean { if (!/^[A-Z]{1,5}(\.[A-Z])?$/.test(c) || !n || n.length > 200 || this.#saved.picked.length >= 2000 || this.picked.some(p => p.c === c)) return false; this.pick({ c, n }); return true; }
   states() { return [...this.#all.values()].map(m => m.state()); }
   /** 哪一家能不能用变了 */
   onChange(f: () => void) { this.#heard.add(f); }

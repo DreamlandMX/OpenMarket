@@ -3,7 +3,7 @@ import { cover } from '../paint.ts';
 import { fadeIn } from '../feel.ts';
 import { wanted } from '../push.ts';
 import { chartMenu } from '../touch.ts';
-import { INTERVALS, intervalMs, intervalOf, isExternalRow, isInterval, isListName, MAX_SPAN, sortIntervals, type Instrument, type Interval, type SymbolId, type Template, type Unit, type WatchList } from '@om/shared';
+import { isExternalRow, isInterval, isListName, sortIntervals, type Instrument, type SymbolId, type Template, type WatchList } from '@om/shared';
 import { SCALES, type Scale } from '../../../web/src/chart/axis.ts';
 import { RANGES } from '../../../web/src/chart/range.ts';
 import { CHART_TYPES, type ChartType } from '../../../web/src/chart/styles.ts';
@@ -27,6 +27,7 @@ import { APK, SITE } from '../apk.ts';
 import { makeLink } from './link.ts';
 import { canShare, giveLink, nextShare } from './picture.ts';
 import { groupName, Groups } from './Groups.tsx';
+import { openPaper, Stake } from './Paper.tsx';
 import { Times } from './Times.tsx';
 import { Wheel } from './Wheel.tsx';
 export * from '../../../web/src/panels/TopBar.tsx';
@@ -41,11 +42,11 @@ export function TopBar(p: Props) {
   const both = useBox(wide); useLayoutEffect(() => cover(page !== 'chart' && !both), [page, both]); useEffect(() => { if (both && page === 'chart') go('chart'); }, [both, page]);
   const first = useRef(true); useEffect(() => { if (first.current) { first.current = false; return; } fadeIn(); }, [view.symbol, view.interval, view.type, p.tabs.at]);
   // 点了通知进来的，换到那张图
-  const to = useBox(wanted); useEffect(() => { if (!to) return; void allNames().then(l => { if (!l.has(to.symbol)) return; go('chart'); desk.top!.set({ symbol: to.symbol, ...(isInterval(to.interval) && { interval: to.interval }) }); }, () => {}).finally(() => wanted.set(null)); }, [to]);
+  const to = useBox(wanted); useEffect(() => { if (!to) return; void allNames().then(l => { if (!l.has(to.symbol)) return; go('chart'); desk.top!.set({ symbol: to.symbol, ...(isInterval(to.interval) && { interval: to.interval }) }); }, () => {}).finally(() => { /* 等的时候又点了另一条，那条还要用 */ if (wanted.get() === to) wanted.set(null); }); }, [to]);
   return <>
     {both && <Capsules {...p} />}{page === 'chart' && !both ? <><button type="button" className="ph-round ph-leave" aria-label="收起图表" onClick={leave}><Icon name="down" /></button><Capsules {...p} /></> : TITLES[page] && <button type="button" className="ph-round ph-shut" aria-label={`关闭${TITLES[page]}`} onClick={shut}><Icon name="close" /></button>}
       {(both || page !== 'chart' && !TITLES[page]) && <nav className="ph-nav" aria-label="页面">{TABS.filter(([id]) => !both || id !== 'chart').map(([id, name, icon]) => <button key={id} type="button" aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}><Icon name={icon} /><span>{name}</span></button>)}</nav>}
-    {page === 'more' && <More {...p} />}
+    {(both || page === 'chart') && !p.replaying && <Stake symbol={p.instrument?.id ?? view.symbol} code={p.instrument?.code} />}{page === 'more' && <More {...p} />}
     {open === 'hub' && <Hub {...p} />}{open === 'intervals' && <Times {...p} />}{open === 'types' && <Types {...p} />}{open === 'layout' && <Plans {...p} />}{open === 'saved' && <Saved {...p} />}{open === 'axis' && <Axis {...p} />}{open === 'shot' && <Shots {...p} />}{open === 'groups' && <Groups tabs={p.tabs} />}
   </>;
 }
@@ -75,7 +76,7 @@ function Hub(p: Props) {
   return <Sheet title="分析中心" onClose={close} tall left={<button type="button" className="ph-round" aria-label="搜功能" onClick={() => run('find')}><Icon name="search" /></button>}><div className="ph-scroll">
     <div className="ph-grid3"><Tile icon="indicator" name="指标" onClick={then(p.onIndicators)} /><Templates {...tpl} className={`ph-tile ${tpl.linked ? 'on' : ''}`} trigger={<><Icon name="style" /><span>指标布局</span></>} onUse={t => { close(); tpl.onUse(t); }} more={typeof more === 'function' ? shutMenu => more(() => { shutMenu(); close(); }) : more} /><Tile icon="bell" name="新建提醒" onClick={then(p.onAlert)} /><Tile icon="replay" name={p.replaying ? '退出回放' : 'K 线回放'} on={p.replaying} onClick={then(p.onReplay)} />
       <Tile icon="compare" name="对比" on={p.comparing > 0} onClick={then(p.onCompare)} /><Tile icon={view.type} name={CHART_TYPES[view.type]} onClick={() => layer.set('types')} /></div>
-    {(foot?.testing !== undefined || foot?.docking !== undefined) && <div className="ph-card ph-gap">{foot.testing !== undefined && <Line icon="chart" name="策略回测" note="看策略赚了多少、每一笔成交" onClick={then(foot.onTest)} />}{foot.docking !== undefined && <Line icon="table" name="脚本表格" note="脚本自己画的表格" onClick={then(foot.onDock!)} />}</div>}
+    {foot && <div className="ph-card ph-gap"><Line icon="trade" name="模拟交易" note="用虚拟的钱，按真实行情买卖" onClick={then(openPaper)} /><Line icon="memo" name="交易日记" note="写计划和复盘，看哪天赚、哪天亏" onClick={() => run('journal')} />{foot.testing !== undefined && <Line icon="chart" name="策略回测" note="看策略赚了多少、每一笔成交" onClick={then(foot.onTest)} />}{foot.docking !== undefined && <Line icon="table" name="脚本表格" note="脚本自己画的表格" onClick={then(foot.onDock!)} />}</div>}
     <h3>看哪一段</h3><div className="ph-chips">{RANGES.map(r => <button key={r.label} type="button" onClick={then(() => foot?.onRange(r.interval, r.from(Date.now())))}>{r.label}</button>)}<button type="button" onClick={then(() => foot?.onGoTo())}>跳到日期</button></div>
     <h3>这个品种</h3><div className="ph-card"><Line icon="details" name="品种详情和评级" onClick={() => go('details')} /><Line icon="book" name="盘口和成交" onClick={() => go('book')} /><Line icon="table" name="数据表格" onClick={then(() => foot?.onTable())} /></div>
     <h3>图和布局</h3><div className="ph-card"><Line icon="group" name="标签页" note={`${groupName(now)}，一共 ${p.tabs.list.length} 个`} onClick={() => layer.set('groups')} /><Line icon="full" name="一屏几张图" note={LAYOUTS[grid.layout].name} onClick={() => layer.set('layout')} /><Line icon="manage" name="存好的布局" note={saved.current?.name ?? '新建、保存和打开'} onClick={() => layer.set('saved')} /><Line icon="layers" name="图上内容" note="指标、画线和提醒，在这里改和删" onClick={() => go('objects')} /></div>

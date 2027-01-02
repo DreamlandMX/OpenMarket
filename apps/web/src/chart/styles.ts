@@ -30,7 +30,7 @@ export function chartStyles(type: ChartType, { look, theme, cursor }: Skin, css:
   // 空心 K 线和美国线只靠一种颜色画，藏了就什么都没有，所以不听这两个开关
   const full = ['candle_solid', 'heikin', 'renko', 'linebreak', 'range', 'volume'].includes(type), form = isForm(type), edge = (c: string) => full && !look.border ? 'transparent' : c, wick = (c: string) => look.wick ? c : 'transparent', shown = (c: string) => form ? 'transparent' : c;
   const [bodyUp, bodyDown] = [pick('up'), pick('down')], area = pick('area'), tagInk = inkOn(bodyUp, !!own.up);
-  const up = v('up'), down = v('down'), mute = v('mute'), line = v('line'), ink = v('ink'), panel = v('panel'), accent = v('accent');
+  const up = v('up'), down = v('down'), mute = v('mute'), ink = v('ink'), panel = v('panel'), accent = v('accent');
   const family = '"Segoe UI","Microsoft YaHei UI",sans-serif', axis = { axisLine: { color: pick('axis') }, tickLine: { color: pick('axis') }, tickText: { color: pick('text'), size: look.textSize, family } };
   /** 现价标签上面写代码、下面写倒计时的时候，相接的那边不圆 */
   const above = look.lastName ? 0 : TAG_ROUND, below = look.countdown ? 0 : TAG_ROUND;

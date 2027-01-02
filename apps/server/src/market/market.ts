@@ -48,12 +48,13 @@ export class Market {
     this.#timers.push(setInterval(() => void this.archive(), 6 * 3600_000));
     void ready.then(() => this.record()); this.#timers.push(setInterval(() => void this.record(), 5 * 60_000));
   }
-  stop() { this.#stopped = true; this.#depth.stop(); this.#timers.forEach(clearInterval); for (const p of this.#providers.values()) p.stop(); }
+  stop() { this.#stopped = true; this.#depth.stop(); this.#timers.forEach(clearInterval); this.#again.forEach(t => clearTimeout(t)); for (const p of this.#providers.values()) p.stop(); }
 
   /** 这一家的名单变了，马上换上。空的也算 */
   async relist(id: string) { const p = this.#providers.get(id); if (p) { this.#lists.set(id, await p.listInstruments()); this.#settle(); } }
   /** 用户点了重试，或者换了代理：还没有名单的几家马上再要一次 */
   async retry() { await Promise.all([...this.#providers.values()].filter(p => !this.#lists.get(p.id)?.length).map(p => this.#refresh(p, 0, true))); }
+  /** 每家最多排一个重试，新的换掉旧的 */ readonly #again = new Map<string, NodeJS.Timeout>();
   async #refresh(p: MarketProvider, /** 连着失败几次了 */ failed = 0, /** 只试这一次，原来排着的重试照旧 */ once = false) {
     try {
       const list = await p.listInstruments();
@@ -66,7 +67,7 @@ export class Market {
       if (shut) this.#lists.set(p.id, []);
       if (p.regional) { this.#settle(); console.info(shut ? '所在的地区不开放' : '暂时连不上', p.id); return; }
       const wait = RETRY[Math.min(failed, RETRY.length - 1)]!; console.warn(`品种列表更新失败，${wait / 1000} 秒后重试`, p.id, why);
-      if (!this.#stopped && !once) setTimeout(() => void this.#refresh(p, failed + 1), wait).unref();
+      if (!this.#stopped && !once) { clearTimeout(this.#again.get(p.id)); this.#again.set(p.id, setTimeout(() => void this.#refresh(p, failed + 1), wait).unref()); }
     }
   }
 
@@ -198,7 +199,7 @@ export class Market {
       if (c) on(c);
     });
     // 断线期间可能漏掉几根小周期 K 线，重连后重新取
-    p.onResync(() => { bucket = NaN; });
-    return () => { closed = true; stop(); };
+    const fresh = (id: string) => { if (id === p.id) { bucket = NaN; parts.clear(); } }; this.#resync.add(fresh);
+    return () => { closed = true; stop(); this.#resync.delete(fresh); };
   }
 }

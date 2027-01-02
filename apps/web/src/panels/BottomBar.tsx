@@ -9,13 +9,14 @@ import { Icon } from '../ui/Icon.tsx';
 import { UpdateBar } from './Updates.tsx';
 import { Menu } from '../ui/Menu.tsx';
 
-export function BottomBar({ error, info, onRange, onGoTo, testing, onTest, tabling, onTable, docking, onDock }: { error: string; info: string; /** 图上没有策略时是 undefined */ testing: boolean | undefined; onTest: () => void; /** 表格开着 */ tabling: boolean; onTable: () => void; /** 没有移下来的脚本表格时是 undefined */ docking: boolean | undefined; onDock: () => void; onGoTo: () => void; onRange: (interval: Interval, from: number) => void }) {
+export function BottomBar({ error, info, onRange, onGoTo, testing, onTest, tabling, onTable, papering, onPaper, docking, onDock }: { error: string; info: string; /** 图上没有策略时是 undefined */ testing: boolean | undefined; onTest: () => void; /** 表格开着 */ tabling: boolean; onTable: () => void; /** 模拟交易开着 */ papering: boolean; onPaper: () => void; /** 没有移下来的脚本表格时是 undefined */ docking: boolean | undefined; onDock: () => void; onGoTo: () => void; onRange: (interval: Interval, from: number) => void }) {
   const { connected, providers, off } = useFeedState(), wrong = Math.abs(off) >= 30_000 ? Math.abs(off) >= 90_000 ? `${Math.round(Math.abs(off) / 60_000)} 分钟` : `${Math.round(Math.abs(off) / 1000)} 秒` : ''; useKeys();
   return <footer className={`foot${Object.keys(providers).length > 4 ? ' many' : ''}`}>
     {RANGES.map(r => <button key={r.label} className="b" title={r.title} onClick={e => { /* 不留着选中的框：之后换了周期，它就不是现在的范围了 */ e.currentTarget.blur(); onRange(r.interval, r.from(Date.now())); }}>{r.label}</button>)}
     <button className="b ic" aria-label="跳到日期" title={withKey('跳到某一天', 'goto')} onClick={onGoTo}><Icon name="calendar" /></button>
     <button className={`b text test ${tabling ? 'on' : ''}`} aria-pressed={tabling} title="用表格看图上的数据" onClick={onTable}><Icon name="table" />表格</button>
     {testing !== undefined && <button className={`b text test ${testing ? 'on' : ''}`} aria-pressed={testing} onClick={onTest}><Icon name="chart" />策略回测</button>}
+    <button className={`b text test ${papering ? 'on' : ''}`} aria-pressed={papering} title="用虚拟的钱按真实行情买卖" onClick={onPaper}><Icon name="flow" />模拟交易</button>
     {docking !== undefined && <button className={`b text test ${docking ? 'on' : ''}`} aria-pressed={docking} title="从图上移下来的脚本表格" onClick={onDock}><Icon name="table" />脚本表格</button>}
     <span className="grow" /><UpdateBar />
     {wrong && <span className="bad" role="status" title="K 线和提醒已经按交易所的时间算。图上的倒计时还跟着电脑时间，请在系统设置里把时间改准">{off < 0 ? `电脑时间快了 ${wrong}` : `电脑时间慢了 ${wrong}`}</span>}

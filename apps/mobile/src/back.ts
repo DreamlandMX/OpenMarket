@@ -7,6 +7,8 @@ const seen = (e: HTMLElement) => e.getClientRects().length > 0;
 /** 返回键：一次只退一步。先收键盘和菜单，再关窗口、面板，然后从图表回到来的那一页，都没有才让软件退到后台 */
 export function backOnce(): boolean {
   const menu = [...document.querySelectorAll<HTMLElement>(OPEN)].filter(m => m.matches('.menu')).at(-1); if (menu) { menu.hidePopover(); return true; }
+  // 贴底的小窗先收
+  if (document.querySelector('.t-pop')) { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return true; }
   // 品种滚轮开着时，和点外面一样收起来
   if (document.querySelector('.ph-spin[aria-expanded=true]')) { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return true; }
   const windows = [...document.querySelectorAll('dialog')].filter(d => d.open && d.matches(':modal') && !d.classList.contains('ph-ghosted')), top = windows.at(-1);

@@ -56,6 +56,9 @@ export function flatOf(code: string): Flat {
   return { top: list('$'), inner: list('$$'), params: new Set([...params].filter(([, ok]) => ok).map(([n]) => n)) };
 }
 const trimmed = new WeakSet<object>();
+const hidden = new WeakMap<object, readonly string[]>();
+/** 这个对象里有哪些藏起来的名字。存档时要一起记，不然退回去重算会多算一遍 */
+export const hiddenIn = (o: object): readonly string[] | undefined => hidden.get(o);
 /** 这个环境每次都从头算，可以不存没人读的历史 */
 export const trim = (context: object) => { trimmed.add(context); };
 
@@ -70,7 +73,7 @@ function helpers($: Context, flat: Flat | undefined) {
     const { data } = x.series; data[data.length - 1] = v; return x.series;
   };
   // PineTS 只搬列得出来的属性，藏起来的就只留当前值
-  const hide = (o: Local, list: Flat['top']) => { o[READY] = true; for (const [kind, name] of list) if (o[kind] && !(name in o[kind])) Object.defineProperty(o[kind], name, { value: undefined, writable: true, configurable: true, enumerable: false }); };
+  const hide = (o: Local, list: Flat['top']) => { o[READY] = true; for (const [kind, name] of list) if (o[kind] && !(name in o[kind])) { Object.defineProperty(o[kind], name, { value: undefined, writable: true, configurable: true, enumerable: false }); hidden.set(o[kind], [...hidden.get(o[kind]) ?? [], name]); } };
   if (flat) hide($, flat.top);
   const compare = (name: 'gt' | 'lt' | 'ge' | 'le' | 'eq' | 'neq'): Two => math[`__${name}`];
   const [gt, lt, ge, le, eq, neq] = (['gt', 'lt', 'ge', 'le', 'eq', 'neq'] as const).map(compare) as [Two, Two, Two, Two, Two, Two];

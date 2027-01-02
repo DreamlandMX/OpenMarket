@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { isEconRemind, USUAL_REMIND, type EconRemind, isPageSettings, type PagePatch, type SavedPage, allSymbols, keepFlags, type Flags, type Template, type WatchList, MAX_EVENTS, mergeRanges, intervalMs, type Alert, type AlertEvent, type Candle, type Drawing, type Instrument, type Interval, type Range, type Script, type SymbolId, keepNotes, type Notes, NOBODY, type Me, type PageSettings } from '@om/shared';
+import { isJournalBody, isZones, journalText, ZONES_KEY, type JournalEntry, type ZoneSpan, isEconRemind, USUAL_REMIND, type EconRemind, isPageSettings, type PagePatch, type SavedPage, allSymbols, keepFlags, type Flags, type Template, type WatchList, MAX_EVENTS, mergeRanges, intervalMs, type Alert, type AlertEvent, type Candle, type Drawing, type Instrument, type Interval, type Range, type Script, type SymbolId, keepNotes, type Notes, NOBODY, type Me, type PageSettings } from '@om/shared';
 import type { Minutes, Span } from '../market/flow.ts';
 
 const SCHEMA = `
@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS templates (id TEXT PRIMARY KEY, kind TEXT NOT NULL, n
 CREATE TABLE IF NOT EXISTS flow_minutes (symbol TEXT NOT NULL, time INTEGER NOT NULL, cells TEXT NOT NULL, PRIMARY KEY (symbol, time)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS flow_tapes (symbol TEXT PRIMARY KEY, step REAL NOT NULL, spans TEXT NOT NULL, used INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sync (key TEXT PRIMARY KEY, value TEXT, at INTEGER NOT NULL, dirty INTEGER NOT NULL, wait TEXT);
+-- 交易日记，一天一篇、一笔交易一条。body 是 JournalEntry；一天按哪里的时间算也在这里
+CREATE TABLE IF NOT EXISTS journal (key TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 PRAGMA user_version = 1;
 `;
@@ -54,7 +56,7 @@ const V2 = ['#股票', 'hl:xyz:NVDA', 'hl:xyz:AAPL', 'hl:xyz:TSLA', 'hl:xyz:GOOG
 const OLD_DEFAULTS: Record<string, string[]> = { 1: V2.filter(s => !s.startsWith('#')), 2: V2 };
 
 /** 用户自己的东西，不含 K 线。每张表一行一行原样存 */
-export interface Dump { watchlists: { id: string; name: string; items: string }[]; drawings: { symbol: string; items: string }[]; scripts: Item[]; alerts: Item[]; events: { id: number; item: string }[]; templates: { id: string; kind: string; name: string; body: string }[]; /** 颜色标记和备注 */ marks: { key: string; value: string }[]; /** 浏览器里的页面设置 */ page: PageSettings | null }
+export interface Dump { watchlists: { id: string; name: string; items: string }[]; drawings: { symbol: string; items: string }[]; scripts: Item[]; alerts: Item[]; events: { id: number; item: string }[]; templates: { id: string; kind: string; name: string; body: string }[]; /** 颜色标记和备注 */ marks: { key: string; value: string }[]; /** 浏览器里的页面设置 */ page: PageSettings | null; /** 交易日记。以前的备份里没有 */ journal?: { key: string; body: string }[] }
 interface Item { id: string; item: string }
 /** 同步时每一项上次对上的样子。value 是 null 表示删掉了，wait 是收到了但还放不进来的 */
 export interface SyncRow { key: string; value: string | null; at: number; dirty: boolean; wait: string | null }
@@ -189,6 +191,18 @@ export class Store {
   putSyncRows(rows: readonly SyncRow[]) { if (rows.length) this.#tx(() => { const put = this.#db.prepare('INSERT OR REPLACE INTO sync VALUES (?, ?, ?, ?, ?)'); for (const r of rows) put.run(r.key, r.value, r.at, r.dirty ? 1 : 0, r.wait); }); }
   /** 配对密钥在文件里也要抹干净。以前的版本改写时会留下旧的一份，所以整个文件重写一遍 */
   clearSync() { const had = this.#get(SYNC) !== undefined; this.#tx(() => { this.#db.exec('DELETE FROM sync'); const del = this.#db.prepare('DELETE FROM cache WHERE key = ?'); del.run(SYNC); del.run(EXTRA); }); this.#extra = undefined; if (had) this.shrink(); }
+  #journal: Map<string, string> | undefined;
+  /** 存着的每一条，写法固定，同步时直接拿去比 */
+  journal(): ReadonlyMap<string, string> { return this.#journal ??= new Map(this.#db.prepare('SELECT key, body FROM journal ORDER BY key').all().map(r => [r.key as string, r.body as string])); }
+  setJournal(key: string, body: string) { if (this.journal().get(key) === body) return; this.#db.prepare('INSERT INTO journal VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body').run(key, body); this.#journal!.set(key, body); }
+  /** 一天按哪里的时间算。还没定过就是空的 */
+  zones(): ZoneSpan[] | undefined { const text = this.journal().get(ZONES_KEY); if (text === undefined) return undefined; if (this.#zones?.text !== text) { let v: unknown; try { v = JSON.parse(text); } catch { /* 坏的当没有 */ } this.#zones = { text, all: isZones(v) ? v : undefined }; } return this.#zones!.all; }
+  #zones: { text: string; all: ZoneSpan[] | undefined } | undefined;
+  /** 备份里的日记只补不退：没有的补上，两边都有的留较新的，删掉的找回来 */
+  #addJournal(rows: readonly { key: string; body: string }[]) {
+    for (const { key, body } of rows) { let v: unknown; try { v = JSON.parse(body); } catch { continue; } if (!isJournalBody(key, v)) continue; const had = this.journal().get(key); if (had === undefined) { this.setJournal(key, body); continue; } if (key === ZONES_KEY) continue;
+      const old = v as JournalEntry, now = JSON.parse(had) as JournalEntry; if (old.gone !== undefined) continue; if (now.gone !== undefined) this.setJournal(key, journalText({ ...old, edited: Date.now() })); else if (old.edited > now.edited) this.setJournal(key, body); }
+  }
   #extra: Record<string, string> | undefined;
   extras(): Readonly<Record<string, string>> { return this.#extra ??= JSON.parse(this.#get(EXTRA) ?? '{}') as Record<string, string>; }
   setExtra(key: string, value: string | null) { this.setExtras({ [key]: value }); }
@@ -229,15 +243,15 @@ export class Store {
   dump(): Dump {
     const all = <T>(sql: string) => this.#db.prepare(sql).all().map(r => ({ ...r })) as T[], page = this.#get(PAGE);
     return { watchlists: all('SELECT id, name, items FROM watchlists ORDER BY rowid'), drawings: all('SELECT symbol, items FROM drawings ORDER BY symbol'), scripts: all('SELECT id, item FROM scripts ORDER BY rowid'), alerts: all('SELECT id, item FROM alerts ORDER BY rowid'), events: all('SELECT id, item FROM alert_events ORDER BY id'), templates: all('SELECT id, kind, name, body FROM templates ORDER BY rowid'),
-      marks: MARKS.flatMap(key => { const value = this.#get(key); return value === undefined ? [] : [{ key, value }]; }), page: page === undefined ? null : JSON.parse(page) };
+      marks: MARKS.flatMap(key => { const value = this.#get(key); return value === undefined ? [] : [{ key, value }]; }), page: page === undefined ? null : JSON.parse(page), journal: [...this.journal()].map(([key, body]) => ({ key, body })) };
   }
   /** 整个换成备份里的。有一处不对就全部不换 */
   restore(d: Dump) {
-    this.#tx(() => {
+    try { this.#tx(() => {
       const fill = (table: string, keys: string[], rows: object[]) => { this.#db.exec(`DELETE FROM ${table}`); const put = this.#db.prepare(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`); for (const r of rows) put.run(...keys.map(k => (r as Record<string, string | number>)[k]!)); };
       fill('watchlists', ['id', 'name', 'items'], d.watchlists); fill('drawings', ['symbol', 'items'], d.drawings); fill('scripts', ['id', 'item'], d.scripts); fill('alerts', ['id', 'item'], d.alerts); fill('alert_events', ['id', 'item'], d.events); fill('templates', ['id', 'kind', 'name', 'body'], d.templates);
-      const drop = this.#db.prepare('DELETE FROM cache WHERE key = ?'); for (const k of MARKS) /* 以前的备份里没有名字和头像，就留着现在的 */ if (k !== ME || d.marks.some(m => m.key === ME)) drop.run(k); for (const { key, value } of d.marks) if (MARKS.includes(key)) this.#set(key, value); if (d.page) this.setPage(d.page);
-    });
+      const drop = this.#db.prepare('DELETE FROM cache WHERE key = ?'); for (const k of MARKS) /* 以前的备份里没有名字和头像，就留着现在的 */ if (k !== ME || d.marks.some(m => m.key === ME)) drop.run(k); for (const { key, value } of d.marks) if (MARKS.includes(key)) this.#set(key, value); if (d.page) this.setPage(d.page); this.#addJournal(d.journal ?? []);
+    }); } catch (e) { /* 没换成的话，记着的也不能算 */ this.#journal = undefined; throw e; }
   }
 
   instruments(provider: string): Instrument[] { return JSON.parse(this.#get(`instruments:${provider}`) ?? '[]'); }

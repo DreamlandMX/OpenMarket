@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import { intervalMs, OrderBook, type Book, type Candle, type Instrument, type Interval, type Level, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
 import { fetchJson, WeightLimiter, type FetchOpts } from './http.ts';
@@ -37,7 +38,7 @@ export class Kraken implements MarketProvider {
     return rows.map((k): Candle => ({ time: k[0] * 1000, open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[6] })).filter(c => c.time >= from && c.time < to);
   }
   /** 它的 K 线推送一个品种只能要一种周期，两张图会打架，所以用成交来拼 */
-  subscribeCandle(symbol: string, interval: Interval, on: (c: Candle) => void) { const ms = intervalMs(interval), b = tradeBar(interval, { trades: f => this.subscribeTrades(symbol, f), seed: async () => (await this.getCandles(symbol, interval, [Math.floor(Date.now() / ms) * ms - ms, Date.now() + ms])).at(-1) }, on); this.#bars.add(b.again); return () => { this.#bars.delete(b.again); b.stop(); }; }
+  subscribeCandle(symbol: string, interval: Interval, on: (c: Candle) => void) { const ms = intervalMs(interval), b = tradeBar(interval, { trades: f => this.subscribeTrades(symbol, f), seed: async () => (await this.getCandles(symbol, interval, [Math.floor(clock.now() / ms) * ms - ms, clock.now() + ms])).at(-1) }, on); this.#bars.add(b.again); return () => { this.#bars.delete(b.again); b.stop(); }; }
   async allQuotes() { if (!this.#alt.size) await this.listInstruments(); const by = new Map([...this.#alt].map(([id, key]) => [key, id])); return Object.entries(await this.#get('Ticker') as Record<string, any>).flatMap(([k, t]): [string, Quote][] => { const id = by.get(k), last = +t.c[0]; /* 它只给今天零点的开盘价，不是 24 小时前的，涨跌先空着 */ return id && last > 0 ? [[id, { last, prev: NaN, turnover: +t.v[1] * +t.p[1], high: +t.h[1], low: +t.l[1] }]] : []; }); }
   subscribeQuote(symbol: string, on: (q: Quote) => void) { return this.#stream.subscribe(`ticker ${symbol}`, t => { const last = +t.last; if (last > 0) on({ last, prev: last - +t.change, turnover: +t.volume * +t.vwap, high: +t.high, low: +t.low }); }); }
   /** 先给完整的，后面只给变了的。它只保证前 100 档是准的，多出来的要去掉 */

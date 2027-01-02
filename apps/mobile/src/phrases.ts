@@ -16,7 +16,7 @@ export const PHRASES: readonly (readonly [string, string, string])[] = [
   ['深浅色、窗口大小、正在看哪个标签页', '深浅色、正在看哪个标签页', ''],
 ];
 /** 要等鼠标移上去才出现的按钮，手机上用不到，开关一起去掉 */
-export const CUTS = [/* 手机上没有第二个窗口 */ "{ id: 'ownwin', name: '新开一个窗口', alias: '两个屏幕 独立 多窗口 window', run: openOwn }, ", /* 手机用系统的网络，没有自己的代理设置 */ '<button className="b text line" onClick={onNet}><Icon name="signal" />网络和代理</button>', "<h3>图上的按钮</h3>{check('navBtns', '鼠标移到图的下边时，显示缩放和移动按钮')}{check('navStay', '缩放和移动按钮一直显示', !look.navBtns, '要先打开上面这一项')}{check('paneBtns', '鼠标移到指标那一格时，显示调整按钮')}", "{check('axisBtns', '鼠标移到价格轴时，显示自动和对数按钮')}"];
+export const CUTS = [/* 手机上没有第二个窗口 */ "{ id: 'ownwin', name: '新开一个窗口', alias: '两个屏幕 独立 多窗口 window', run: openOwn }, ", /* 手机用系统的网络，没有自己的代理设置 */ '<button className="b text line" onClick={onNet}><Icon name="signal" />网络和代理</button>', "<h3>图上的按钮</h3>{check('tradeBtns', '左上角显示模拟卖出和买入')}{check('navBtns', '鼠标移到图的下边时，显示缩放和移动按钮')}{check('navStay', '缩放和移动按钮一直显示', !look.navBtns, '要先打开上面这一项')}{check('paneBtns', '鼠标移到指标那一格时，显示调整按钮')}", "{check('axisBtns', '鼠标移到价格轴时，显示自动和对数按钮')}"];
 /** 美股时段的英文太长，自选的一格放不下，手机上用短的 */
 const short = (v: string) => `{(document.documentElement.lang.startsWith('en') ? { pre: 'Pre', regular: 'Day', post: 'Post', night: 'Night', closed: 'Closed' }[${v}] : PHASE_LABEL[${v}])}`;
 /** 不是文字的几处：数据表格一行要够手指点；手机第一次打开也显示引导 */

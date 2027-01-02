@@ -1,6 +1,8 @@
-import { freeName, isAlertInput, isDrawing, isFlags, isListId, isListName, isMePatch, isNotes, isScript, isTemplate, MAX_DRAWINGS, MAX_LIST_ITEMS, MAX_LISTS, MAX_SCRIPTS, MAX_TEMPLATES, patchDrawings, type AlertInput, type Drawing, type Shared, type SymbolId, type WatchList } from '@om/shared';
+import { isJournalBody, isJournalPart, mergeJournal, freeName, isAlertInput, isDrawing, isFlags, isListId, isListName, isMePatch, isNotes, isScript, isTemplate, MAX_DRAWINGS, MAX_LIST_ITEMS, MAX_LISTS, MAX_SCRIPTS, MAX_TEMPLATES, patchDrawings, type AlertInput, type Drawing, type Shared, type SymbolId, type WatchList } from '@om/shared';
 import type { Alerts } from '../alerts/watch.ts';
 import { DEFAULT_WATCHLIST, type Store } from '../db/store.ts';
+import type { Keys } from '../providers/keys.ts';
+import { isPaperKey, type PaperSync } from '../paper/port.ts';
 
 /* 把要同步的东西拆成一项一项的，每条画线、每张表、每个标签页各是一项，两边改了不同的项就都留着。
    深浅色、窗口大小、正在看哪个标签页这些只管自己的设备，不在里面 */
@@ -9,7 +11,7 @@ import { DEFAULT_WATCHLIST, type Store } from '../db/store.ts';
 export type Kind = 'pc' | 'phone';
 export interface Change { key: string; value: string | null }
 export interface Told { what: Shared; symbol?: SymbolId }
-export interface Home { store: Store; kind: Kind; alerts?: Pick<Alerts, 'put' | 'remove' | 'drawn' | 'listed'> | undefined; has(symbol: SymbolId): boolean; /** 收到了手机的收信地址，或者电脑替手机取的数据 */ extra?: (keys: string[]) => void; /** 和别处对齐了一次 */ ready?: () => void }
+export interface Home { store: Store; kind: Kind; alerts?: Pick<Alerts, 'put' | 'remove' | 'drawn' | 'listed'> | undefined; has(symbol: SymbolId): boolean; /** 数据密钥和看过的股票 */ keys?: Keys | undefined; /** 模拟交易的账户和指令 */ paper?: PaperSync | undefined; /** 收到了手机的收信地址，或者电脑替手机取的数据 */ extra?: (keys: string[]) => void; /** 和别处对齐了一次 */ ready?: () => void }
 
 type Json = Record<string, unknown>;
 const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => a < b ? -1 : 1).map(([k, x]) => [k, sorted(x)])) : v;
@@ -26,10 +28,10 @@ const pick = (v: object, keys: readonly string[]) => Object.fromEntries(keys.fil
 export const partOf = (key: string): [kind: string, id: string] => { const i = key.indexOf(':'); return i < 0 ? [key, ''] : [key.slice(0, i), key.slice(i + 1)]; };
 const lineOf = (id: string): [symbol: SymbolId, line: string] => { const i = id.lastIndexOf('|'); return [id.slice(0, i), id.slice(i + 1)]; };
 /** 这台设备上没有，也不代表是删掉了 */
-export const foreign = (key: string, kind: Kind) => { const [k, id] = partOf(key); return k === 'img' || k === 'lay' && !id.startsWith(`${kind}|`); };
+export const foreign = (key: string, { kind, paper }: Pick<Home, 'kind' | 'paper'>) => { const [k, id] = partOf(key); if (isPaperKey(key)) return !paper?.owns(key); if (/* 日记只有用户自己点了才删，删了也留着一条。别的“没有了”都不算删 */ isJournalPart(key)) return true; return k === 'img' || /* 密钥只从电脑送到手机，在手机上删掉不影响电脑 */ k === 'key' && kind === 'phone' || k === 'lay' && !id.startsWith(`${kind}|`); };
 
 /** 这台设备上现在有的 */
-export function collect({ store, kind }: Pick<Home, 'store' | 'kind'>): Map<string, string> {
+export function collect({ store, kind, keys, paper }: Pick<Home, 'store' | 'kind' | 'keys' | 'paper'>): Map<string, string> {
   const out = new Map<string, string>(), put = (key: string, v: unknown) => { out.set(key, text(v)); };
   for (const { id, name, items } of store.watchlists()) put(`list:${id}`, { name, items });
   for (const [symbol, items] of store.allDrawings()) { for (const d of items) put(`draw:${symbol}|${d.id}`, d); if (items.length > 1) put(`ord:${symbol}`, items.map(d => d.id)); }
@@ -41,6 +43,10 @@ export function collect({ store, kind }: Pick<Home, 'store' | 'kind'>): Map<stri
   // 只放真的设过的，不然刚升级的设备会拿空的盖掉别处的
   for (const [k, v] of Object.entries(store.mine())) put(`me:${k}`, v);
   for (const [k, v] of Object.entries(store.extras())) out.set(k, v);
+  for (const [k, v] of store.journal()) out.set(k, v);
+  for (const { c, n } of keys?.picked ?? []) put(`stk:${c}`, n);
+  if (kind === 'pc') for (const [id, mark] of keys?.marks() ?? []) out.set(`key:${id}`, mark);
+  for (const [k, v] of paper?.mine() ?? []) out.set(k, v);
   const page = store.page().page; if (!page) return out;
   for (const k of PAGE) if (page[k] !== undefined) out.set(`page:${k}`, page[k]!);
   const tabs = tabsOf(page[TABS]); if (!tabs) return out;
@@ -51,6 +57,8 @@ export function collect({ store, kind }: Pick<Home, 'store' | 'kind'>): Map<stri
 /** 第一次连上，两边都有同一项、内容又不一样时怎么办。自选表合在一起，其他用已经在同步的那份 */
 export function meet(key: string, mine: string, theirs: string): string {
   if (partOf(key)[0] === 'tabs') { const a = JSON.parse(theirs) as string[]; return text([...a, ...(JSON.parse(mine) as string[]).filter(x => !a.includes(x))]); }
+  if (isJournalPart(key)) return mergeJournal(key, null, mine, theirs);
+  if (partOf(key)[0] === 'key') return mine;
   if (partOf(key)[0] === 'me') return theirs === '""' || theirs === 'null' ? mine : theirs;
   if (partOf(key)[0] !== 'list') return theirs;
   const a = JSON.parse(mine) as WatchList, b = JSON.parse(theirs) as WatchList; if (a.items.join() === DEFAULT_WATCHLIST.join()) return theirs;
@@ -68,13 +76,14 @@ export function mergeList(base: string | null, mine: string, theirs: string, new
   return text({ name, items: items.slice(0, MAX_LIST_ITEMS) });
 }
 
-const RANK = ['img', 'list', 'script', 'tpl', 'draw', 'ord', 'alert', 'flag', 'note', 'me', 'push', 'feed', 'page', 'tabs', 'tab', 'lay'];
+const RANK = ['jset', 'jday', 'jtr', 'img', 'key', 'stk', 'list', 'script', 'tpl', 'draw', 'ord', 'alert', 'flag', 'note', 'me', 'push', 'feed', 'page', 'tabs', 'tab', 'lay'];
 /** 一份最多这么大 */
 const EXTRA = 400_000, MAX_EXTRA = 200;
 /** 放进这台设备。返回哪几项没放进去，和要告诉页面重新取什么 */
 export function apply(home: Home, changes: readonly Change[], /** 这台设备第一次连上 */ first = false): { held: Set<string>; told: Told[] } {
   const { store, kind, alerts, has } = home, held = new Set<string>(), told = new Map<string, Told>(), tell = (what: Shared, symbol?: SymbolId) => { told.set(`${what} ${symbol ?? ''}`, { what, ...(symbol && { symbol }) }); };
   const by = new Map<string, Change[]>(); for (const c of changes) { const k = partOf(c.key)[0]; by.set(k, [...by.get(k) ?? [], c]); }
+  for (const { key, value } of changes) if (isPaperKey(key)) home.paper?.take(key, value);
   const lines = new Map<SymbolId, { put: Drawing[]; drop: string[]; order?: string[]; keys: string[] }>(), of = (s: SymbolId) => { let v = lines.get(s); if (!v) lines.set(s, v = { put: [], drop: [], keys: [] }); return v; };
   for (const group of RANK) {
     const list = by.get(group); if (!list) continue;
@@ -84,9 +93,15 @@ export function apply(home: Home, changes: readonly Change[], /** 这台设备�
       for (const { key, value } of list) { if (value === null) have.delete(key); else if (value.length > EXTRA || !have.has(key) && have.size >= MAX_EXTRA) { held.add(key); continue; } else have.add(key); put[key] = value; }
       store.setExtras(put); if (Object.keys(put).length) home.extra?.(Object.keys(put)); continue;
     }
+    if (group === 'key' || group === 'stk') {
+      // 放不进去的就算了。密钥不能留在同步的记录里
+      const moved = list.filter(({ key, value }) => { const id = partOf(key)[1]; try { return group === 'key' ? kind === 'phone' && !!home.keys?.take(id, value) : value !== null && !!home.keys?.known(id, String(JSON.parse(value))); } catch { return false; } }).map(c => c.key);
+      if (moved.length) home.extra?.(moved); continue;
+    }
     for (const { key, value } of list) {
       const id = partOf(key)[1], v = value === null ? null : JSON.parse(value) as unknown, no = () => { held.add(key); };
-      if (group === 'list') {
+      if (isJournalPart(key)) { if (v === null) continue; if (isJournalBody(key, v)) { store.setJournal(key, value!); tell('journal'); } else no(); }
+      else if (group === 'list') {
         const all = store.watchlists(), l = v as WatchList | null, had = all.some(x => x.id === id);
         if (!l) { if (had && all.length > 1) { store.deleteWatchlist(id); alerts?.listed(); tell('watchlists'); } }
         else if (!isListId(id) || !isListName(l.name) || !Array.isArray(l.items) || !l.items.every(x => typeof x === 'string' && x.length <= 200) || !had && all.length >= MAX_LISTS) no();

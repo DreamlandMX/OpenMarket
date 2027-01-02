@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import { intervalMs, isValidCandle, OrderBook, perEight, type Book, type Candle, type FeedStatus, type Instrument, type Interval, type Level, type Point, type PointPage, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
 import { Sizes } from './sizes.ts';
@@ -21,7 +22,7 @@ export class Okx implements MarketProvider {
   /** 合约的数量按张算，一张是多少 */
   readonly #size = new Sizes('OKX', () => this.listInstruments()); readonly #now: () => number;
 
-  constructor(/* 官方给程序用的地址 */ rest = 'https://openapi.okx.com/api/v5', ws = 'wss://ws.okx.com/ws/v5', now: () => number = Date.now) {
+  constructor(/* 官方给程序用的地址 */ rest = 'https://openapi.okx.com/api/v5', ws = 'wss://ws.okx.com/ws/v5', now: () => number = clock.now) {
     this.#rest = rest; this.#now = now;
     const open = (path: string) => new LazyStream({
       url: `${ws}/${path}`, ping: 'ping',

@@ -28,3 +28,5 @@ it('正在看的图排在回测的长历史前面，取消的不占额度，也�
     expect(order.filter(x => x === '取消')).toHaveLength(100); expect(order.at(-1)).toBe('长');
   } finally { vi.useRealTimers(); }
 });
+
+it('系统时间往回调，不会卡住很久', async () => { vi.useFakeTimers(); try { vi.setSystemTime(2e12); const l = new WeightLimiter(60, 10); let n = 0; void l.acquire(5).then(() => { n++; }); await vi.advanceTimersByTimeAsync(0); vi.setSystemTime(2e12 - 1_800_000); void l.acquire(5).then(() => { n++; }); await vi.advanceTimersByTimeAsync(1000); expect(n).toBe(2); } finally { vi.useRealTimers(); } });

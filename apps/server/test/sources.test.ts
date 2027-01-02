@@ -61,6 +61,7 @@ it('Bybit：行情先给完整的，后面只给变了的；盘口接着改', as
   const b = new Bybit(url, ws); open.push(() => b.stop());
   expect(plain(await b.listInstruments())).toEqual([['bybit:BTCUSDT', 'BTC', '比特币', 'crypto-perp'], ['bybit:XAUUSDT', 'XAU', '黄金', 'commodity-perp'], ['bybit:US30USDT', 'US30', '道琼斯30', 'index-perp']]);
   const q: Quote[] = [], books: string[] = []; b.subscribeQuote('BTCUSDT', x => q.push(x)); open.push(b.subscribeBook('BTCUSDT', 1, (x: Book | null) => books.push(JSON.stringify([x?.bids, x?.asks])))); await until(() => q.length === 2 && books.length === 2);
+  const late: Quote[] = []; open.push(b.subscribeQuote('BTCUSDT', x => late.push(x))); await until(() => late.length > 0); expect(late[0]).toMatchObject({ last: 101, prev: 90 });
   expect(q[1]).toMatchObject({ last: 101, prev: 90, turnover: 5 }); expect(books[1]).toBe('[[[98,1]],[[100,3]]]');
 });
 

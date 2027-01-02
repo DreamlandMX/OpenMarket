@@ -1,3 +1,4 @@
+import { clock } from '../clock.ts';
 import { intervalMs, isValidCandle, OrderBook, type Book, type Candle, type Instrument, type InstrumentKind, type Interval, type Level, type Quote, type Range, type Trade } from '@om/shared';
 import type { MarketProvider } from './provider.ts';
 import { Sizes } from './sizes.ts';
@@ -28,7 +29,7 @@ export class Gate implements MarketProvider {
   readonly #size = new Sizes('Gate', () => this.listInstruments()); #kept: readonly string[] = [];
   readonly #before = new Map<string, { at: number; price: Promise<number> }>();
 
-  constructor(rest = 'https://api.gateio.ws/api/v4/futures/usdt', ws = 'wss://fx-ws.gateio.ws/v4/ws/usdt', now: () => number = Date.now) {
+  constructor(rest = 'https://api.gateio.ws/api/v4/futures/usdt', ws = 'wss://fx-ws.gateio.ws/v4/ws/usdt', now: () => number = clock.now) {
     this.#rest = rest; this.#now = now; const time = () => Math.floor(Date.now() / 1000);
     this.#stream = new LazyStream({
       url: ws, ping: '{"channel":"futures.ping"}',
