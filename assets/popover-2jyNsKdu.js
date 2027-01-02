@@ -1,0 +1,1 @@
+var e=typeof CSS<`u`&&!CSS.supports(`selector(:popover-open)`)?`[data-popover-open]`:`:popover-open`;export{e as t};

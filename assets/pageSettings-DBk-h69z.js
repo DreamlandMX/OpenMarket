@@ -1,0 +1,1 @@
+export{s as takeSettings}from"./pageSettings-ZcVweeeL.js";

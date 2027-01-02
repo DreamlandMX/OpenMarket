@@ -1,0 +1,1 @@
+export{i as PaperPanel}from"./Paper-BO3I4s6F.js";
